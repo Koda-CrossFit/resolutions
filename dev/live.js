@@ -6,7 +6,8 @@
  *   node dev/live.js setup [--welcome=false|true]
  *   node dev/live.js seed-days [--overwrite]          (content/days-2027.json → Days tab)
  *   node dev/live.js summary
- *   node dev/live.js set-type <email> <Member|Remote|Test>   (off Test: also clears practice days)
+ *   node dev/live.js set-type <email> <Member|Remote|Test>   (off Test: also clears practice days; since 1.9.0
+ *                                                      what they owe follows the new type, unless Paid is marked)
  *   node dev/live.js purge-tests [--yes=<code>]       (every Test account: lists them with a code; --yes=<code> deletes that list)
  *   node dev/live.js purge-test <email>               (just that Test account)
  *   node dev/live.js setting <key> <value|--clear>    (one Settings value, via adminSetup)
@@ -18,7 +19,13 @@
  * Six gyms and the daily email (1.8.0, 11/23/2026):
  *   node dev/live.js gyms                             (each gym's details, people and daily email counts)
  *   node dev/live.js set-gym <email> <gym>            (move someone to a gym: okc, OKC or Koda OKC all work;
- *                                                      clears their Team and Coach, which were the old gym's)
+ *                                                      clears their Team and Coach, which were the old gym's;
+ *                                                      since 1.9.0 an unpaid price follows the new gym, and
+ *                                                      their own gym puts a row the summary's priceCheck lists
+ *                                                      back on that gym's terms)
+ *   node dev/live.js gym-set <gym> "<column>" <value|--clear>
+ *                                                     (one cell of a gym's Gyms-tab row, as if typed there, e.g.
+ *                                                      gym-set ironview "Member Price" 99, 1.9.0)
  *   node dev/live.js email-preview <gym> [email] [--date=yyyy-mm-dd]
  *                                                     (that day's email, not sent: saved as a page under
  *                                                      dev/screenshots/email-previews/, which git ignores)
@@ -148,6 +155,7 @@ const COMMANDS = {
   'end-beta': { words: [1, 1], flags: ['--yes', '--force'] },
   gyms: { words: [0, 0], flags: [] },
   'set-gym': { words: [2, 2], flags: [] },
+  'gym-set': { words: [2, 3], flags: ['--clear'] },
   'email-preview': { words: [1, 2], flags: ['--date'] },
   'email-send': { words: [1, 1], flags: ['--yes', '--date', '--force', '--to'] },
   'email-triggers': { words: [0, 1], flags: [] },
@@ -174,8 +182,10 @@ function printGym(g, counts) {
   const pay = [g.venmo ? 'Venmo ' + g.venmo : '', g.zelle ? 'Zelle ' + g.zelle : '', g.cardUrl ? 'card (checkout link)' : 'card (NO LINK YET: email card payers a secure link)'].filter(Boolean);
   const c = counts || {};
   console.log('  ' + g.short + ' (' + g.id + ') · ' + g.name + ' · ' + (g.city || '?') + (g.address ? ' · ' + g.address : ' · NO ADDRESS'));
+  // (1.9.0) Members: the gym's Member Price on the card on file in its Member Billing system, or nothing.
+  const members = g.memberPrice ? '$' + g.memberPrice + ' members (charged in ' + (g.memberBilling || 'the gym account') + ')' : 'members pay nothing in the app';
   console.log('      ' + (c.people || 0) + ' people' + (c.test ? ' + ' + c.test + ' test' : '') + ' · daily email on ' + (c.dailyOn || 0) + ', off ' + (c.dailyOff || 0) + (c.badEmail ? ', ' + c.badEmail + ' skipped (address not valid)' : '') +
-    ' · $' + g.remotePrice + ' remote · pays by ' + pay.join(', ') +
+    ' · $' + g.remotePrice + ' remote · pays by ' + pay.join(', ') + ' · ' + members + (g.spouseDiscount ? ' · spouses ' + g.spouseDiscount + '% off' : '') +
     ' · coaches: ' + (g.coaches.length ? g.coaches.join(', ') : 'none (no ranking step)') + ' · questions to ' + (g.contactEmail || '?'));
 }
 
@@ -204,15 +214,16 @@ function printGym(g, counts) {
   if (words.length < spec.words[0] || words.length > spec.words[1]) {
     throw new Error(cmd + ' takes ' + (spec.words[0] === spec.words[1] ? spec.words[0] : spec.words[0] + ' to ' + spec.words[1]) + ' argument(s), not ' + words.length + (words.length ? ': ' + words.join(' ') : '') + (cmd === 'purge-tests' ? '. purge-tests deletes every Test account; for one account use purge-test <email>.' : ''));
   }
-  const [a, b] = words;
+  const [a, b, c] = words;
   const key = adminKey();
   console.error('(' + WHERE + ')');
   let out;
   if (cmd === 'setup') {
     // The deploy step before the front end: an older backend still live (update-deployment pointed
-    // at the wrong version) would say ok here without adding the Gym column, and the six-gym page
-    // would then go out against it.
-    await needVersion(1, 8, 'setup for this front end (the six gyms)');
+    // at the wrong version) would say ok here without adding the new columns (1.9.0: Price, Spouse,
+    // and the Gyms tab's Member Price, Member Billing and Spouse Discount), and the page would then
+    // go out against it.
+    await needVersion(1, 9, 'setup for this front end (member price and spouse discount)');
     const settings = flags['--welcome'] !== undefined ? { welcome_email: /^true$/i.test(flags['--welcome']) } : undefined;
     out = await post({ action: 'adminSetup', key, settings });
   } else if (cmd === 'setting') {
@@ -384,6 +395,15 @@ function printGym(g, counts) {
     // Their Team and Coach were for the old gym, so the move clears them: Kevin sets the new ones.
     const left = [out.teamCleared ? 'Team ' + out.teamCleared : '', out.coachCleared ? 'Coach ' + out.coachCleared : ''].filter(Boolean);
     if (out.ok && left.length) console.log('Cleared ' + left.join(' and ') + ' (they were for the old gym): set the new ones on Participants.');
+  } else if (cmd === 'gym-set') {
+    // One cell of a gym's row on the Gyms tab, as if typed there (1.9.0): e.g.
+    //   node dev/live.js gym-set ironview "Member Price" 99
+    // In Windows PowerShell an empty "" never reaches node, so --clear stands for a blank value.
+    await needVersion(1, 9, 'gym-set');
+    if (c === undefined && !flags['--clear']) throw new Error('gym-set needs a gym, a column and a value (or --clear to blank it), like: gym-set ironview "Member Price" 99');
+    if (c !== undefined && flags['--clear']) throw new Error('gym-set takes a value or --clear, not both');
+    out = await post({ action: 'adminGymSet', key, gym: a, column: b, value: flags['--clear'] ? '' : c });
+    if (out.ok) console.log(out.gym + ' · ' + out.column + ': ' + (out.was || '(blank)') + ' → ' + (out.value || '(blank)'));
   } else if (cmd === 'email-preview') {
     await needVersion(1, 8, 'email-preview');
     const r = await post({ action: 'adminEmailPreview', key, gym: a, email: b, date: flags['--date'] });

@@ -141,8 +141,44 @@
       venmo: live.venmo || '', zelle: live.zelle || '', cardUrl: live.cardUrl || '',
       remotePrice: live.remotePrice || c.remotePrice || 99,
       contactEmail: live.contactEmail || c.contactEmail || '',
+      // (12/5/2026) A member's price, charged by the gym on the card on file in its Member Billing
+      // system (Iron View: $99 in Zen Planner); 0 = members pay nothing here. Spouse Discount: % off.
+      memberPrice: Number(live.memberPrice) || 0,
+      memberBilling: live.memberBilling || '',
+      spouseDiscount: Number(live.spouseDiscount) || 0,
     };
   }
+  /** Dollars as people write them: $99, or $49.50 when there are cents. */
+  function money(n) { var v = Math.round((Number(n) || 0) * 100) / 100; return '$' + (v % 1 ? v.toFixed(2) : String(v)); }
+  /**
+   * What a sign-up owes, the same sum as the server's: a remote spot is the gym's remote price, a
+   * member's its member price (0 where members pay nothing here), and a spouse who takes the gym's
+   * spouse discount pays that much less, to the cent.
+   */
+  function priceFor(g, type, spouse) {
+    var base = type === 'remote' || type === 'Remote' ? g.remotePrice : type === 'member' || type === 'Member' ? g.memberPrice : 0;
+    if (!base) return 0;
+    return spouse && g.spouseDiscount ? Math.round(base * (100 - g.spouseDiscount)) / 100 : base;
+  }
+  /**
+   * Whether this sign-up has a price step: every remote one, and a member's at a gym that charges
+   * members. Until the server's config is in, a member's too (2nd review, 12/5/2026): the defaults
+   * or a copy saved before 1.9.0 say no gym charges members, which skipped Iron View's $99 and its
+   * spouse question; the step shows Loading and drops out once the gym turns out not to charge.
+   */
+  function hasPriceStep(d) { return d.memberType === 'remote' || (d.memberType === 'member' && (!S.configOk || gymInfo(d.gym).memberPrice > 0)); }
+  /** What a signed-up person owes: the price saved at sign-up, else (older rows) their gym's remote price. */
+  function owed(p, g) { return Number(p && p.price) || (p && p.type === 'Remote' ? g.remotePrice : 0); }
+  // The gym's card checkout link for someone who owes `due` (12/5/2026 review): only for its full
+  // remote price, since a checkout link charges its own fixed amount. A spouse's $49.50 gets a
+  // secure link by email instead, as at a gym with no Card URL yet (res27CardUrlFor_ on the server).
+  function cardUrlFor(g, due) { return g.cardUrl && (!due || Number(due) === Number(g.remotePrice)) ? g.cardUrl : ''; }
+  // Whether this sign-up takes the spouse discount: picked, offered at the gym, and something to
+  // discount (a member where the gym takes nothing from members has no price step, so a choice left
+  // over from another gym or a remote draft doesn't count; the server ignores it too).
+  function spouseOn(d, g) { return !!(d.spouse && g.spouseDiscount && priceFor(g, d.memberType, false) > 0); }
+  /** The system a gym charges members in, for "the card on file in your … account". */
+  function billingName(g) { return g.memberBilling || g.name; }
   /**
    * The ways to pay a gym offers, in the app's order: its own Venmo and Zelle when it has them (never
    * another gym's, Kevin's rule for money), then a card at every gym. Kevin, 11/23/2026: "put a
@@ -325,6 +361,8 @@
       // The gym (11/23/2026): the sign-up's first step, picked from the link's or remembered gym.
       gym: '',
       memberType: '', payment: '', first: '', last: '', email: '', shirt: '', size: '',
+      // The spouse discount (12/5/2026): off unless they choose it and name their spouse.
+      spouse: false, spouseName: '',
       // Recommended habits start on Yes; the rest need a Yes or No before Continue.
       goal: '', track: { nutrition: true, workout: true, sleep: true, protein: null, hydration: null, finishers: null, skill: null, mobility: null, recovery: null, other: null },
       plan: '', planOther: '', macros: { protein: '', carbs: '', fat: '', calories: '', wantHelp: false },
@@ -932,9 +970,12 @@
       : '<span class="nw">' + icon('calendar') + esc(fmt(start, { month: 'short', day: 'numeric' }) + ' –') + '</span> <span class="nw">' + esc(fmt(end, { month: 'short', day: 'numeric', year: 'numeric' })) + '</span>';
     var lengthText = b ? weeksText(b.days) : weeksText(Math.round(c.lengthDays / 7) * 7);
     var betaNote = b ? '<div class="l-beta">' + icon('info') + '<span><b>This is the beta test.</b> ' + esc(weeksText(b.days)) + ' on the real dates, so you can try the app before the challenge. It’s all practice: beta accounts are deleted when the beta ends, so you’ll sign up again for Day 1 on ' + esc(fmt(c.startDate, { month: 'long', day: 'numeric' })) + '.</span></div>' : '';
+    // A gym's own link shows its member price (Iron View's $99, 12/5/2026); the plain link, which
+    // doesn't know the visitor's gym, shows none (another gym may not charge members here).
+    var memberBadge = chosen && g.memberPrice ? ' <span class="badge badge-brand">' + esc(money(g.memberPrice)) + '</span>' : '';
     var choices = c.registrationOpen
-      ? '<button class="choice" data-act="choose-type" data-type="member"><span class="c-icon">' + kx() .replace('class="kx"', 'class="kx" style="width:30px;height:17px;fill:#fff"') + '</span><span><span class="c-title">Current Koda Member</span><span class="c-sub">' + esc(chosen ? 'I train at ' + g.label : 'I train at a Koda gym') + '</span></span><span class="chev">' + icon('chevR') + '</span></button>' +
-        '<button class="choice" data-act="choose-type" data-type="remote"><span class="c-icon silver">' + icon('globe', 'ico-lg') + '</span><span><span class="c-title">Remote Participant <span class="badge badge-brand">$' + esc(g.remotePrice) + '</span></span><span class="c-sub">Join from anywhere with the full program</span></span><span class="chev">' + icon('chevR') + '</span></button>'
+      ? '<button class="choice" data-act="choose-type" data-type="member"><span class="c-icon">' + kx() .replace('class="kx"', 'class="kx" style="width:30px;height:17px;fill:#fff"') + '</span><span><span class="c-title">Current Koda Member' + memberBadge + '</span><span class="c-sub">' + esc(chosen ? 'I train at ' + g.label : 'I train at a Koda gym') + '</span></span><span class="chev">' + icon('chevR') + '</span></button>' +
+        '<button class="choice" data-act="choose-type" data-type="remote"><span class="c-icon silver">' + icon('globe', 'ico-lg') + '</span><span><span class="c-title">Remote Participant <span class="badge badge-brand">' + esc(money(g.remotePrice)) + '</span></span><span class="c-sub">Join from anywhere with the full program</span></span><span class="chev">' + icon('chevR') + '</span></button>'
       : '<div class="card card-pad" style="grid-column:1/-1;box-shadow:var(--shadow-lg)"><b>Sign-ups are closed for now.</b><p class="muted" style="margin:6px 0 0">Already signed up? <a href="#/signin">Sign in</a>. Questions? Email <a href="mailto:' + esc(g.contactEmail) + '">' + esc(g.contactEmail) + '</a>.</p></div>';
     // With a gym chosen, its name is in the hero ("Koda OKC · Resolutions 2027"); Iron View's stays as it was.
     var titleGym = chosen && chosen !== GYM_DEFAULT ? ' ' + esc(g.short) : '';
@@ -970,7 +1011,9 @@
   function joinSteps(d) {
     // The gym comes first (11/23/2026): it decides the ways to pay and the coaches to rank.
     var steps = ['gym'];
-    if (d.memberType === 'remote') steps.push('payment');
+    // The price step: every remote sign-up, and a member's at a gym that charges members (Iron View:
+    // $99 on the card on file in Zen Planner, Kevin 12/5/2026), with the spouse discount where offered.
+    if (hasPriceStep(d)) steps.push('payment');
     steps.push('about', 'goal', 'track');
     if (needsDetails(d)) steps.push('details');
     // A gym that lists no coaches yet skips ranking them (the server leaves Coach Ranking blank).
@@ -999,6 +1042,13 @@
     var d = S.draft;
     if (!d.memberType) { setTimeout(function () { go('#/'); }, 0); return ''; }
     var steps = joinSteps(d);
+    // A member on the price step while the config loaded, at a gym that turned out not to charge
+    // members: on to the step after it (or back to Review), not back to the gym step.
+    if (step === 'payment' && steps.indexOf(step) < 0 && gymIdOf(d.gym)) {
+      var onTo = S.returnToReview ? 'review' : steps[steps.indexOf('gym') + 1];
+      setTimeout(function () { location.replace('#/join/' + onTo); }, 0);
+      return '';
+    }
     if (steps.indexOf(step) < 0) step = steps[0];
     // Every later step needs the gym. A sign-up saved on this phone before 11/23/2026 has none: the
     // gym step first, then back to the step they were on. It starts on the link's gym, or the one
@@ -1027,48 +1077,81 @@
 
   function fieldErr(name) { return S.errors[name] ? '<span class="error">' + esc(S.errors[name]) + '</span>' : ''; }
 
+  /**
+   * The spouse discount (Kevin, 12/5/2026: "spouses get 50% off", $49.50 at Iron View), at a gym that
+   * offers one: the regular price, or the discount with the spouse's name. One of a couple pays the
+   * full price and the other picks the discount.
+   */
+  function spouseChoice(d, g) {
+    if (!g.spouseDiscount) return '';
+    var full = money(priceFor(g, d.memberType, false)), less = money(priceFor(g, d.memberType, true)), on = !!d.spouse;
+    var opt = function (val, title, sub, ic) {
+      var is = on === val;
+      return '<button class="option' + (is ? ' is-on' : '') + '" data-act="spouse" data-on="' + (val ? '1' : '0') + '" aria-pressed="' + is + '"><span class="o-icon">' + icon(ic) + '</span><span class="o-text"><span class="o-title">' + esc(title) + '</span><span class="o-sub">' + esc(sub) + '</span></span><span class="radio"></span></button>';
+    };
+    return '<div class="kicker" style="margin-bottom:10px">Is your spouse doing it too?</div>' +
+      '<div class="option-list spouse-list">' +
+        opt(false, 'Regular price · ' + full, 'Just me, or my spouse is taking the discount', 'user') +
+        opt(true, 'Spouse discount · ' + less, g.spouseDiscount + '% off: my spouse is signing up too, at ' + full, 'users') +
+      '</div>' +
+      (on ? '<label class="field" style="margin-top:14px"><span class="label">Your spouse’s name</span><input class="input' + (S.errors.spouseName ? ' is-invalid' : '') + '" data-field="spouseName" value="' + esc(d.spouseName) + '" autocomplete="off" autocapitalize="words" maxlength="60" placeholder="First and last name">' +
+        (S.errors.spouseName ? fieldErr('spouseName') : '<span class="hint">One of you pays ' + esc(full) + ' and the other gets ' + esc(g.spouseDiscount) + '% off, so only one of you picks this.</span>') + '</label>' : '');
+  }
+
   function stepPayment(d) {
     var c = S.config;
+    var member = d.memberType === 'member';
     // Until the server answers, no prices, handles or pay links: during a beta this page is about
     // to say "don't send any money" (and if it can't be reached, a saved copy may be out of date).
     if (!S.configOk) {
-      return '<h1>Remote Participant</h1>' + (S.configLoaded
-        ? '<p class="lead">We can’t reach Koda right now, so the payment options can’t show yet.</p><button class="btn btn-secondary" data-act="config-retry">Try again</button>'
+      return '<h1>' + (member ? 'Current Koda Member' : 'Remote Participant') + '</h1>' + (S.configLoaded
+        ? '<p class="lead">We can’t reach Koda right now, so the ' + (member ? 'price' : 'payment options') + ' can’t show yet.</p><button class="btn btn-secondary" data-act="config-retry">Try again</button>'
         : '<p class="lead muted" role="status">Loading…</p>');
     }
     // Beta test: the same choices, but nothing that sends money.
     var beta = !!betaInfo();
     if (beta) d.sawBeta = true;
+    var g = gymInfo(d.gym), weeks = Math.round(c.lengthDays / 7);
+    // A member at a gym that charges members (Kevin, 12/5/2026: "Zen Planner, like 2026"): the price,
+    // the spouse discount, and where it's charged. Nothing is paid here.
+    if (member) {
+      var due = money(priceFor(g, 'member', d.spouse));
+      return '<h1>Current Koda Member</h1><p class="lead"><b style="color:var(--text)">' + esc(money(g.memberPrice)) + '</b> for all ' + weeks + ' weeks, including your challenge shirt or tank.</p>' +
+        spouseChoice(d, g) +
+        '<div class="pay-detail member-charge" style="margin-top:16px"><div class="kicker">' + (beta ? 'Beta test: nothing to pay' : 'Nothing to pay here') + '</div><p class="muted" style="margin:6px 0 0;font-size:14px">' +
+          (beta ? 'In the real challenge, ' + esc(due) + ' goes on the card on file in your ' + esc(billingName(g)) + ' account.'
+            : 'We’ll charge <b style="color:var(--text)">' + esc(due) + '</b> to the card on file in your ' + esc(billingName(g)) + ' account.') + '</p></div>';
+    }
     // The gym's own ways to pay (the Gyms tab), never another gym's: a blank Venmo or Zelle isn't
     // offered. A card is, at every gym (Kevin, 11/23/2026: "put a placeholder for the card link,
     // we'll add one later"): with the gym's Card URL, its checkout button; without one yet, we email
-    // them a secure link, as Iron View did before it had one.
-    var g = gymInfo(d.gym), price = g.remotePrice, offered = payMethods(g);
+    // them a secure link, as Iron View did before it had one. A spouse pays the discounted price.
+    var offered = payMethods(g), price = money(priceFor(g, 'remote', d.spouse)), priceNum = priceFor(g, 'remote', d.spouse), cardUrl = cardUrlFor(g, priceNum);
     var methods = [
       { id: 'venmo', title: 'Venmo', sub: g.venmo, icon: 'phone' },
       { id: 'zelle', title: 'Zelle', sub: g.zelle, icon: 'bank' },
-      { id: 'card', title: 'Credit card', sub: g.cardUrl ? 'Secure online checkout' : 'We’ll email you a secure link', icon: 'card' },
+      { id: 'card', title: 'Credit card', sub: cardUrl ? 'Secure online checkout' : 'We’ll email you a secure link', icon: 'card' },
     ].filter(function (m) { return offered.indexOf(m.id) >= 0; });
     var picked = offered.indexOf(d.payment) >= 0 ? d.payment : '';
     var detail = '';
     var venmoNote = 'Koda Resolutions 2027' + (d.first || d.last ? ' - ' + (d.first + ' ' + d.last).trim() : '');
     // A card picked with no checkout link yet: its note says the link comes by email and the spot is
     // confirmed once the payment comes in, so the same line under the options is left off.
-    var cardLater = picked === 'card' && !g.cardUrl && !beta;
+    var cardLater = picked === 'card' && !cardUrl && !beta;
     if (picked === 'venmo') {
-      detail = '<div class="pay-detail"><div class="kicker">Send $' + esc(price) + ' on Venmo to</div><div class="big">' + esc(g.venmo) + '</div><p class="muted" style="margin:6px 0 12px;font-size:14px">Put your name and “Resolutions” in the note.</p>' +
-        (!beta && venmoPayUrl(venmoNote, g) ? '<a class="btn btn-primary btn-sm" href="' + esc(venmoPayUrl(venmoNote, g)) + '" target="_blank" rel="noopener">' + icon('phone', 'ico-sm') + 'Pay $' + esc(price) + ' on Venmo</a>' : '') + '</div>';
+      detail = '<div class="pay-detail"><div class="kicker">Send ' + esc(price) + ' on Venmo to</div><div class="big">' + esc(g.venmo) + '</div><p class="muted" style="margin:6px 0 12px;font-size:14px">Put your name and “Resolutions” in the note.</p>' +
+        (!beta && venmoPayUrl(venmoNote, g, priceNum) ? '<a class="btn btn-primary btn-sm" href="' + esc(venmoPayUrl(venmoNote, g, priceNum)) + '" target="_blank" rel="noopener">' + icon('phone', 'ico-sm') + 'Pay ' + esc(price) + ' on Venmo</a>' : '') + '</div>';
     } else if (picked === 'zelle') {
-      detail = '<div class="pay-detail"><div class="kicker">Send $' + esc(price) + ' with Zelle to</div><div class="big">' + esc(g.zelle) + '</div><p class="muted" style="margin:6px 0 12px;font-size:14px">Use your bank’s app and put your name in the memo.</p>' +
+      detail = '<div class="pay-detail"><div class="kicker">Send ' + esc(price) + ' with Zelle to</div><div class="big">' + esc(g.zelle) + '</div><p class="muted" style="margin:6px 0 12px;font-size:14px">Use your bank’s app and put your name in the memo.</p>' +
         '<button class="btn btn-secondary btn-sm" data-act="copy" data-text="' + esc(g.zelle) + '">' + icon('copy', 'ico-sm') + 'Copy</button></div>';
     } else if (cardLater) {
-      detail = '<div class="pay-detail card-later"><p style="margin:0;font-size:14px"><b>We’ll email you a secure link to pay $' + esc(price) + ' by card.</b> You can finish signing up now; your spot is confirmed once your payment comes in.</p></div>';
+      detail = '<div class="pay-detail card-later"><p style="margin:0;font-size:14px"><b>We’ll email you a secure link to pay ' + esc(price) + ' by card.</b> You can finish signing up now; your spot is confirmed once your payment comes in.</p></div>';
     } else if (picked === 'card') {
-      detail = '<div class="pay-detail"><div class="kicker">Pay $' + esc(price) + ' by card</div>' + (beta ? ''
-        : '<p class="muted" style="margin:6px 0 12px;font-size:14px">Checkout opens in a new tab. Come back here to finish signing up.</p><a class="btn btn-secondary btn-sm" href="' + esc(g.cardUrl) + '" target="_blank" rel="noopener">' + icon('external', 'ico-sm') + 'Pay securely</a>') + '</div>';
+      detail = '<div class="pay-detail"><div class="kicker">Pay ' + esc(price) + ' by card</div>' + (beta ? ''
+        : '<p class="muted" style="margin:6px 0 12px;font-size:14px">Checkout opens in a new tab. Come back here to finish signing up.</p><a class="btn btn-secondary btn-sm" href="' + esc(cardUrl) + '" target="_blank" rel="noopener">' + icon('external', 'ico-sm') + 'Pay securely</a>') + '</div>';
     }
     if (beta && picked) {
-      detail = '<div class="pay-detail"><div class="kicker">Beta test: nothing to pay</div><p class="muted" style="margin:6px 0 0;font-size:14px">In the real challenge, this is where you’d send $' + esc(price) + ' ' +
+      detail = '<div class="pay-detail"><div class="kicker">Beta test: nothing to pay</div><p class="muted" style="margin:6px 0 0;font-size:14px">In the real challenge, this is where you’d send ' + esc(price) + ' ' +
         esc(picked === 'venmo' ? 'on Venmo to ' + g.venmo : picked === 'zelle' ? 'with Zelle to ' + g.zelle : 'by card') + '.</p></div>';
     }
     // (Every gym has at least the card, so there's always a way to pick.)
@@ -1076,8 +1159,9 @@
       '<div class="option-list">' + methods.map(function (m) {
         return '<button class="option' + (picked === m.id ? ' is-on' : '') + '" data-act="pay" data-method="' + m.id + '" aria-pressed="' + (picked === m.id) + '"><span class="o-icon">' + icon(m.icon) + '</span><span class="o-text"><span class="o-title">' + esc(m.title) + '</span><span class="o-sub">' + esc(m.sub) + '</span></span><span class="radio"></span></button>';
       }).join('') + '</div>' + fieldErr('payment') + detail;
-    return '<h1>Remote Participant</h1><p class="lead">The full program from anywhere: daily coaching videos, your own checklist, nutrition guides, a Koda coach and a team. <b style="color:var(--text)">$' + esc(price) + '</b> for all ' + Math.round(c.lengthDays / 7) + ' weeks.</p>' +
+    return '<h1>Remote Participant</h1><p class="lead">The full program from anywhere: daily coaching videos, your own checklist, nutrition guides, a Koda coach and a team. <b style="color:var(--text)">' + esc(money(g.remotePrice)) + '</b> for all ' + weeks + ' weeks.</p>' +
       (beta ? '<div class="callout callout-warn beta-pay" style="margin-bottom:16px">' + icon('info') + '<span><b style="color:inherit">Beta test: don’t send any money.</b> Pick any option to see how it works. Beta sign-ups never pay.</span></div>' : '') +
+      (g.spouseDiscount ? spouseChoice(d, g) + '<div style="height:18px"></div>' : '') +
       choose +
       (beta || cardLater ? '' : '<p class="muted" style="font-size:13.5px;margin-top:16px">Your spot is confirmed once we see your payment. You can keep signing up now.</p>');
   }
@@ -1096,17 +1180,32 @@
     var person = editing && S.me && S.me.person;
     var paidNote = person && person.type === 'Remote' && !person.paid
       ? '<div class="note gym-paid-note" style="margin-bottom:14px">' + icon('info', 'ico-sm') + ' <b>Already paid?</b> You’re all set: we’ll move your payment over.</div>' : '';
+    // (12/5/2026) Before they save a move: what they'd owe at the gym picked, which the server writes
+    // on the move unless they've been marked paid (the same sum as res27RepriceCells_).
+    var priceNote = '';
+    var reprices = person && (person.payState ? person.payState === 'owed' || person.payState === 'none' : person.paid !== true);
+    if (person && mine && mine !== person.gym && reprices && (person.type === 'Member' || person.type === 'Remote')) {
+      // (A member the server sends paid null for owes nothing where they are, whatever the row's Price.)
+      var ng = gymInfo(mine), now = priceFor(ng, person.type, !!person.spouse && ng.spouseDiscount > 0);
+      var before = person.type === 'Member' && (person.paid === null || person.paid === undefined) ? 0 : owed(person, gymInfo(person.gym));
+      if (person.type === 'Member' && now) priceNote = 'At ' + ng.name + ', Resolutions is ' + money(now) + ' for members, charged to the card on file in your ' + billingName(ng) + ' account.';
+      else if (person.type === 'Member' && before) priceNote = ng.name + ' doesn’t charge members through this app, so nothing would be charged for Resolutions here.';
+      else if (person.type === 'Remote' && now !== before) priceNote = 'Your remote spot at ' + ng.name + ' is ' + money(now) + '.';
+    }
     return '<h1>Your gym</h1><p class="lead">' + esc(lead) + '</p>' + paidNote +
       '<div class="gym-grid" role="radiogroup" aria-label="Your gym">' + C.gyms.map(function (def) {
         var g = gymInfo(def.id), on = mine === def.id;
         return '<button class="gym-tile' + (on ? ' is-on' : '') + '" role="radio" aria-checked="' + on + '" data-act="pick-gym" data-id="' + def.id + '">' + swatchHtml(def.id) +
           '<span class="g-title">' + esc(g.name) + '</span><span class="g-sub">' + esc(g.city) + '</span>' + (on ? '<span class="g-check">' + icon('check', 'ico-sm') + '</span>' : '') + '</button>';
-      }).join('') + '</div>' + fieldErr('gym');
+      }).join('') + '</div>' + fieldErr('gym') +
+      (priceNote ? '<div class="note gym-price-note" role="status" style="margin-top:14px">' + icon('info', 'ico-sm') + ' ' + esc(priceNote) + '</div>' : '');
   }
   /** After a different gym is picked: a way to pay or coach picks from the gym before don't carry over. */
   function fitDraftToGym(d) {
     var g = gymInfo(d.gym);
     if (d.payment && payMethods(g).indexOf(d.payment) < 0) d.payment = '';
+    // (The spouse choice and name stay: a gym with no spouse discount just doesn't use them, as on the
+    // server, so picking Iron View back still has the discount: 2nd review, 12/5/2026.)
     d.coaches = (d.coaches || []).filter(function (name) { return g.coaches.indexOf(name) >= 0; });
   }
 
@@ -1285,11 +1384,21 @@
     // The way picked; a card at a gym with no checkout link yet says we'll email the link (not in a
     // beta, which never pays). Nothing picked yet: "Create my account" sends them back to choose.
     var paying = offered.indexOf(d.payment) < 0 ? ''
-      : ' by ' + { venmo: 'Venmo', zelle: 'Zelle', card: 'credit card' }[d.payment] + (d.payment === 'card' && !g.cardUrl && !beta ? ' · we’ll email you a secure link' : '');
+      : ' by ' + { venmo: 'Venmo', zelle: 'Zelle', card: 'credit card' }[d.payment] + (d.payment === 'card' && !cardUrlFor(g, priceFor(g, d.memberType, spouseOn(d, g))) && !beta ? ' · we’ll email you a secure link' : '');
+    // What they'll owe (12/5/2026): a member at a gym that charges members sees it goes on the card
+    // on file there; a spouse sees the discount and who they named. In a beta nobody is charged, so
+    // neither one shows a price (as the price step says: "Beta test: nothing to pay").
+    var spouse = spouseOn(d, g), due = priceFor(g, d.memberType, spouse);
+    var spouseSub = spouse && !beta ? '<span class="sub">Spouse discount (' + esc(g.spouseDiscount) + '% off) · spouse: ' + esc(String(d.spouseName || '').trim()) + '</span>' : '';
+    var joining = d.memberType === 'remote' && beta ? 'Remote participant<span class="sub">Beta test: nothing to pay</span>'
+      : d.memberType === 'remote' ? 'Remote participant<span class="sub">' + esc(money(due)) + esc(paying) + '</span>' + spouseSub
+      : due && beta ? 'Current Koda member<span class="sub">Beta test: nothing to pay</span>'
+      : due ? 'Current Koda member<span class="sub">' + esc(money(due)) + ' · charged to the card on file in your ' + esc(billingName(g)) + ' account</span>' + spouseSub
+      : 'Current Koda member';
     var rows = [
       ['You', esc(d.first + ' ' + d.last) + '<span class="sub">' + esc(d.email) + '</span>', 'about'],
       ['Gym', esc(g.name) + '<span class="sub">' + esc(g.city) + '</span>', 'gym'],
-      ['Joining as', d.memberType === 'remote' ? 'Remote participant<span class="sub">$' + esc(g.remotePrice) + esc(paying) + '</span>' : 'Current Koda member', d.memberType === 'remote' ? 'payment' : ''],
+      ['Joining as', joining, hasPriceStep(d) ? 'payment' : ''],
       ['Shirt', esc((d.shirt === 'tank' ? 'Ladies Tank' : 'T-Shirt') + ' · ' + d.size), 'about'],
       ['Main focus', esc(goalLabel(d.goal)), 'goal'],
       ['Checklist', checklistPreviewText(d).map(esc).join('<br>'), 'track'],
@@ -1307,8 +1416,10 @@
   function validateStep(step, d, editing) {
     var e = {};
     if (step === 'gym' && !gymIdOf(d.gym)) e.gym = 'Pick your gym.';
-    // One of the ways to pay the gym offers (a card at every gym, so there's always one to pick).
-    if (step === 'payment' && payMethods(gymInfo(d.gym)).indexOf(d.payment) < 0) e.payment = 'Choose how you’d like to pay.';
+    // A remote spot: one of the ways to pay the gym offers (a card at every gym, so there's always one
+    // to pick). Member or remote, the spouse discount needs the spouse's name.
+    if (step === 'payment' && d.memberType === 'remote' && payMethods(gymInfo(d.gym)).indexOf(d.payment) < 0) e.payment = 'Choose how you’d like to pay.';
+    if (step === 'payment' && d.spouse && gymInfo(d.gym).spouseDiscount && !String(d.spouseName || '').trim()) e.spouseName = 'Enter your spouse’s name, or choose the regular price.';
     if (step === 'about') {
       if (!String(d.first).trim()) e.first = 'Enter your first name.';
       if (!String(d.last).trim()) e.last = 'Enter your last name.';
@@ -1389,9 +1500,12 @@
     if (String(S.password).length < 6) { S.formError = 'Please re-enter your password.'; go('#/join/about'); return; }
     S.busy = true;
     render();
-    var offered = payMethods(gymInfo(d.gym));
+    var g = gymInfo(d.gym), offered = payMethods(g), spouse = spouseOn(d, g);
     api('register', {
       token: '', gym: gymIdOf(d.gym), memberType: d.memberType, payment: d.memberType === 'remote' && offered.indexOf(d.payment) >= 0 ? d.payment : '', first: d.first.trim(), last: d.last.trim(),
+      // The price this page showed (12/5/2026): if the gym's changed since, the server says so and
+      // they see the new one. And the spouse discount, with the spouse's name.
+      price: priceFor(g, d.memberType, spouse), spouse: spouse, spouseName: spouse ? String(d.spouseName || '').trim() : '',
       // The beta link's flag goes as is (or the beta this page showed everyone): the server knows
       // whether a beta is open, and stops a beta sign-up that comes after it ended instead of making
       // it a real one.
@@ -1416,6 +1530,9 @@
       if (e.code === 'gym') { go('#/join/gym'); return; }
       // The gym's ways to pay changed since this page loaded: fresh details, and choose again.
       if (d.memberType === 'remote' && /how you’d like to pay/.test(e.message)) { loadConfig(); go('#/join/payment'); return; }
+      // The price changed since this page loaded, or the spouse discount needs a name or isn't
+      // offered (12/5/2026): the gym's prices fresh, and the price step again.
+      if (e.code === 'price' || e.code === 'spouse') { S.returnToReview = true; loadConfig(); go(joinSteps(d).indexOf('payment') >= 0 ? '#/join/payment' : '#/join/review'); return; }
       if (e.code === 'beta_over') {
         // The beta ended while this page was open: drop the beta, and go back over the real steps
         // (payment included; the gym stays picked).
@@ -1448,13 +1565,15 @@
     if (prog.beta) when += ' It’s all practice: beta accounts are deleted when the beta ends.';
     // The person's gym's way to pay. A card at a gym with no checkout link yet: the secure link comes
     // by email (Kevin, 11/23/2026: "put a placeholder for the card link, we'll add one later").
-    var g = gymInfo(p.gym), how = payHow(p, g);
+    var g = gymInfo(p.gym), how = payHow(p, g), due = money(owed(p, g));
     var btn = p.type === 'Remote' && !p.paid ? payButtons(p, false) : '';
     var tail = p.payment === 'Zelle' ? ', with your name in the memo'
-      : p.payment === 'Credit Card' ? (g.cardUrl ? ' \u2014 use the button below' : ' \u2014 we\u2019ll email you a secure link') : '';
+      : p.payment === 'Credit Card' ? (cardUrlFor(g, owed(p, g)) ? ' \u2014 use the button below' : ' \u2014 we\u2019ll email you a secure link') : '';
     var pay = p.type === 'Remote' && !p.paid ? '<div class="callout callout-warn" style="margin-bottom:14px">' + icon('info') + '<span><b style="color:inherit">One more step:</b> ' +
-      esc(how ? 'send your $' + g.remotePrice + ' ' + how + tail + '.' : 'we\u2019ll email you how to pay the $' + g.remotePrice + '.') +
-      (btn ? '<span style="display:block;margin-top:10px">' + btn + '</span>' : '') + '</span></div>' : '';
+      esc(how ? 'send your ' + due + ' ' + how + tail + '.' : 'we\u2019ll email you how to pay the ' + due + '.') +
+      (btn ? '<span style="display:block;margin-top:10px">' + btn + '</span>' : '') + '</span></div>'
+      // A member at a gym that charges members (Iron View, 12/5/2026): nothing to do, it goes on their card on file.
+      : p.type === 'Member' && p.price && p.paid === false ? '<div class="note member-charge-note" style="margin-bottom:14px">' + icon('info', 'ico-sm') + ' Your ' + esc(due) + ' goes on the card on file in your ' + esc(billingName(g)) + ' account. Nothing to pay here.</div>' : '';
     return '<div class="grab"></div><div class="center" style="margin-bottom:8px"><span class="avatar avatar-lg" style="margin:0 auto 12px">' + icon('check', 'ico-lg') + '</span></div>' +
       '<h2 class="center">You\u2019re in, ' + esc(p.first) + '!</h2><p class="muted center" style="margin:0 0 18px">' + esc(when) + ' ' + (emailed ? 'We sent a welcome email to ' + esc(p.email) + '.' : 'Bookmark this page so you can find it again.') + '</p>' + pay +
       '<div class="note" style="margin-bottom:16px"><b>Tip:</b> add this app to your home screen so it\u2019s one tap away. Sign in once there and it remembers you.</div>' +
@@ -1794,11 +1913,12 @@
     if (fc && S.me.finishers && S.me.finishers.length) { var t2 = document.createElement('div'); t2.innerHTML = finishersCard(); fc.replaceWith(t2.firstChild); }
   }
 
-  /** The gym's Venmo link with the amount and a note filled in, as on the Hyrox pages. */
-  function venmoPayUrl(note, g) {
+  /** The gym's Venmo link with the amount (theirs: a spouse's is less) and a note filled in, as on the Hyrox pages. */
+  function venmoPayUrl(note, g, amount) {
     var handle = String(g.venmo || '').trim().replace(/^@/, '');
     if (!handle) return '';
-    return 'https://venmo.com/?txn=pay&audience=private&recipients=' + encodeURIComponent(handle) + '&amount=' + encodeURIComponent(g.remotePrice) + '&note=' + encodeURIComponent(note || 'Koda Resolutions 2027');
+    var due = Math.round((Number(amount) || g.remotePrice) * 100) / 100;
+    return 'https://venmo.com/?txn=pay&audience=private&recipients=' + encodeURIComponent(handle) + '&amount=' + encodeURIComponent(due % 1 ? due.toFixed(2) : String(due)) + '&note=' + encodeURIComponent(note || 'Koda Resolutions 2027');
   }
   /**
    * How a remote participant pays their gym, in words. A card works at every gym (Kevin, 11/23/2026:
@@ -1818,16 +1938,17 @@
     if (!person || !payHow(person, g)) return '';
     if (person.payment === 'Zelle') return '<button class="' + cls + '" data-act="copy" data-text="' + esc(g.zelle) + '">' + icon('copy', 'ico-sm') + 'Copy Zelle: ' + esc(g.zelle) + '</button>';
     // (No checkout link at their gym yet: no button, the secure link comes by email.)
-    if (person.payment === 'Credit Card') return g.cardUrl ? '<a class="' + cls + '" href="' + esc(g.cardUrl) + '" target="_blank" rel="noopener">' + icon('card', 'ico-sm') + 'Pay $' + esc(g.remotePrice) + ' by card</a>' : '';
-    var url = (S.me && S.me.payUrl) || venmoPayUrl('Koda Resolutions 2027 - ' + person.first + ' ' + person.last, g);
-    return url ? '<a class="' + cls + '" href="' + esc(url) + '" target="_blank" rel="noopener">' + icon('phone', 'ico-sm') + 'Pay $' + esc(g.remotePrice) + ' on Venmo</a>' : '';
+    var due = money(owed(person, g));
+    if (person.payment === 'Credit Card') return cardUrlFor(g, owed(person, g)) ? '<a class="' + cls + '" href="' + esc(cardUrlFor(g, owed(person, g))) + '" target="_blank" rel="noopener">' + icon('card', 'ico-sm') + 'Pay ' + esc(due) + ' by card</a>' : '';
+    var url = (S.me && S.me.payUrl) || venmoPayUrl('Koda Resolutions 2027 - ' + person.first + ' ' + person.last, g, owed(person, g));
+    return url ? '<a class="' + cls + '" href="' + esc(url) + '" target="_blank" rel="noopener">' + icon('phone', 'ico-sm') + 'Pay ' + esc(due) + ' on Venmo</a>' : '';
   }
   /** The payment-pending sentence for a remote participant (Today before Day 1, the Profile). */
   function payPendingText(p) {
-    var g = gymInfo(p.gym), how = payHow(p, g);
-    if (!how) return 'We’ll email you how to pay the $' + g.remotePrice + '. We’ll mark it here when it comes in.';
-    if (p.payment === 'Credit Card') return 'Send $' + g.remotePrice + ' by card' + (g.cardUrl ? '' : ' — watch your email for a secure link') + '. We’ll mark it here when it comes in.';
-    return 'Send $' + g.remotePrice + ' ' + how + ' with your name in the note. We’ll mark it here when it comes in.';
+    var g = gymInfo(p.gym), how = payHow(p, g), due = money(owed(p, g));
+    if (!how) return 'We’ll email you how to pay the ' + due + '. We’ll mark it here when it comes in.';
+    if (p.payment === 'Credit Card') return 'Send ' + due + ' by card' + (cardUrlFor(g, owed(p, g)) ? '' : ' — watch your email for a secure link') + '. We’ll mark it here when it comes in.';
+    return 'Send ' + due + ' ' + how + ' with your name in the note. We’ll mark it here when it comes in.';
   }
 
   function viewBefore() {
@@ -1835,9 +1956,13 @@
     var days = diffDays(p.today, p.start);
     var ready = store.get('res27.ready', {}) || {};
     var payBtn = payButtons(person, true);
+    // Settled some other way than TRUE (comp, a date) is "all set", as on the Profile: nothing was
+    // received (2nd review, 12/5/2026).
+    var settled = person.paid && person.payState && person.payState !== 'paid';
     var pay = person.type === 'Remote' && !person.paid
       ? '<div class="callout callout-warn" style="margin-top:16px">' + icon('info') + '<span><b style="color:inherit">Payment pending.</b> ' + esc(payPendingText(person)) +
         (payBtn ? '<span style="display:block;margin-top:10px">' + payBtn + '</span>' : '') + '</span></div>'
+      : person.type === 'Remote' && settled ? '<div class="callout callout-good" style="margin-top:16px">' + icon('check') + '<span><b style="color:inherit">You’re all set.</b> Nothing to pay for your remote spot.</span></div>'
       : (person.type === 'Remote' ? '<div class="callout callout-good" style="margin-top:16px">' + icon('check') + '<span><b style="color:inherit">Payment received.</b> You’re all set.</span></div>' : '');
     // A beta tester (or other test account) after the beta: it looks like a real sign-up, but it isn't one.
     if (person.type === 'Test') {
@@ -2493,9 +2618,19 @@
     var daily = p.dailyEmail !== false;
     var dailyCard = '<section class="card" style="margin-top:16px"><div class="list-row"><span class="ci-icon">' + icon('mail') + '</span><span class="grow"><span class="title">Daily email</span><span class="meta" style="display:block">Each morning: that day’s details and a link to log yesterday, plus a heads-up if a day is overdue.</span></span>' +
       '<button class="switch" role="switch" aria-checked="' + daily + '" aria-label="Daily email" data-act="daily-email"' + (S.dailyBusy ? ' aria-disabled="true"' : '') + '><span class="switch-word" aria-hidden="true">' + (daily ? 'On' : 'Off') + '</span><span class="switch-track"></span></button></div></section>';
-    var payment = p.type === 'Remote' ? '<section class="card" style="margin-top:16px"><div class="card-head"><h3>Payment</h3><span class="badge ' + (p.paid ? 'badge-good' : 'badge-warn') + '">' + (p.paid ? 'Received' : 'Pending') + '</span></div><div class="card-body"><p class="muted" style="margin:0;font-size:14px">' +
-      esc(p.paid ? 'Thanks! Your $' + g.remotePrice + ' remote spot is paid.' : payPendingText(p)) + '</p>' +
-      (p.paid ? '' : (function () { var b = payButtons(p, true); return b ? '<div style="margin-top:12px">' + b + '</div>' : ''; })()) + '</div></section>' : '';
+    // (12/5/2026 review) Settled some other way than TRUE (comp, a date: payState 'settled', or n/a)
+    // is "All set": nothing to pay, without saying it was paid. The spouse line only while it's a
+    // discount (the name stays on the row through a move to a gym without one).
+    var spouseLine = p.spouse && (p.spouseApplied === undefined || p.spouseApplied) ? ' Spouse discount (spouse: ' + p.spouse + ').' : '';
+    var settled = p.paid && p.payState && p.payState !== 'paid';
+    var payment = p.type === 'Remote' ? '<section class="card" style="margin-top:16px"><div class="card-head"><h3>Payment</h3><span class="badge ' + (p.paid ? 'badge-good' : 'badge-warn') + '">' + (settled ? 'All set' : p.paid ? 'Received' : 'Pending') + '</span></div><div class="card-body"><p class="muted" style="margin:0;font-size:14px">' +
+      esc((settled ? 'Your remote spot is all set: nothing to pay.' : p.paid ? 'Thanks! Your ' + money(owed(p, g)) + ' remote spot is paid.' : payPendingText(p)) + (settled ? '' : spouseLine)) + '</p>' +
+      (p.paid ? '' : (function () { var b = payButtons(p, true); return b ? '<div style="margin-top:12px">' + b + '</div>' : ''; })()) + '</div></section>'
+      // A member who owes their gym (Iron View: $99 on the card on file in Zen Planner, 12/5/2026).
+      // The server sends paid null for a Price left on a member at a gym that doesn't charge members
+      // (typed by hand: Kevin's priceCheck), so no charge shows for it.
+      : p.type === 'Member' && p.price && p.paid !== null && p.paid !== undefined ? '<section class="card" style="margin-top:16px"><div class="card-head"><h3>Payment</h3><span class="badge ' + (p.paid ? 'badge-good' : 'badge-silver') + '">' + (settled ? 'All set' : p.paid ? 'Paid' : 'Not charged yet') + '</span></div><div class="card-body"><p class="muted" style="margin:0;font-size:14px">' +
+        esc((settled ? 'Your spot is all set: nothing to pay.' : p.paid ? 'Thanks! Your ' + money(p.price) + ' is paid.' : 'Your ' + money(p.price) + ' goes on the card on file in your ' + (p.payment || billingName(g)) + ' account. Nothing to pay here.') + (settled ? '' : spouseLine)) + '</p></div></section>' : '';
     var shirtLocked = !!(c.shirtChangesUntil && localToday() > c.shirtChangesUntil);
     return '<h1 class="page-title">Profile</h1><p class="page-sub">Your challenge setup. Change anything, any time.</p>' +
       '<section class="card card-pad" style="display:flex;gap:16px;align-items:center"><span class="avatar avatar-lg">' + esc(initials(p)) + '</span><span style="min-width:0"><b style="font-size:19px;display:block">' + esc(p.first + ' ' + p.last) + '</b><span class="muted" style="font-size:14px;overflow-wrap:anywhere">' + esc(p.email) + '</span>' +
@@ -2997,6 +3132,16 @@
         break;
       case 'email-off': sendEmailOff(); break;
       case 'pay': d.payment = el.dataset.method; delete S.errors.payment; rerender(); break;
+      case 'spouse':
+        // The spouse discount (12/5/2026): on shows the spouse's name box (focused while it's empty).
+        d.spouse = el.dataset.on === '1';
+        if (!d.spouse) delete S.errors.spouseName;
+        rerender();
+        var spouseName = document.querySelector('[data-field="spouseName"]');
+        var spouseBtn = document.querySelector('[data-act="spouse"][data-on="' + (d.spouse ? '1' : '0') + '"]');
+        if (d.spouse && spouseName && !spouseName.value) spouseName.focus();
+        else if (spouseBtn) spouseBtn.focus({ preventScroll: true });
+        break;
       case 'shirt': if (d.shirt !== el.dataset.shirt) { d.shirt = el.dataset.shirt; if ((S.config.sizes[d.shirt] || []).indexOf(d.size) < 0) d.size = ''; } delete S.errors.shirt; rerender(); break;
       case 'size': d.size = el.dataset.size; delete S.errors.size; rerender(); break;
       case 'goal': d.goal = el.dataset.goal; delete S.errors.goal; rerender(); break;

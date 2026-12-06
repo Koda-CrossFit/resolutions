@@ -584,7 +584,7 @@ const stayLocal = (route) => {
   check('real landing during a beta: no beta tag, the real dates, and a "Join the beta" link', !(await p10.$('.l-beta-tag')) && /Jan 18/.test(await p10.textContent('.l-date')));
   await p10.click('[data-act="join-beta"]');
   await p10.waitForSelector('.l-beta-tag');
-  check('tapping "Join the beta" switches the landing page to the beta', /Nov/.test(await p10.textContent('.l-date')) && !(await p10.$('[data-act="join-beta"]')));
+  check('tapping "Join the beta" switches the landing page to the beta', (await p10.textContent('.l-date')).indexOf(shortDay(yesterday)) >= 0 && !(await p10.$('[data-act="join-beta"]')));
   await c10.close();
   // beta_everyone (Kevin, 11/11): testers came in on the plain link and landed on January. With it on,
   // the plain link shows the beta, and signing up there puts them on it, daily checklist and all.
@@ -1668,6 +1668,249 @@ const stayLocal = (route) => {
     /og\.png\?v=5$/.test(ogUrl) && ogPng.readUInt32BE(16) === 1200 && ogPng.readUInt32BE(20) === 630 && ogHash !== '897ae6940725ba2e' &&
     !/Iron View/i.test(JSON.stringify(manifest)) && /Koda CrossFit/.test(manifest.description) && manifest.theme_color !== '#0c1a2b' && manifest.background_color !== '#0c1a2b',
     JSON.stringify({ ogUrl, ogHash, manifest: { description: manifest.description, theme: manifest.theme_color, bg: manifest.background_color } }));
+
+  // ---------------------------------------------------------------- member price + spouse discount (12/5/2026)
+  // Kevin: "Zen Planner, like 2026" for how members pay the $99, and spouses get 50% off ($49.50).
+  await get('/dev/time?set=' + encodeURIComponent('2026-12-06T10:00:00-07:00'));
+  const ivPricing = [['Member Price', '99'], ['Member Billing', 'Zen Planner'], ['Spouse Discount', '50%']];
+  for (const [col, value] of ivPricing) await get('/dev/gym?gym=ironview&col=' + encodeURIComponent(col) + '&value=' + encodeURIComponent(value));
+  const cmp = await phone();
+  const pmp = watch(await cmp.newPage());
+  await pmp.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=ironview#/'));
+  await pmp.waitForSelector('[data-type="member"] .badge');
+  const mpBadge = await pmp.evaluate(() => ({ member: document.querySelector('[data-type="member"] .c-title').textContent, remote: document.querySelector('[data-type="remote"] .c-title').textContent }));
+  await pmp.click('[data-type="member"]');
+  await gymStep(pmp, 'ironview');
+  await pmp.waitForSelector('[data-act="spouse"]');
+  const mp1 = await pmp.evaluate(() => ({ hash: location.hash, h1: document.querySelector('.flow-body h1').textContent, body: document.querySelector('.flow-body').textContent, on: (document.querySelector('[data-act="spouse"].is-on') || { getAttribute: () => null }).getAttribute('data-on'), count: document.querySelector('.flow-count').textContent }));
+  check('Iron View member: $99 on the landing tile, then a price step: $99 for 6 weeks, regular price picked, "We’ll charge $99 to the card on file in your Zen Planner account"',
+    /Current Koda Member\s*\$99/.test(mpBadge.member) && /\$99/.test(mpBadge.remote) && mp1.hash === '#/join/payment' && mp1.h1 === 'Current Koda Member' && /\$99 for all 6 weeks/.test(mp1.body) &&
+    mp1.on === '0' && /Regular price · \$99/.test(mp1.body) && /Spouse discount · \$49\.50/.test(mp1.body) && /Nothing to pay here/.test(mp1.body) &&
+    /We’ll charge \$99 to the card on file in your Zen Planner account\./.test(mp1.body) && /^2 of \d+$/.test(mp1.count), JSON.stringify({ mpBadge, mp1 }));
+  await pmp.screenshot({ path: path.join(OUT, 'member-price-step.png'), fullPage: true });
+  await pmp.click('[data-act="spouse"][data-on="1"]');
+  await pmp.waitForSelector('[data-field="spouseName"]');
+  const spouseFocus = await pmp.evaluate(() => document.activeElement && document.activeElement.dataset && document.activeElement.dataset.field);
+  await pmp.click('[data-act="next"]');
+  await wait(150);
+  const mpErr = await pmp.textContent('.flow-body');
+  check('spouse discount: the name box opens with focus, Continue without a name asks for it, and the charge says $49.50',
+    spouseFocus === 'spouseName' && /Enter your spouse’s name, or choose the regular price\./.test(mpErr) && /We’ll charge \$49\.50 to the card on file in your Zen Planner account\./.test(mpErr) && /#\/join\/payment$/.test(pmp.url()), JSON.stringify({ spouseFocus, url: pmp.url() }));
+  await pmp.fill('[data-field="spouseName"]', 'Sam Spouse');
+  await pmp.screenshot({ path: path.join(OUT, 'member-price-spouse.png'), fullPage: true });
+  await pmp.click('[data-act="next"]');
+  await pmp.waitForSelector('[data-field="first"]');
+  await pmp.fill('[data-field="first"]', 'Sally');
+  await pmp.fill('[data-field="last"]', 'Spouse');
+  await pmp.fill('[data-field="email"]', 'sally.spouse@example.com');
+  await pmp.fill('[data-field="password"]', 'koda2027');
+  await pmp.click('[data-shirt="tank"]');
+  await pmp.click('[data-size="S"]');
+  await pmp.click('[data-act="next"]');
+  await pmp.waitForSelector('[data-goal="health"]');
+  await pmp.click('[data-goal="health"]');
+  await pmp.click('[data-act="next"]');
+  await pmp.waitForSelector('[data-act="track"]');
+  for (const id of ['nutrition', 'sleep', 'protein', 'hydration', 'finishers', 'skill', 'mobility', 'recovery', 'other']) await pmp.click(`[data-act="track"][data-id="${id}"][data-val="0"]`);
+  await pmp.click('[data-act="next"]');
+  await pmp.waitForSelector('[data-act="next"][data-step="coaches"]');
+  await pmp.click('[data-act="next"]');
+  await pmp.waitForSelector('.review-sec');
+  const mpReview = await pmp.evaluate(() => Array.from(document.querySelectorAll('.review-row')).map((r) => r.textContent).find((t) => /^Joining as/.test(t)) || '');
+  check('Review: Current Koda member · $49.50 charged to the card on file in Zen Planner, the spouse discount and the spouse’s name, with Edit',
+    /Current Koda member\$49\.50 · charged to the card on file in your Zen Planner account/.test(mpReview) && /Spouse discount \(50% off\) · spouse: Sam Spouse/.test(mpReview) && /Edit$/.test(mpReview), mpReview);
+  // (2nd review) Edit Gym, tap OKC (no discount) and Iron View again, Continue: still the discount.
+  await pmp.click('[data-act="jump"][data-step="gym"]');
+  await pickGym(pmp, 'okc');
+  await pmp.click('[data-act="pick-gym"][data-id="ironview"]');
+  await pmp.click('[data-act="next"]');
+  await pmp.waitForSelector('.review-sec');
+  const mpBack = await pmp.evaluate(() => Array.from(document.querySelectorAll('.review-row')).map((r) => r.textContent).find((t) => /^Joining as/.test(t)) || '');
+  check('Review → Edit gym → OKC → Iron View → Continue keeps the spouse discount ($49.50, Sam Spouse)',
+    /Current Koda member\$49\.50 · charged/.test(mpBack) && /spouse: Sam Spouse/.test(mpBack), mpBack);
+  await pmp.click('[data-act="next"]');
+  await pmp.waitForSelector('#sheet', { timeout: 15000 });
+  const mpSheet = await pmp.textContent('#sheet');
+  await pmp.click('[data-act="close-sheet"]');
+  const sally = await row('sally.spouse@example.com');
+  check('…signed up: the welcome says it goes on the card on file, and the row is Zen Planner · Paid blank · $49.50 · Sam Spouse',
+    /Your \$49\.50 goes on the card on file in your Zen Planner account\. Nothing to pay here\./.test(mpSheet) && sally.Type === 'Member' && sally.Payment === 'Zen Planner' && sally.Paid === '' && Number(sally.Price) === 49.5 && sally.Spouse === 'Sam Spouse',
+    JSON.stringify({ sheet: mpSheet.slice(0, 200), row: [sally.Type, sally.Payment, sally.Paid, sally.Price, sally.Spouse] }));
+  await pmp.goto(asUrl('sally.spouse@example.com', '#/profile'));
+  await pmp.waitForSelector('#gymRow');
+  const mpProfile = await pmp.evaluate(() => { const s = Array.from(document.querySelectorAll('#main section.card')).find((x) => (x.querySelector('h3') || {}).textContent === 'Payment'); return s ? s.textContent : ''; });
+  await pmp.goto(asUrl('sally.spouse@example.com', '#/edit/gym'));
+  await pmp.waitForSelector('.gym-tile');
+  await pmp.click('[data-act="pick-gym"][data-id="okc"]');
+  await pmp.waitForSelector('.gym-price-note');
+  const mpMove = await pmp.textContent('.gym-price-note');
+  check('Profile: a Payment card ("Not charged yet", the card on file, the spouse), and picking OKC says nothing would be charged there (not saved)',
+    /PaymentNot charged yet/.test(mpProfile) && /Your \$49\.50 goes on the card on file in your Zen Planner account\. Nothing to pay here\. Spouse discount \(spouse: Sam Spouse\)\./.test(mpProfile) &&
+    /Koda OKC doesn’t charge members through this app/.test(mpMove) && (await row('sally.spouse@example.com')).Gym === 'Iron View', JSON.stringify({ mpProfile, mpMove }));
+  // Comped (review, 12/5/2026): Paid "comp" is all set, not "Not charged yet", and a move wouldn't
+  // change what they owe, so the gym picker shows no price note.
+  await get('/dev/cell?email=' + encodeURIComponent('sally.spouse@example.com') + '&col=Paid&value=comp');
+  await pmp.goto(asUrl('sally.spouse@example.com', '#/profile'));
+  await pmp.waitForSelector('#gymRow');
+  const mpComp = await pmp.evaluate(() => { const s = Array.from(document.querySelectorAll('#main section.card')).find((x) => (x.querySelector('h3') || {}).textContent === 'Payment'); return s ? s.textContent : ''; });
+  await pmp.goto(asUrl('sally.spouse@example.com', '#/edit/gym'));
+  await pmp.waitForSelector('.gym-tile');
+  await pmp.click('[data-act="pick-gym"][data-id="okc"]');
+  await wait(250);
+  const compNote = !!(await pmp.$('.gym-price-note'));
+  check('a comped member’s Payment card says "All set" and nothing to pay (no spouse line), and picking OKC shows no price note',
+    /PaymentAll setYour spot is all set: nothing to pay\.$/.test(mpComp.trim()) && !compNote, JSON.stringify({ mpComp, compNote }));
+  await get('/dev/cell?email=' + encodeURIComponent('sally.spouse@example.com') + '&col=Paid&value=');
+  // (2nd review) A comped remote's Today before Day 1: all set, nothing to pay (nothing was received);
+  // TRUE still says "Payment received".
+  const remyComp = await api({ action: 'register', gym: 'ironview', memberType: 'remote', payment: 'venmo', price: 99, first: 'Remy', last: 'Comp', email: 'remy.comp@example.com', password: 'koda2027', shirt: 'tee', size: 'M', setup: { goal: 'health', track: { workout: true }, coaches: [] } });
+  check('a remote at Iron View signs up (for the comped Today check)', remyComp.ok, remyComp.error);
+  const todayPay = async () => { await pmp.goto(asUrl('remy.comp@example.com', '#/today')); await pmp.waitForSelector('.hero'); return (await pmp.$eval('.hero ~ .callout', (n) => n.textContent).catch(() => '')).trim(); };
+  await get('/dev/cell?email=' + encodeURIComponent('remy.comp@example.com') + '&col=Paid&value=comp');
+  const todayComp = await todayPay();
+  await get('/dev/cell?email=' + encodeURIComponent('remy.comp@example.com') + '&col=Paid&value=TRUE');
+  const todayPaid = await todayPay();
+  check('Today before Day 1: a comped remote is "You’re all set. Nothing to pay", a TRUE one "Payment received"',
+    todayComp === 'You’re all set. Nothing to pay for your remote spot.' && todayPaid === 'Payment received. You’re all set.', JSON.stringify({ todayComp, todayPaid }));
+  // A remote couple: the Venmo amount is the spouse's.
+  await pmp.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=ironview#/'));
+  await pmp.waitForSelector('[data-type="remote"]');
+  await pmp.click('[data-type="remote"]');
+  await gymStep(pmp, 'ironview');
+  await pmp.waitForSelector('[data-act="spouse"]');
+  await pmp.click('[data-act="spouse"][data-on="1"]');
+  await pmp.fill('[data-field="spouseName"]', 'Rae Remote');
+  await pmp.click('[data-act="pay"][data-method="venmo"]');
+  await pmp.waitForSelector('.pay-detail a[href*="venmo.com"]');
+  const mpVenmo = await pmp.evaluate(() => ({ kicker: document.querySelector('.pay-detail .kicker').textContent, href: document.querySelector('.pay-detail a[href*="venmo.com"]').getAttribute('href'), lead: document.querySelector('.flow-body .lead').textContent }));
+  check('remote spouse: the lead still says $99, the Venmo detail and button ask for $49.50',
+    /\$99 for all 6 weeks/.test(mpVenmo.lead) && mpVenmo.kicker === 'Send $49.50 on Venmo to' && /&amount=49\.50&/.test(mpVenmo.href), JSON.stringify(mpVenmo));
+  await pmp.screenshot({ path: path.join(OUT, 'member-price-remote-spouse.png'), fullPage: true });
+  // (Review, 12/5/2026) A spouse choice left from a remote draft doesn't block a member sign-up at a
+  // gym whose members owe nothing (OKC with a spouse discount but no Member Price): it was a dead end.
+  await get('/dev/gym?gym=okc&col=' + encodeURIComponent('Spouse Discount') + '&value=50');
+  await pmp.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=okc#/'));
+  await pmp.waitForSelector('[data-type="remote"]');
+  await pmp.click('[data-type="remote"]');
+  await gymStep(pmp, 'okc');
+  await pmp.waitForSelector('[data-act="spouse"]');
+  await pmp.click('[data-act="spouse"][data-on="1"]');
+  await pmp.fill('[data-field="spouseName"]', 'Lee Left');
+  await pmp.evaluate(() => { location.hash = '#/'; });
+  await pmp.waitForSelector('[data-type="member"]');
+  await pmp.click('[data-type="member"]');
+  await gymStep(pmp, 'okc');
+  await pmp.waitForSelector('[data-field="first"]');
+  await pmp.fill('[data-field="first"]', 'Oki');
+  await pmp.fill('[data-field="last"]', 'Member');
+  await pmp.fill('[data-field="email"]', 'oki.member@example.com');
+  await pmp.fill('[data-field="password"]', 'koda2027');
+  await pmp.click('[data-shirt="tee"]');
+  await pmp.click('[data-size="M"]');
+  await pmp.click('[data-act="next"]');
+  await pmp.waitForSelector('[data-goal="health"]');
+  await pmp.click('[data-goal="health"]');
+  await pmp.click('[data-act="next"]');
+  await pmp.waitForSelector('[data-act="track"]');
+  for (const id of ['nutrition', 'sleep', 'protein', 'hydration', 'finishers', 'skill', 'mobility', 'recovery', 'other']) await pmp.click(`[data-act="track"][data-id="${id}"][data-val="0"]`);
+  await pmp.click('[data-act="next"]');
+  await pmp.waitForSelector('[data-act="next"][data-step="coaches"]'); // (OKC has coaches in this world: Avery, Blake, Casey)
+  await pmp.click('[data-act="next"]');
+  await pmp.waitForSelector('.review-sec');
+  const okiReview = await pmp.evaluate(() => Array.from(document.querySelectorAll('.review-row')).map((r) => r.textContent).find((t) => /^Joining as/.test(t)) || '');
+  await pmp.click('[data-act="next"]');
+  await pmp.waitForSelector('#sheet', { timeout: 15000 });
+  const oki = await row('oki.member@example.com');
+  check('a spouse choice left from a remote draft doesn’t block a member sign-up where members owe nothing: Review shows no discount, and it signs up',
+    /Current Koda member/.test(okiReview) && !/Spouse|\$/.test(okiReview) && oki.Type === 'Member' && oki.Gym === 'OKC' && oki.Spouse === '' && oki.Price === '' && oki.Paid === 'n/a',
+    JSON.stringify({ okiReview, row: [oki.Type, oki.Gym, oki.Spouse, oki.Price, oki.Paid] }));
+  await get('/dev/gym?gym=okc&col=' + encodeURIComponent('Spouse Discount') + '&value=');
+  await cmp.close();
+  // (Review) In a beta, an Iron View member is told nothing is charged on the price step and on Review.
+  check('dev world: a beta for the member-price check', (await api({ action: 'adminSetup', key: ADMINKEY, settings: { beta_start: '2026-12-05', beta_days: 7 } })).ok);
+  const cbeta = await phone();
+  const pb = watch(await cbeta.newPage());
+  await pb.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?beta=1&gym=ironview#/'));
+  await pb.waitForSelector('[data-type="member"]');
+  await pb.click('[data-type="member"]');
+  await gymStep(pb, 'ironview');
+  await pb.waitForSelector('.member-charge');
+  const betaStep = await pb.textContent('.member-charge');
+  await pb.click('[data-act="next"]');
+  await pb.waitForSelector('[data-field="first"]');
+  await pb.fill('[data-field="first"]', 'Bea');
+  await pb.fill('[data-field="last"]', 'Price');
+  await pb.fill('[data-field="email"]', 'bea.price.beta@example.com');
+  await pb.fill('[data-field="password"]', 'koda2027');
+  await pb.click('[data-shirt="tee"]');
+  await pb.click('[data-size="M"]');
+  await pb.click('[data-act="next"]');
+  await pb.waitForSelector('[data-goal="health"]');
+  await pb.click('[data-goal="health"]');
+  await pb.click('[data-act="next"]');
+  await pb.waitForSelector('[data-act="track"]');
+  for (const id of ['nutrition', 'sleep', 'protein', 'hydration', 'finishers', 'skill', 'mobility', 'recovery', 'other']) await pb.click(`[data-act="track"][data-id="${id}"][data-val="0"]`);
+  await pb.click('[data-act="next"]');
+  await pb.waitForSelector('[data-act="next"][data-step="coaches"]');
+  await pb.click('[data-act="next"]');
+  await pb.waitForSelector('.review-sec');
+  const betaReview = await pb.evaluate(() => Array.from(document.querySelectorAll('.review-row')).map((r) => r.textContent).find((t) => /^Joining as/.test(t)) || '');
+  check('beta: an Iron View member’s price step says nothing to pay, and Review says "Beta test: nothing to pay", never a charge',
+    /^Beta test: nothing to pay/.test(betaStep.trim()) && /Current Koda memberBeta test: nothing to pay/.test(betaReview) && !/charged|\$/.test(betaReview), JSON.stringify({ betaStep, betaReview }));
+  // (2nd review) A remote spouse in the beta: the price step says $49.50 in the real challenge, and
+  // Review says nothing to pay (it said $99 by Venmo).
+  await pb.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?beta=1&gym=ironview#/'));
+  await pb.waitForSelector('[data-type="remote"]');
+  await pb.click('[data-type="remote"]');
+  await gymStep(pb, 'ironview');
+  await pb.waitForSelector('[data-act="spouse"]');
+  await pb.click('[data-act="spouse"][data-on="1"]');
+  await pb.fill('[data-field="spouseName"]', 'Rae Remote');
+  await pb.click('[data-act="pay"][data-method="venmo"]');
+  await pb.waitForSelector('.pay-detail');
+  const betaRemoteStep = await pb.textContent('.pay-detail');
+  await pb.evaluate(() => { location.hash = '#/join/review'; });
+  await pb.waitForSelector('.review-sec');
+  const betaRemoteReview = await pb.evaluate(() => Array.from(document.querySelectorAll('.review-row')).map((r) => r.textContent).find((t) => /^Joining as/.test(t)) || '');
+  check('beta: a remote spouse’s price step says $49.50 in the real challenge, and Review says "Beta test: nothing to pay", no amount',
+    /send \$49\.50 on Venmo/.test(betaRemoteStep) && /^Joining asRemote participantBeta test: nothing to pay(Edit)?$/.test(betaRemoteReview) && !/\$/.test(betaRemoteReview), JSON.stringify({ betaRemoteStep, betaRemoteReview }));
+  await cbeta.close();
+  check('dev world: the beta off again', (await api({ action: 'adminSetup', key: ADMINKEY, settings: { beta_start: '' } })).ok);
+  // (2nd review) A slow config (an Apps Script cold start): a member who taps Continue on the gym
+  // step before it's in still gets Iron View's price step (Loading, then $99 and the spouse question);
+  // at OKC, which takes nothing from members, the step drops out once it's in.
+  const slowConfig = async (ctx) => {
+    await ctx.route('**/api', async (route) => {
+      if (/"action":"config"/.test(route.request().postData() || '')) await wait(2500);
+      await route.continue();
+    });
+  };
+  const cslow = await phone();
+  await slowConfig(cslow);
+  const ps = watch(await cslow.newPage());
+  await ps.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=ironview#/'));
+  await ps.waitForSelector('[data-type="member"]');
+  await ps.click('[data-type="member"]');
+  await gymStep(ps, 'ironview');
+  await wait(200);
+  const slow1 = await ps.evaluate(() => ({ hash: location.hash, body: document.querySelector('.flow-body').textContent, off: document.querySelector('[data-act="next"]').disabled }));
+  await ps.waitForSelector('[data-act="spouse"]', { timeout: 10000 });
+  const slow2 = await ps.evaluate(() => ({ hash: location.hash, body: document.querySelector('.flow-body').textContent }));
+  check('slow config: an Iron View member’s Continue goes to the price step (Loading, Continue off), then $99 and the spouse question',
+    slow1.hash === '#/join/payment' && /Loading/.test(slow1.body) && slow1.off && slow2.hash === '#/join/payment' && /We’ll charge \$99 to the card on file in your Zen Planner account/.test(slow2.body), JSON.stringify({ slow1, slow2: slow2.hash }));
+  await ps.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=okc#/'));
+  await ps.waitForSelector('[data-type="member"]');
+  await ps.click('[data-type="member"]');
+  await gymStep(ps, 'okc');
+  await wait(200);
+  const slow3 = await ps.evaluate(() => location.hash);
+  await ps.waitForSelector('[data-field="first"]', { timeout: 10000 });
+  const slow4 = await ps.evaluate(() => ({ hash: location.hash, count: document.querySelector('.flow-count').textContent }));
+  check('slow config: an OKC member waits on the price step, then goes on to About once OKC turns out not to charge members',
+    slow3 === '#/join/payment' && slow4.hash === '#/join/about' && /^2 of \d+$/.test(slow4.count), JSON.stringify({ slow3, slow4 }));
+  await cslow.close();
+  for (const [col] of ivPricing) await get('/dev/gym?gym=ironview&col=' + encodeURIComponent(col) + '&value=');
+  await get('/dev/time?set=' + encodeURIComponent('2027-01-27T19:30:00-07:00'));
 
   // ---------------------------------------------------------------- screenshots: demo member, light + dark, phone + desktop
   for (const scheme of ['light', 'dark']) {

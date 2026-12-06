@@ -17,12 +17,28 @@
  * (Participants Gym column) picks their colors, coaches, payment details, videos, leaderboards and
  * daily email. Each gym's details are on the Gyms tab.
  *
+ * Member price and spouse discount (1.9.0, 12/5/2026): Kevin chose "Zen Planner, like 2026" for
+ * how members pay the $99. A gym's Member Price, Member Billing and Spouse Discount (Gyms tab) make
+ * its member sign-up show the price and say it goes on the card on file in that system; nothing is
+ * paid in the app. The sign-up then writes Payment (e.g. Zen Planner), Price and Spouse on
+ * Participants and leaves Paid blank until Kevin charges it and marks it. Spouses (member or
+ * remote) can take the gym's discount by naming their spouse: $49.50 at Iron View. A gym with no
+ * Member Price takes nothing from members, as before. The Paid cell is read one way everywhere
+ * (res27PaidState_): blank or a plain no (FALSE, an unticked box) is still owed; TRUE, yes or paid
+ * is paid; n/a on a row with no Price is the app's own "nothing owed" (on a member's row: a remote
+ * spot always costs something, so a Remote row with it still owes the gym's remote price); anything
+ * else Kevin types (comp, a date) is settled, his call. A gym move or a set-type re-prices a row that's still owed
+ * or owes nothing; a paid or settled row is left as it is. The summary's priceCheck lists rows
+ * whose cells don't match their gym and type (a Gym or Type typed by hand), so nobody is charged
+ * the wrong amount.
+ *
  * Data lives in its own spreadsheet, "Koda Resolutions 2027" (id in the script property
  * RES27_SHEET_ID), made by the adminSetup request. Columns are found by header name.
  *
  * What Kevin edits in the sheet: Settings (dates, prices, the daily email), Gyms (each gym's
  * address, coaches, payment info), Days (titles and video links), Finishers, and on Participants:
- * Paid, Coach, Team, Status, Type, Gym, Daily Email, Notes.
+ * Paid, Coach, Team, Status, Type, Gym, Daily Email, Notes (and Price/Spouse, if a deal changes; a
+ * Gym or Type typed by hand isn't re-priced, so the summary's priceCheck lists it).
  * Participants can be sorted and filtered freely: each person's checklist setup and check-in
  * history live on the hidden "App Data" tab, keyed by ID, and every write re-checks that the
  * row it is about to change still belongs to that ID.
@@ -32,7 +48,7 @@
  * everywhere") bumps Token Version, which ends every older token.
  */
 
-var RES27_VERSION = '1.8.1 (2026-11-24)';
+var RES27_VERSION = '1.9.0 (2026-12-05)';
 var RES27_TZ = 'America/Denver';
 var RES27_SHEET_PROP = 'RES27_SHEET_ID';
 var RES27_SECRET_PROP = 'RES27_SECRET';
@@ -120,16 +136,21 @@ var RES27_DEFAULT_GYM = 'ironview';
 var RES27_TABS = {
   participants: {
     name: 'Participants',
-    headers: ['ID', 'Signed Up', 'First Name', 'Last Name', 'Email', 'Type', 'Gym', 'Payment', 'Paid', 'Shirt', 'Size', 'Goal',
+    // Price (1.9.0, 12/5/2026): what they owe in dollars (blank: nothing); Spouse: the spouse they
+    // named for the spouse discount. Payment is how: Venmo, Zelle or Credit Card for a remote spot,
+    // the gym's Member Billing (Zen Planner at Iron View) for a member. Paid stays blank until Kevin
+    // marks it (TRUE, Yes, Paid, x); "n/a" when nothing is owed.
+    headers: ['ID', 'Signed Up', 'First Name', 'Last Name', 'Email', 'Type', 'Gym', 'Payment', 'Paid', 'Price', 'Spouse', 'Shirt', 'Size', 'Goal',
       'Nutrition Plan', 'Plan Details', 'Daily Checklist', 'Coach Ranking', 'Coach', 'Team', 'Status', 'Points', 'Days Logged',
       'Last Seen', 'Welcome Email', 'Daily Email', 'Notes'],
     // A column added to a sheet that already has rows goes at the end, except these, which go next
     // to the column named (where Kevin looks for them).
-    after: { 'Gym': 'Type', 'Daily Email': 'Welcome Email' },
+    after: { 'Gym': 'Type', 'Daily Email': 'Welcome Email', 'Price': 'Paid', 'Spouse': 'Price' },
     dates: ['Signed Up', 'Last Seen'],
     numbers: ['Days Logged'],
     decimals: ['Points'],
-    widths: { 'ID': 80, 'First Name': 110, 'Last Name': 120, 'Email': 210, 'Gym': 90, 'Daily Checklist': 320, 'Plan Details': 200, 'Coach Ranking': 180, 'Welcome Email': 140, 'Daily Email': 100, 'Notes': 200 },
+    money: ['Price'],
+    widths: { 'ID': 80, 'First Name': 110, 'Last Name': 120, 'Email': 210, 'Gym': 90, 'Price': 80, 'Spouse': 140, 'Daily Checklist': 320, 'Plan Details': 200, 'Coach Ranking': 180, 'Welcome Email': 140, 'Daily Email': 100, 'Notes': 200 },
     hidden: [],
   },
   appdata: {
@@ -192,12 +213,19 @@ var RES27_TABS = {
   // checkout link goes, and until it's pasted in, card payers are told we'll email them a secure
   // link. Blank Remote Price or Contact Email: the one in Settings. Blank Coaches: that gym's sign-up
   // skips ranking coaches.
+  // Member Price (1.9.0, 12/5/2026): what a member pays, charged by the gym itself on the card on
+  // file in its Member Billing system (Kevin: "Zen Planner, like 2026"); blank = members pay nothing
+  // through the app. Spouse Discount: percent off for a participant's spouse, member or remote
+  // (Iron View: 50%); blank = no spouse option. Plain text, so a typed "50%" stays 50 (a number
+  // cell would turn it into 0.5, which is read as 50% too).
   gyms: {
     name: 'Gyms',
-    headers: ['Gym', 'Name', 'City', 'Address', 'Time Zone', 'Contact Email', 'Coaches', 'Coach Emails', 'Venmo', 'Zelle', 'Card URL', 'Remote Price', 'Notes'],
+    headers: ['Gym', 'Name', 'City', 'Address', 'Time Zone', 'Contact Email', 'Coaches', 'Coach Emails', 'Venmo', 'Zelle', 'Card URL', 'Remote Price',
+      'Member Price', 'Member Billing', 'Spouse Discount', 'Notes'],
+    after: { 'Member Price': 'Remote Price', 'Member Billing': 'Member Price', 'Spouse Discount': 'Member Billing' },
     dates: [],
-    numbers: ['Remote Price'],
-    widths: { 'Gym': 90, 'Name': 150, 'City': 140, 'Address': 280, 'Time Zone': 140, 'Contact Email': 210, 'Coaches': 220, 'Coach Emails': 320, 'Venmo': 150, 'Zelle': 190, 'Card URL': 240, 'Notes': 240 },
+    numbers: ['Remote Price', 'Member Price'],
+    widths: { 'Gym': 90, 'Name': 150, 'City': 140, 'Address': 280, 'Time Zone': 140, 'Contact Email': 210, 'Coaches': 220, 'Coach Emails': 320, 'Venmo': 150, 'Zelle': 190, 'Card URL': 240, 'Member Billing': 140, 'Spouse Discount': 120, 'Notes': 240 },
     hidden: [],
   },
   questions: {
@@ -315,6 +343,7 @@ function res27Route_(d) {
     adminSetType: res27AdminSetType_,
     adminPurgeTests: res27AdminPurgeTests_,
     adminSetGym: res27AdminSetGym_,
+    adminGymSet: res27AdminGymSet_,
     adminEmailPreview: res27AdminEmailPreview_,
     adminEmailSend: res27AdminEmailSend_,
     adminEmailTriggers: res27AdminEmailTriggers_,
@@ -811,6 +840,76 @@ function res27Price_(value) {
   return isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
 }
 
+/**
+ * A Spouse Discount cell as a percent: "50%", "50" and 0.5 (a "50%" typed into a number cell) are
+ * all 50. 0 when blank, or not between 0 and 100 (100% off isn't a discount Kevin would give).
+ */
+function res27Percent_(value) {
+  var n = Number(String(value === null || value === undefined ? '' : value).replace(/[^0-9.]/g, ''));
+  if (!isFinite(n) || n <= 0) return 0;
+  if (n < 1) n = n * 100;
+  return n < 100 ? Math.round(n * 100) / 100 : 0;
+}
+
+/** Dollars as people write them: $99, or $49.50 when there are cents. */
+function res27Money_(n) {
+  var v = Math.round((Number(n) || 0) * 100) / 100;
+  return '$' + (v % 1 ? v.toFixed(2) : String(v));
+}
+
+/**
+ * What a sign-up at a gym owes (1.9.0, 12/5/2026): a remote spot is the gym's Remote Price, a
+ * member's the gym's Member Price (0 at a gym that takes nothing from members), and a spouse who
+ * takes the gym's Spouse Discount pays that much less, to the cent. Test accounts owe nothing.
+ */
+function res27PriceFor_(gym, type, spouse) {
+  var base = type === 'Remote' ? gym.remotePrice : type === 'Member' ? gym.memberPrice : 0;
+  if (!base) return 0;
+  if (spouse && gym.spouseDiscount) return Math.round(base * (100 - gym.spouseDiscount)) / 100;
+  return base;
+}
+
+/** What the Payment column says for a member who owes something: the gym's Member Billing system. */
+function res27MemberBilling_(gym) {
+  return gym.memberBilling || 'Gym account';
+}
+
+/**
+ * What a row's Paid cell says, read the same way by the app, the summary and every re-price
+ * (1.9.0 review, 12/5/2026): 'paid' (TRUE, yes, paid, ✓), 'owed' (blank, or a plain no: FALSE, an
+ * unticked checkbox, no, 0, unpaid), 'none' (n/a on a row with no Price: the app's own "nothing
+ * owed", which a gym move or a type change may re-price; a Remote row with it still owes, since a
+ * remote spot always costs something), or 'settled' (anything else Kevin typed:
+ * comp, a date, a note, or n/a next to a Price). A settled row is his call: it isn't listed to
+ * charge, a move doesn't re-price it, and the app shows nothing to pay.
+ */
+function res27PaidState_(paid, price) {
+  if (res27Truthy_(paid)) return 'paid';
+  var t = paid === null || paid === undefined || paid === false ? '' : String(paid).trim().toLowerCase();
+  if (!t || /^(false|no|n|0|unpaid|not paid|not yet)$/.test(t)) return 'owed';
+  if (t === 'n/a' && !res27Price_(price)) return 'none';
+  return 'settled';
+}
+
+/**
+ * The spouse discount a row really has: the spouse it named, while its gym offers a discount and
+ * the row owes something. The name stays on the row through a move to a gym without one, so a move
+ * back gets the discount again; until then nothing calls it a discount. '' otherwise.
+ */
+function res27SpouseFor_(p, gym) {
+  return p.spouse && gym.spouseDiscount && res27Price_(p.price) ? p.spouse : '';
+}
+
+/**
+ * The gym's card checkout link for someone who owes `price`: only for its full remote price, since
+ * a checkout link charges its own fixed amount. A spouse's $49.50 gets a secure link by email
+ * instead, as at a gym with no Card URL yet. '' when there's no link to use.
+ */
+function res27CardUrlFor_(gym, price) {
+  var due = res27Price_(price);
+  return gym.cardUrl && (!due || due === gym.remotePrice) ? gym.cardUrl : '';
+}
+
 // The time zones a gym's row can name. Since the daily email runs every hour and goes out once it's
 // past email_hour in the gym's own zone, a zone Apps Script quietly read as GMT (a typo like
 // "America/Austin" may not throw there) would send each day's email the evening before. So only
@@ -850,6 +949,10 @@ function res27GymSeed_(g, cfg) {
     'Zelle': from('zelle'),
     'Card URL': from('card_url'),
     'Remote Price': from('remote_price'),
+    // Typed in by each gym (Iron View's with node dev/live.js gym-set, 12/5/2026).
+    'Member Price': '',
+    'Member Billing': '',
+    'Spouse Discount': '',
     'Notes': '',
   };
 }
@@ -918,6 +1021,11 @@ function res27Gyms_() {
       zelle: cell('Zelle'),
       cardUrl: cell('Card URL'),
       remotePrice: res27Price_(cell('Remote Price')) || res27Price_(cfg.remote_price) || 99,
+      // No fallback to Settings or another gym: blank is "members pay nothing in the app" and "no
+      // spouse option" (1.9.0, 12/5/2026).
+      memberPrice: res27Price_(cell('Member Price')),
+      memberBilling: res27CleanText_(cell('Member Billing'), 40),
+      spouseDiscount: res27Percent_(cell('Spouse Discount')),
       mail: g.mail,
     };
     byId[g.id] = gym;
@@ -968,12 +1076,16 @@ function res27SiteLink_(cfg, gymId, route, query) {
   return site + (route || '');
 }
 
-/** The gym's Venmo link, as on the Hyrox pages: opens Venmo with the amount and a note filled in. */
-function res27VenmoPayUrl_(gym, note) {
+/**
+ * The gym's Venmo link, as on the Hyrox pages: opens Venmo with the amount and a note filled in.
+ * amount: what this person owes (a spouse's $49.50); the gym's remote price when not given.
+ */
+function res27VenmoPayUrl_(gym, note, amount) {
   var handle = String(gym.venmo || '').trim().replace(/^@/, '');
   if (!handle) return '';
+  var due = res27Price_(amount) || gym.remotePrice || 99;
   return 'https://venmo.com/?txn=pay&audience=private&recipients=' + encodeURIComponent(handle) +
-    '&amount=' + encodeURIComponent(gym.remotePrice || 99) + '&note=' + encodeURIComponent(note || 'Koda Resolutions 2027');
+    '&amount=' + encodeURIComponent(due % 1 ? due.toFixed(2) : String(due)) + '&note=' + encodeURIComponent(note || 'Koda Resolutions 2027');
 }
 
 /** What the app may know about a gym (never its coaches' email addresses). */
@@ -990,6 +1102,9 @@ function res27PublicGym_(g) {
     cardUrl: g.cardUrl,
     remotePrice: g.remotePrice,
     contactEmail: g.contactEmail,
+    memberPrice: g.memberPrice,
+    memberBilling: g.memberBilling,
+    spouseDiscount: g.spouseDiscount,
   };
 }
 
@@ -1354,6 +1469,9 @@ function res27Person_(row, app) {
     type: String(row['Type'] || 'Member').trim() || 'Member',
     payment: String(row['Payment'] || ''),
     paid: row['Paid'],
+    // (1.9.0) What they owe, and the spouse named for the spouse discount. 0 / '' on rows from before.
+    price: res27Price_(row['Price']),
+    spouse: res27CleanText_(row['Spouse'], 60),
     shirt: shirt,
     size: String(row['Size'] || ''),
     coach: String(row['Coach'] || ''),
@@ -1422,8 +1540,19 @@ function res27HistoryJson_(history, id) {
 
 function res27PublicPerson_(p) {
   var s = p.setup || {};
-  var paid = null;
-  if (p.type === 'Remote') paid = res27Truthy_(p.paid);
+  // (1.9.0) A remote spot, or a member who owes their gym (Iron View: $99 in Zen Planner). paid:
+  // nothing more to collect (paid, or settled some other way: comp, a date). payState: the Paid
+  // cell as res27PaidState_ reads it, for any Member or Remote row: the app's gym picker says what a
+  // move would cost only when the server would re-price it. spouse: the name on the row (a move
+  // back to a gym with the discount uses it); spouseApplied: whether it's a discount right now.
+  // A remote spot always costs something, so a Remote row's 'none' (n/a with no Price: a Type typed
+  // over a member's row) still owes, as in the summary's remoteUnpaid. A member's Price still owed
+  // at a gym that doesn't charge members (typed by hand) is the summary's priceCheck, and the app
+  // shows no charge for it (paid null); paid or settled, it still shows as such (2nd review, 12/5/2026).
+  var state = p.type === 'Member' || p.type === 'Remote' ? res27PaidState_(p.paid, p.price) : null;
+  var gym = res27Gym_(p.gym);
+  var paid = p.type === 'Remote' ? state !== 'owed' && state !== 'none'
+    : p.type === 'Member' && p.price && (gym.memberPrice > 0 || state !== 'owed') ? state !== 'owed' : null;
   return {
     id: p.id,
     first: p.first,
@@ -1432,6 +1561,10 @@ function res27PublicPerson_(p) {
     type: p.type,
     payment: p.payment,
     paid: paid,
+    payState: state,
+    price: p.price || 0,
+    spouse: p.spouse || '',
+    spouseApplied: !!res27SpouseFor_(p, gym),
     shirt: p.shirt,
     size: p.size,
     coach: p.coach,
@@ -1940,7 +2073,7 @@ function res27Bootstrap_(person, clientToday) {
     preview: program.phase === 'before' ? res27Checklist_(person, { title: '', bonus: '' }) : null,
     finishers: res27FinishersFor_(program, person.gym),
     totals: res27Totals_(person.history, program),
-    payUrl: person.type === 'Remote' ? res27VenmoPayUrl_(gym, 'Koda Resolutions 2027 - ' + person.first + ' ' + person.last) : '',
+    payUrl: person.type === 'Remote' ? res27VenmoPayUrl_(gym, 'Koda Resolutions 2027 - ' + person.first + ' ' + person.last, person.price) : '',
     serverTime: res27Now_(),
   };
 }
@@ -2021,7 +2154,7 @@ function res27Register_(d) {
   // sign-up picks one, and none is written as "Email them how to pay" (RES27_PAY_LATER) any more.
   var offered = res27GymPayments_(gym);
   var pay = type === 'Remote' ? String(d.payment || '') : '';
-  if (type === 'Remote' && offered.indexOf(pay) < 0) res27Fail_('Choose how you’d like to pay the $' + gym.remotePrice + '.');
+  if (type === 'Remote' && offered.indexOf(pay) < 0) res27Fail_('Choose how you’d like to pay.');
   var first = res27CleanText_(d.first, 40);
   var last = res27CleanText_(d.last, 40);
   if (!first || !last) res27Fail_('Please enter your first and last name.');
@@ -2045,6 +2178,31 @@ function res27Register_(d) {
   }
   var payLabel = RES27_PAYMENTS[pay] || '';
   var chose = type === 'Remote' ? 'Remote · ' + payLabel : 'Koda Member';
+  // What they owe (1.9.0, 12/5/2026): a remote spot, or a member's spot at a gym with a Member
+  // Price (charged on the card on file in its Member Billing system, Zen Planner at Iron View), less
+  // the gym's Spouse Discount for a spouse who names their spouse. Beta sign-ups owe nothing.
+  var spouse = d.spouse === true;
+  var spouseName = spouse ? res27CleanText_(d.spouseName, 60) : '';
+  var price = beta ? 0 : res27PriceFor_(gym, type, false);
+  // A sign-up that owes nothing (a member where the gym takes nothing from members, or the beta)
+  // has no price to discount, so a spouse choice left in the page from another gym or a remote
+  // draft is ignored rather than refused (review, 12/5/2026: it left the sign-up stuck).
+  if (price && spouse) {
+    if (!gym.spouseDiscount) res27Fail_(gym.name + ' doesn’t have a spouse discount. Go back and choose the regular price.', 'price');
+    if (!spouseName) res27Fail_('Enter your spouse’s name for the spouse discount.', 'spouse');
+    price = res27PriceFor_(gym, type, true);
+  }
+  // The page sends the price it showed. If the gym's price changed since it loaded, they choose
+  // again with the new one instead of being signed up for an amount they never saw. A page from
+  // before 1.9.0 sends none: fine for a remote spot (it showed the gym's price), but at a gym that
+  // charges members it never showed a member the price, so it's asked to reload.
+  if (price && d.price !== undefined && d.price !== null && Math.abs((Number(d.price) || 0) - price) > 0.001) {
+    res27Fail_('The price changed since this page loaded: it’s ' + res27Money_(price) + '. Check it, then tap Create my account again.', 'price');
+  }
+  if (!beta && type === 'Member' && price && (d.price === undefined || d.price === null)) {
+    res27Fail_('Sign-up changed since this page loaded. Reload the page, then sign up again (your answers are saved).', 'reload');
+  }
+  var payment = !price ? '' : type === 'Remote' ? payLabel : res27MemberBilling_(gym);
 
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -2095,8 +2253,10 @@ function res27Register_(d) {
       'Email': email,
       'Type': beta ? 'Test' : type,
       'Gym': gym.short,
-      'Payment': !beta && type === 'Remote' ? payLabel : '',
-      'Paid': !beta && type === 'Remote' ? '' : 'n/a',
+      'Payment': payment,
+      'Paid': price ? '' : 'n/a',
+      'Price': price || '',
+      'Spouse': price ? spouseName : '',
       'Shirt': RES27_SHIRTS[shirt],
       'Size': size,
       'Status': 'Active',
@@ -2116,11 +2276,12 @@ function res27Register_(d) {
     lock.releaseLock();
   }
   try {
-    res27Log_(email, 'Signed up', (beta ? 'Beta test (chose ' + chose + ')' : type + (type === 'Remote' ? ' · pays by ' + payLabel : '')) + ' · ' + RES27_GOALS[setup.goal] + ' · ' + gym.short);
+    var owes = price ? ' · ' + res27Money_(price) + (type === 'Remote' ? ' by ' + payLabel : ' (' + payment + ')') + (spouseName ? ' · spouse discount (spouse: ' + spouseName + ')' : '') : '';
+    res27Log_(email, 'Signed up', (beta ? 'Beta test (chose ' + chose + ')' : type + owes) + ' · ' + RES27_GOALS[setup.goal] + ' · ' + gym.short);
   } catch (e) {}
   var emailed = false;
   try {
-    emailed = res27SendWelcome_(cfg, { id: id, first: first, last: last, email: email, type: beta ? 'Test' : type, beta: !!beta, pay: pay, gym: gymId, setup: setup, shirt: RES27_SHIRTS[shirt], size: size });
+    emailed = res27SendWelcome_(cfg, { id: id, first: first, last: last, email: email, type: beta ? 'Test' : type, beta: !!beta, pay: pay, price: price, spouse: price ? spouseName : '', gym: gymId, setup: setup, shirt: RES27_SHIRTS[shirt], size: size });
   } catch (e) {
     try {
       console.error('res27 welcome email: ' + e);
@@ -2509,6 +2670,7 @@ function res27UpdateSetup_(d, auth) {
   lock.waitLock(20000);
   var old = { shirt: me.shirt, size: me.size, gym: me.gym, daily: me.dailyEmail, team: me.team, coach: me.coach };
   var gymChanged = false;
+  var owesText = '';
   try {
     RES27_REQ_.headers = {};
     var person = res27LoadPerson_(auth.id);
@@ -2535,6 +2697,12 @@ function res27UpdateSetup_(d, auth) {
       // Kevin's Team and Coach were for the old gym.
       if (String(old.team).trim()) update['Team'] = '';
       if (String(old.coach).trim()) update['Coach'] = '';
+      // What they owe follows the new gym's prices, unless Kevin has already marked it (1.9.0).
+      var repriced = res27RepriceCells_(person, gym);
+      Object.keys(repriced).forEach(function (k) {
+        update[k] = repriced[k];
+      });
+      owesText = res27OwesText_(repriced, gym);
     }
     if (daily !== null) update['Daily Email'] = daily;
     if (shirt !== null) {
@@ -2587,7 +2755,7 @@ function res27UpdateSetup_(d, auth) {
     var who = me.email;
     if (setup) res27Log_(who, 'Changed setup', res27ChecklistText_(setup));
     if (shirtChanged) res27Log_(who, 'Changed shirt', (RES27_SHIRTS[old.shirt] || '?') + ' ' + old.size + ' → ' + RES27_SHIRTS[shirt] + ' ' + size);
-    if (gymChanged) res27Log_(who, 'Changed gym', res27GymMoveText_(old.gym, gym, cleared));
+    if (gymChanged) res27Log_(who, 'Changed gym', res27GymMoveText_(old.gym, gym, cleared, owesText));
     if (daily !== null && (daily === 'On') !== old.daily) res27Log_(who, 'Daily email', (old.daily ? 'On' : 'Off') + ' → ' + daily + ' (Profile)');
   } catch (e) {}
   RES27_REQ_ = {};
@@ -2597,17 +2765,56 @@ function res27UpdateSetup_(d, auth) {
   return out;
 }
 
+/**
+ * A move to another gym, or a new Type (1.9.0, 12/5/2026): what they owe follows the gym and type.
+ * A remote spot is the gym's Remote Price; a member owes its Member Price on the card on file in its
+ * Member Billing system (the app shows that before a move), or nothing at a gym that takes nothing
+ * from members. A spouse named on the row gets the gym's discount where there is one (the name
+ * stays where there isn't, for a move back). Only a row still owed or owing nothing is re-priced
+ * (res27PaidState_): once Kevin has marked Paid (TRUE, comp, a date), nothing changes, since a
+ * refund or a transfer is his call. A member who becomes remote has no way to pay picked yet
+ * (Payment blank: the app says we'll email them how). type: the new Type (default: the row's).
+ * {} for Test, and when the cells already say this.
+ */
+function res27RepriceCells_(person, gym, type) {
+  type = type || person.type;
+  var state = res27PaidState_(person.paid, person.price);
+  if (state === 'paid' || state === 'settled' || (type !== 'Member' && type !== 'Remote')) return {};
+  var price = res27PriceFor_(gym, type, !!person.spouse);
+  var want = { 'Price': price || '' };
+  if (type === 'Member') want['Payment'] = price ? res27MemberBilling_(gym) : '';
+  else if (person.type !== 'Remote') want['Payment'] = '';
+  if (!price) want['Paid'] = 'n/a';
+  else if (state === 'none') want['Paid'] = '';
+  var now = {
+    'Price': res27Price_(person.price) || '',
+    'Payment': String(person.payment || ''),
+    'Paid': person.paid === null || person.paid === undefined ? '' : String(person.paid).trim(),
+  };
+  var changed = Object.keys(want).some(function (k) {
+    return String(now[k]) !== String(want[k]);
+  });
+  return changed ? want : {};
+}
+
 /** Whether Day 1 of the real challenge (start_date) has started at a gym, by that gym's own date: no moves out of it, or into it (res27UpdateSetup_). */
 function res27GymLocked_(cfg, gym) {
   return res27GymNow_(gym).date >= (res27ParseDateKey_(cfg.start_date) || '2027-01-18');
 }
 
 /** The Log line for a gym move: "Iron View → OKC · coach ranking cleared · Team Thunder and Coach Sam cleared". */
-function res27GymMoveText_(fromId, gym, cleared) {
+function res27GymMoveText_(fromId, gym, cleared, owes) {
   var c = cleared || {};
   var people = [c.team ? 'Team ' + c.team : '', c.coach ? 'Coach ' + c.coach : ''].filter(Boolean);
   return res27GymDef_(fromId).short + ' → ' + gym.short + (c.by ? ' (by ' + c.by + ')' : '') + (c.ranking ? ' · coach ranking cleared' : '') +
-    (people.length ? ' · ' + people.join(' and ') + ' cleared' : '');
+    (people.length ? ' · ' + people.join(' and ') + ' cleared' : '') + (owes ? ' · now owes ' + owes : '');
+}
+
+/** "$99 (Zen Planner)", "$49.50" or "nothing": what a move's new cells (res27RepriceCells_) say they owe. '' when they don't say. */
+function res27OwesText_(cells, gym) {
+  if (!Object.prototype.hasOwnProperty.call(cells, 'Price')) return '';
+  if (!cells['Price']) return 'nothing';
+  return res27Money_(cells['Price']) + (cells['Payment'] ? ' (' + res27MemberBilling_(gym) + ')' : '');
 }
 
 /** obj without the columns the tab doesn't have yet (a column setup adds can't make a save fail before setup runs). */
@@ -3010,19 +3217,29 @@ function res27SendWelcome_(cfg, p) {
   var program = res27Program_(cfg, null, null);
   var startText = res27DayText_(program.start);
   var site = res27SiteLink_(cfg, gym.id, '');
-  var price = gym.remotePrice;
+  // What they owe (1.9.0): register's price (a spouse's is less); the gym's remote price for a call
+  // that doesn't say.
+  var price = res27Money_(p.price || gym.remotePrice);
+  var spouseLine = p.spouse ? ' Spouse discount with ' + res27Html_(p.spouse) + '.' : '';
   var beta = p.beta ? res27Beta_(cfg) : null;
   var payHtml = '';
+  var box = function (html) {
+    return '<div style="background:#F0F2F5;border-radius:12px;padding:14px 16px;margin:0 0 18px">' + html + '</div>';
+  };
   if (p.type === 'Remote') {
     // p.pay is always one of the gym's ways to pay (register checks): its Venmo or Zelle, or a card.
-    var venmo = res27VenmoPayUrl_(gym, 'Koda Resolutions 2027 - ' + p.first + ' ' + p.last);
-    var how = p.pay === 'venmo' ? 'pay on Venmo to <b>' + res27Html_(gym.venmo) + '</b>' + (venmo ? '<br>' + res27MailButton_(gym, venmo, 'Pay $' + price + ' on Venmo', true) : '')
+    var venmo = res27VenmoPayUrl_(gym, 'Koda Resolutions 2027 - ' + p.first + ' ' + p.last, p.price);
+    var how = p.pay === 'venmo' ? 'pay on Venmo to <b>' + res27Html_(gym.venmo) + '</b>' + (venmo ? '<br>' + res27MailButton_(gym, venmo, 'Pay ' + price + ' on Venmo', true) : '')
       : p.pay === 'zelle' ? 'pay with Zelle to <b>' + res27Html_(gym.zelle) + '</b>, with your name in the memo'
-      : gym.cardUrl ? 'pay by card:<br>' + res27MailButton_(gym, gym.cardUrl, 'Pay $' + price + ' by card', true)
+      : res27CardUrlFor_(gym, p.price) ? 'pay by card:<br>' + res27MailButton_(gym, res27CardUrlFor_(gym, p.price), 'Pay ' + price + ' by card', true)
       // No card link at the gym yet (Kevin, 11/23/2026: "put a placeholder for the card link, we'll
       // add one later"): the line Iron View's welcome email had before it had one.
       : 'pay by card. We’ll email you a secure link within a day';
-    payHtml = '<div style="background:#F0F2F5;border-radius:12px;padding:14px 16px;margin:0 0 18px"><b>Your $' + price + ' remote spot:</b> ' + how + '. We’ll mark you paid in the app.</div>';
+    payHtml = box('<b>Your ' + price + ' remote spot:</b> ' + how + '. We’ll mark you paid in the app.' + spouseLine);
+  } else if (p.type === 'Member' && p.price) {
+    // A member at a gym that charges members (Iron View: Zen Planner, Kevin 12/5/2026): nothing to do.
+    payHtml = box('<b>Your ' + price + ' spot:</b> we’ll charge it to the card on file in your ' + res27Html_(gym.memberBilling || gym.name) +
+      ' account, so there’s nothing to pay now.' + spouseLine);
   }
   var sent = false;
   if (res27Truthy_(cfg.welcome_email) && beta) {
@@ -3052,7 +3269,8 @@ function res27SendWelcome_(cfg, p) {
   if (notify) {
     res27Mail_(cfg, notify, 'New Resolutions sign-up: ' + p.first + ' ' + p.last + ' (' + p.type + ', ' + gym.short + ')',
       res27EmailFrame_(cfg, 'New sign-up', '<p style="margin:0">' + res27Html_(p.first + ' ' + p.last) + ' · ' + res27Html_(p.email) + '<br>' + res27Html_(gym.name) + ' · ' + res27Html_(p.type) +
-        (p.type === 'Remote' ? ' · paying by ' + res27Html_(RES27_PAYMENTS[p.pay]) : '') + '<br>' + res27Html_(RES27_GOALS[p.setup.goal] || '') +
+        (p.price ? ' · ' + res27Html_(price + (p.type === 'Remote' ? ' by ' + RES27_PAYMENTS[p.pay] : ' (' + res27MemberBilling_(gym) + ')') + (p.spouse ? ', spouse discount (spouse: ' + p.spouse + ')' : '')) : '') +
+        '<br>' + res27Html_(RES27_GOALS[p.setup.goal] || '') +
         ' · ' + res27Html_(p.shirt + ' ' + p.size) + '<br>' + res27Html_(res27ChecklistText_(p.setup)) + '</p>', gym),
       p.first + ' ' + p.last + ' signed up (' + p.type + ', ' + gym.name + ').', RES27_MAIL_RESERVE);
   }
@@ -4192,6 +4410,7 @@ function res27EnsureTab_(book, tabKey) {
     if (def.dates.indexOf(h) >= 0) sheet.getRange(2, col, maxRows - 1, 1).setNumberFormat('m/d/yyyy h:mm am/pm');
     else if (def.numbers.indexOf(h) >= 0) sheet.getRange(2, col, maxRows - 1, 1).setNumberFormat('0');
     else if ((def.decimals || []).indexOf(h) >= 0) sheet.getRange(2, col, maxRows - 1, 1).setNumberFormat('0.0');
+    else if ((def.money || []).indexOf(h) >= 0) sheet.getRange(2, col, maxRows - 1, 1).setNumberFormat('$0.00');
     else if (!(tabKey === 'settings' && h === 'Value') && !(tabKey === 'days' && h === 'Date')) sheet.getRange(2, col, maxRows - 1, 1).setNumberFormat('@');
     if (def.widths[h]) sheet.setColumnWidth(col, def.widths[h]);
   });
@@ -4487,7 +4706,8 @@ function res27AdminSeedDays_(d) {
  * (the beta week) come out of their history and the Check-ins tab, and Points / Days Logged are
  * counted again, so their row starts from zero like everyone else's. Days inside the real challenge
  * are never touched. clearPractice: true does the same for someone already Member or Remote (a Type
- * cell changed by hand); it's safe to repeat. Each change goes on the Log tab.
+ * cell changed by hand); it's safe to repeat. Each change goes on the Log tab. Since 1.9.0 what they
+ * owe follows the new type at their gym (res27RepriceCells_), unless Paid is marked: owesNow says it.
  */
 function res27AdminSetType_(d) {
   var email = res27LookupEmail_(d.email);
@@ -4497,6 +4717,7 @@ function res27AdminSetType_(d) {
   lock.waitLock(30000);
   var was;
   var cleared = null;
+  var owes = '';
   try {
     RES27_REQ_.headers = {};
     var row = res27FindRow_('participants', 'Email', email);
@@ -4505,6 +4726,19 @@ function res27AdminSetType_(d) {
     res27AssertRow_('participants', row._row, 'Email', email);
     was = String(row['Type'] || '').trim();
     var update = { 'Type': type };
+    // (1.9.0 review) What they owe follows the new type at their gym, as a gym move does: a remote
+    // spot becoming a member at a gym that takes nothing from members owes nothing, and the other
+    // way round. A row Kevin marked paid or settled stays as it is.
+    if (was !== type) {
+      var priced = res27Person_(row, null);
+      var pgym = res27Gym_(priced.gym);
+      var cells = res27RepriceCells_(priced, pgym, type);
+      owes = res27OwesText_(cells, pgym);
+      Object.keys(cells).forEach(function (k) {
+        update[k] = cells[k];
+      });
+      update = res27OnlyHave_('participants', update);
+    }
     if (type !== 'Test' && (was === 'Test' || d.clearPractice === true)) {
       cleared = res27ClearPractice_(row, type, email);
       update['Points'] = cleared.points;
@@ -4518,10 +4752,12 @@ function res27AdminSetType_(d) {
   // On the Log tab, so after a beta it's clear who signed up for real before being moved onto it.
   if (was !== type || (cleared && cleared.days)) {
     try {
-      res27Log_(email, 'Changed type', (was || '(blank)') + ' → ' + type + (cleared && cleared.days ? ' · cleared ' + cleared.days + ' practice day' + (cleared.days === 1 ? '' : 's') : ''));
+      res27Log_(email, 'Changed type', (was || '(blank)') + ' → ' + type + (cleared && cleared.days ? ' · cleared ' + cleared.days + ' practice day' + (cleared.days === 1 ? '' : 's') : '') + (owes ? ' · now owes ' + owes : ''));
     } catch (e) {}
   }
-  return { ok: true, was: was, type: type, cleared: cleared };
+  var out = { ok: true, was: was, type: type, cleared: cleared };
+  if (owes) out.owesNow = owes;
+  return out;
 }
 
 /**
@@ -4768,7 +5004,10 @@ function res27AdminDate_(value, gym) {
  * standings, which lets anyone comparing the standings before and after work out their total, so
  * make such changes together. A coach ranking made for the old gym is cleared, and so are Team and
  * Coach (set for the old gym: teams belong to a gym); the reply (teamCleared, coachCleared: what
- * they were) and the Log line say so, so Kevin can set the new ones.
+ * they were) and the Log line say so, so Kevin can set the new ones. What they owe follows the gym
+ * (1.9.0, unless Paid is marked), also when it's the gym they're already at: that puts a row the
+ * summary's priceCheck lists (a Gym or Price typed by hand) back on its gym's terms (owesNow, and a
+ * "Re-priced" Log line), and Team, Coach and the coach ranking stay as they are.
  */
 function res27AdminSetGym_(d) {
   var email = res27LookupEmail_(d.email);
@@ -4780,6 +5019,7 @@ function res27AdminSetGym_(d) {
   var cleared = false;
   var team = '';
   var coach = '';
+  var owes = '';
   try {
     RES27_REQ_.headers = {};
     if (res27Headers_('participants').indexOf('Gym') < 0) res27Fail_('Participants has no Gym column yet: run node dev/live.js setup first.');
@@ -4795,21 +5035,31 @@ function res27AdminSetGym_(d) {
     was = person.gym;
     var update = { 'Gym': gym.short };
     var setup = person.setup || {};
-    if ((setup.coaches || []).length && !res27RankingFits_(setup.coaches, gym)) {
-      setup.coaches = [];
-      cleared = true;
-      if (app) {
-        res27AssertRow_('appdata', app._row, 'ID', person.id);
-        res27UpdateRow_('appdata', app._row, { 'Setup': res27SetupJson_(setup, person.id), 'Updated': new Date(res27Now_()) });
-      }
-    }
-    update['Coach Ranking'] = res27RankingText_(setup, gym);
+    // Only on a real move: set-gym on their own gym (the priceCheck fix) leaves the ranking alone,
+    // even if a coach on it has since left that gym's list (2nd review, 12/5/2026).
     if (was !== gym.id) {
+      if ((setup.coaches || []).length && !res27RankingFits_(setup.coaches, gym)) {
+        setup.coaches = [];
+        cleared = true;
+        if (app) {
+          res27AssertRow_('appdata', app._row, 'ID', person.id);
+          res27UpdateRow_('appdata', app._row, { 'Setup': res27SetupJson_(setup, person.id), 'Updated': new Date(res27Now_()) });
+        }
+      }
+      update['Coach Ranking'] = res27RankingText_(setup, gym);
       team = String(person.team).trim();
       coach = String(person.coach).trim();
       if (team) update['Team'] = '';
       if (coach) update['Coach'] = '';
     }
+    // (1.9.0) What they owe follows the gym, unless Paid is already marked. Also at the gym they're
+    // already at: set-gym is how Kevin puts a row the summary's priceCheck lists on its gym's terms.
+    var repriced = res27RepriceCells_(person, gym);
+    Object.keys(repriced).forEach(function (k) {
+      update[k] = repriced[k];
+    });
+    owes = res27OwesText_(repriced, gym);
+    update = res27OnlyHave_('participants', update);
     res27AssertRow_('participants', row._row, 'Email', email);
     res27UpdateRow_('participants', row._row, update);
     SpreadsheetApp.flush();
@@ -4818,10 +5068,68 @@ function res27AdminSetGym_(d) {
   }
   if (was !== gym.id || cleared) {
     try {
-      res27Log_(email, 'Changed gym', res27GymMoveText_(was, gym, { by: 'Kevin', ranking: cleared, team: team, coach: coach }));
+      res27Log_(email, 'Changed gym', res27GymMoveText_(was, gym, { by: 'Kevin', ranking: cleared, team: team, coach: coach }, owes));
+    } catch (e) {}
+  } else if (owes) {
+    try {
+      res27Log_(email, 'Re-priced', gym.short + ' (by Kevin) · now owes ' + owes);
     } catch (e) {}
   }
-  return { ok: true, email: email, was: was, gym: gym.id, coachRankingCleared: cleared, teamCleared: team, coachCleared: coach };
+  var out = { ok: true, email: email, was: was, gym: gym.id, coachRankingCleared: cleared, teamCleared: team, coachCleared: coach };
+  if (owes) out.owesNow = owes;
+  return out;
+}
+
+/**
+ * adminGymSet { gym, column, value } (1.9.0, 12/5/2026): one cell of a gym's row on the Gyms tab,
+ * the same as typing it there (node dev/live.js gym-set; first used for Iron View's Member Price,
+ * Member Billing and Spouse Discount). Any column but Gym itself; a blank value clears the cell.
+ * Prices must read as dollars and Spouse Discount as a percent, so a typo can't quietly make a
+ * gym free. Logged (without the value for Coach Emails). Returns what the app now sees.
+ */
+function res27AdminGymSet_(d) {
+  var gym = res27AdminGym_(d.gym);
+  var def = RES27_TABS.gyms;
+  var asked = String(d.column || '').trim().toLowerCase();
+  var column = def.headers.filter(function (h) {
+    return h.toLowerCase() === asked;
+  })[0];
+  if (!column || column === 'Gym') {
+    res27Fail_('The Gyms tab has no column "' + res27CleanText_(d.column, 40) + '" to set. Use one of: ' + def.headers.filter(function (h) {
+      return h !== 'Gym';
+    }).join(', ') + '.', 'column');
+  }
+  var value = d.value === null || d.value === undefined ? '' : String(d.value).trim();
+  if (value.length > 500) res27Fail_('That value is too long.');
+  var money = def.numbers.indexOf(column) >= 0;
+  if (value && money && !res27Price_(value)) res27Fail_(column + ' needs a dollar amount, like 99.', 'value');
+  if (value && column === 'Spouse Discount' && !res27Percent_(value)) res27Fail_('Spouse Discount needs a percent between 0 and 100, like 50%.', 'value');
+  if (value && column === 'Time Zone' && !res27ValidTz_(value)) res27Fail_('Time Zone needs one of: ' + RES27_TIME_ZONES.join(', ') + '.', 'value');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  var was = '';
+  try {
+    RES27_REQ_.headers = {};
+    if (res27Headers_('gyms').indexOf(column) < 0) res27Fail_('The Gyms tab has no ' + column + ' column yet: run node dev/live.js setup first.', 'not_ready');
+    var row = res27AllRows_('gyms').filter(function (r) {
+      return res27GymId_(r['Gym']) === gym.id;
+    })[0];
+    if (!row) res27Fail_('The Gyms tab has no row for ' + gym.name + ': run node dev/live.js setup first.', 'not_ready');
+    was = row[column] === null || row[column] === undefined ? '' : String(row[column]).trim();
+    var cell = {};
+    cell[column] = value && money ? res27Price_(value) : value;
+    res27UpdateRow_('gyms', row._row, cell);
+    SpreadsheetApp.flush();
+  } finally {
+    lock.releaseLock();
+  }
+  CacheService.getScriptCache().remove('res27:gyms');
+  RES27_REQ_ = {};
+  var secret = column === 'Coach Emails';
+  try {
+    res27Log_('(admin)', 'Gyms tab', gym.short + ' · ' + column + (secret ? ' changed' : ': ' + (was || '(blank)') + ' → ' + (value || '(blank)')));
+  } catch (e) {}
+  return { ok: true, gym: gym.id, column: column, was: secret ? '(hidden)' : was, value: secret ? '(hidden)' : value, now: res27PublicGym_(res27Gym_(gym.id)) };
 }
 
 /** Why someone isn't getting a gym's daily email on a date, in words (for the preview). */
@@ -5130,10 +5438,40 @@ function res27AdminSummary_(d) {
     byType: count(people, function (p) {
       return p.type;
     }),
+    // Remote spots still owed (Paid blank, FALSE or no: res27PaidState_; comp or a date is settled).
+    // n/a with no Price too (a Type typed over a member's row): a remote spot always costs something.
     remoteUnpaid: people.filter(function (p) {
-      return p.type === 'Remote' && !res27Truthy_(p.paid);
+      var state = res27PaidState_(p.paid, p.price);
+      return p.type === 'Remote' && (state === 'owed' || state === 'none');
     }).map(function (p) {
-      return p.first + ' ' + p.last + ' (' + p.payment + ')';
+      var g = res27Gym_(p.gym);
+      var spouse = res27SpouseFor_(p, g);
+      return p.first + ' ' + p.last + ' (' + res27Money_(p.price || g.remotePrice) + (p.payment ? ' ' + p.payment : ', no way to pay picked yet') + (spouse ? ', spouse discount: ' + spouse : '') + ')';
+    }),
+    // (1.9.0) Members to charge on the card on file, per gym system (Zen Planner at Iron View): a
+    // Price, Paid still owed, at a gym that charges members (a member typed over to a gym that
+    // doesn't is on priceCheck instead). Kevin marks Paid TRUE once it's charged, or comp to waive it.
+    membersToCharge: people.filter(function (p) {
+      return p.type === 'Member' && p.price && res27PaidState_(p.paid, p.price) === 'owed' && res27Gym_(p.gym).memberPrice > 0;
+    }).map(function (p) {
+      var g = res27Gym_(p.gym);
+      var spouse = res27SpouseFor_(p, g);
+      return p.first + ' ' + p.last + ' · ' + g.short + ' · ' + res27Money_(p.price) + ' in ' + (p.payment || '?') + (spouse ? ' (spouse discount: ' + spouse + ')' : '');
+    }),
+    // (1.9.0 review) Rows whose Price or Payment don't match what their gym and type give today, and
+    // that aren't marked paid or settled: a Gym or Type typed by hand (only the app, set-gym and
+    // set-type re-price), sign-ups from before a gym's Member Price, or a price changed since. Check
+    // these before charging anyone: `set-gym <email> <their gym>` puts a row on its gym's terms, or
+    // charge it and mark TRUE, or type comp.
+    priceCheck: people.filter(function (p) {
+      return Object.keys(res27RepriceCells_(p, res27Gym_(p.gym))).length > 0;
+    }).map(function (p) {
+      var g = res27Gym_(p.gym);
+      var want = res27PriceFor_(g, p.type, !!p.spouse);
+      var has = res27Price_(p.price);
+      return p.first + ' ' + p.last + ' <' + p.email + '> · ' + g.short + ' ' + p.type + ': the row says ' +
+        (has ? res27Money_(has) + (p.payment ? ' (' + p.payment + ')' : '') : 'nothing owed') + '; ' + g.short + ' gives ' +
+        (want ? res27Money_(want) + (p.type === 'Member' ? ' (' + res27MemberBilling_(g) + ')' : '') : 'nothing') + (want && p.spouse && g.spouseDiscount ? ' with the spouse discount' : '');
     }),
     shirts: count(people, function (p) {
       return (RES27_SHIRTS[p.shirt] || '?') + ' ' + p.size;

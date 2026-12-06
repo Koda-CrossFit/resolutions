@@ -22,8 +22,8 @@ Columns are found by their header, so they can be moved. Don't rename headers.
 
 | Tab | What it holds | Who edits it |
 |---|---|---|
-| Participants | One row per person: their **Gym**, intake answers in readable columns, points, days logged, whether the welcome email went out, **Daily Email** (On/Off: it's on only when blank, On, Yes, Y, TRUE or 1, so anything else typed there, like "Off (asked 1/20)", stops it) | Kevin edits **Paid**, **Coach**, **Team**, **Status**, **Type**, **Gym** (before Day 1; `live.js set-gym` after), **Daily Email**, **Notes**. Sort and filter it freely |
-| Gyms | One row per gym: name, city, address, time zone, contact email (members' replies go there), coaches and their emails, Venmo / Zelle / card link, remote price | Kevin and each gym's owner |
+| Participants | One row per person: their **Gym**, what they owe (**Payment**, **Paid**, **Price**, **Spouse**: see [Member price and spouse discount](#member-price-and-spouse-discount)), intake answers in readable columns, points, days logged, whether the welcome email went out, **Daily Email** (On/Off: it's on only when blank, On, Yes, Y, TRUE or 1, so anything else typed there, like "Off (asked 1/20)", stops it) | Kevin edits **Paid**, **Coach**, **Team**, **Status**, **Type**, **Gym** (before Day 1; `live.js set-gym` after), **Daily Email**, **Notes**. Change Gym or Type with `set-gym` / `set-type`: they re-price what's owed, a hand edit doesn't (most show on the summary's `priceCheck`). Sort and filter it freely |
+| Gyms | One row per gym: name, city, address, time zone, contact email (members' replies go there), coaches and their emails, Venmo / Zelle / card link, remote price, **member price**, **member billing** system and **spouse discount** (1.9.0) | Kevin and each gym's owner (or `live.js gym-set`) |
 | App Data (hidden tab) | Each person's checklist setup and check-in history, keyed by ID, stamped with that ID | Nobody. If it's ever sorted on one column only, the app refuses to read the mismatched rows (and logs it) rather than mixing people up: undo the sort |
 | Check-ins | One row per person per day: done, the day's score out of 10, bonus, points, every answer in words | The app |
 | Days | Day 1–42 from the 2027 video plan: title, video link, category, "About", action item, bonus task, presenter, plus filming notes and the 2026 video it can reuse (the last two columns aren't shown in the app) | Kevin and the coaches |
@@ -50,7 +50,11 @@ Changes to Settings and Days show in the app within about a minute.
   same works on the Finishers tab.
 - **A one-day bonus:** fill `Bonus Task` (and `Bonus Points`, default 1) on that day. It shows up on
   everyone's checklist that day only and adds its points on top of the day's score out of 10.
-- **Mark a remote payment:** type `TRUE` in `Paid`. Their app stops showing "payment pending".
+- **Mark a payment:** type `TRUE` in `Paid` (a remote spot when it comes in, a member once you've
+  charged them in Zen Planner). Their app then says it's paid. To waive it, type `comp` (their app
+  says "All set"). `node dev/live.js summary` lists who's left: `membersToCharge` (with the amount and
+  any spouse discount) and `remoteUnpaid`, and `priceCheck` lists rows to look at before charging
+  (see "Member price and spouse discount").
 - **Teams and coaches:** fill `Team` and `Coach` on Participants. They show on the person's profile,
   and the person's questions from the FAQs page go to that coach (add the coach to `Coach Emails` on
   their gym's row of the Gyms tab). Teams belong to a gym: "Iron" at OKC and "Iron" at Tulsa are two teams.
@@ -135,6 +139,76 @@ mid-challenge lets people work out their total, same as moving teams). Either wa
 clears their **Team** and **Coach** (they were for the old gym: teams belong to a gym), and the Log
 line ("Changed gym · Tulsa → OKC · Team Thunder and Coach Sam cleared") and `set-gym` say so, so
 set the new ones.
+
+### Member price and spouse discount
+
+Since 1.9.0 (12/5/2026). Kevin chose **"Zen Planner, like 2026"** for how members pay the $99:
+nothing is paid in the app. Three columns on a gym's row of the Gyms tab turn it on:
+
+| Gyms column | What it does | Iron View |
+|---|---|---|
+| `Member Price` | What a member pays. Blank = members pay nothing through the app (the other five gyms until they fill it) | 99 |
+| `Member Billing` | Where the gym charges it: the app says "we'll charge it to the card on file in your *Zen Planner* account" | Zen Planner |
+| `Spouse Discount` | Percent off for a participant's spouse, member or remote (`50%`, `50` or 0.5 all mean half). Blank = no spouse option | 50% |
+
+Type them on the sheet, or from the project folder (one cell each, logged on the Log tab):
+
+```
+node dev/live.js gym-set ironview "Member Price" 99
+node dev/live.js gym-set ironview "Member Billing" "Zen Planner"
+node dev/live.js gym-set ironview "Spouse Discount" 50%
+node dev/live.js gyms        # each gym's prices, as the app sees them
+```
+
+What people see at such a gym: the member tile on the gym's own link shows the price; the member
+sign-up gets a price step ("$99 for all 6 weeks … We'll charge $99 to the card on file in your Zen
+Planner account. Nothing to pay here"); Review, the welcome screen, the welcome email and the
+Profile's Payment card ("Not charged yet" → "Paid") all say the same. The spouse option ("Regular
+price · $99" or "Spouse discount · $49.50") is on the member and the remote price step; the
+discount needs the spouse's name, and one of a couple pays the full price (the app says so). A
+remote spouse's Venmo button and emails ask for $49.50.
+
+What lands on Participants: `Payment` = the gym's Member Billing (Zen Planner) for a member, or
+Venmo / Zelle / Credit Card for a remote spot; `Price` = what they owe ($99 or $49.50); `Spouse` =
+the name they gave; `Paid` blank until you mark it. **To charge members:** `node dev/live.js
+summary` → `membersToCharge` lists everyone still owing at a gym that charges members (name · gym ·
+amount · spouse). Charge each one's card on file in Zen Planner, then type `TRUE` in Paid. Check
+that a spouse discount's named spouse really did sign up at the full price.
+
+How `Paid` is read, everywhere (the app, the summary, every re-price):
+
+| Paid | Means | Listed to charge | A move or set-type re-prices it | Their app |
+|---|---|---|---|---|
+| blank, `FALSE` (or an unticked checkbox), `no` | still owed | yes | yes | "Not charged yet" / "Pending" |
+| `TRUE`, `yes`, `paid` | paid | no | no | "Paid" / "Received" |
+| `n/a` with no Price | nothing owed (the app writes this on members' rows) | no (a **Remote** row with it: yes, in `remoteUnpaid`, since a remote spot always costs something) | yes | members: no Payment card; Remote: "Pending" |
+| anything else: `comp`, a date, a note, or `n/a` next to a Price | settled, your call | no | no | "All set" |
+
+**`priceCheck`** (in the summary) lists rows whose Price or Payment don't match what their gym and
+type give today and that aren't paid or settled: a `Gym` or `Type` typed by hand on the sheet (only
+the app, `set-gym` and `set-type` re-price), sign-ups from before a gym's Member Price, or a price
+changed since. Look at these before charging: `node dev/live.js set-gym <email> <their gym>` puts a
+row on its gym's terms (it works on the gym they're already at; the Log says "Re-priced", and Team,
+Coach and the coach ranking stay), or charge it and type `TRUE`, or type `comp`. A member typed over
+to a gym that doesn't charge members is only on `priceCheck`, never on `membersToCharge`, and their
+app shows no charge. At any gym, change a `Type` or `Gym` with `set-type` / `set-gym` rather than
+by hand, so Price, Payment and Paid follow (a Type already typed by hand: `set-type` it back to the old
+type, then to the new one).
+
+The page sends the price it showed, and the server works it out again: if a gym's price changed
+while someone had the page open, they're shown the new one before signing up. A member sign-up
+from a page loaded before 1.9.0 (it never showed the price) is asked to reload. A member sign-up
+that owes nothing (a gym that takes nothing from members) ignores a spouse choice left over in the
+page. A gym change before Day 1, `set-gym` or `set-type` moves what they owe to the gym's and
+type's prices (the Profile's gym picker says what that will be, and the Log line ends "now owes $99
+(Zen Planner)" or "now owes nothing"), unless Paid is paid or settled: then the row stays as you left
+it. A spouse's name stays on the row through a move to a gym without a discount (where it isn't
+called a discount), so a move back gets the discount again. A remote spouse paying by card isn't
+sent to the gym's `Card URL` (a checkout link charges its own fixed price): the app and the welcome
+email say we'll email them a secure link for $49.50.
+Members who signed up before 1.9.0 (3 at Iron View on 12/5/2026, Kevin included) have no Price
+(Paid `n/a`), so they show on `priceCheck`, not `membersToCharge`: `set-gym <email> ironview` puts
+one on the $99, or type `comp` (or charge them and type `TRUE`).
 
 ### Leaderboard (team standings)
 
@@ -405,11 +479,11 @@ page. The last page has no consent checkbox (Kevin, 11/10).
 
 ```
 node dev/server.js            # http://localhost:8790, real backend on an in-memory fake sheet
-node --test "tests/*.test.js" # backend, gyms, daily email, lookups + cookbook tests (137)
-node tests/e2e.js             # browser walkthrough (176 checks) + screenshots (needs the dev server;
+node --test "tests/*.test.js" # backend, gyms, member price, daily email, lookups + cookbook tests (150)
+node tests/e2e.js             # browser walkthrough (193 checks) + screenshots (needs the dev server;
                               #   E2E_BASE=http://localhost:<port> for another port)
 node tests/endbeta-cli.js     # live.js end-beta / purge-tests / beta against the dev server (resets it; 45 checks)
-node tests/email-cli.js       # live.js gyms / email-* commands against the dev server (57 checks)
+node tests/email-cli.js       # live.js gyms / gym-set / email-* commands against the dev server (63 checks)
 ```
 
 The two CLI scripts take `BASE=http://localhost:<port>` for a dev server on another port.
@@ -443,7 +517,7 @@ clasp update-deployment AKfycbwWjHrhE6k3vVPDXD4qi3VLxZVAXMykAFIKocoUiq0BtXdv2XLy
 Then, from this folder, run `node dev/live.js setup` **before** pushing the front end: it brings
 the sheet up to the new code (new columns, setting descriptions, one-time fixes such as the
 11/10 change of bonus tasks from 4 points to 1). Check the backend version with
-`…/exec?action=res27Health`; `setup` checks it too, and stops if the live backend isn't 1.8 yet
+`…/exec?action=res27Health`; `setup` checks it too, and stops if the live backend isn't 1.9 yet
 (an `update-deployment` that pointed at the wrong version), before anything changes.
 
 **While the daily email's trigger is on** (`email-triggers on`, from January): the hourly run uses

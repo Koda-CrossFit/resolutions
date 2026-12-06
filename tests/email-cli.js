@@ -57,7 +57,24 @@ const join = (email, gym, extra) => api(Object.assign({ action: 'register', gym,
   // (A card at every gym, Kevin 11/23/2026: "put a placeholder for the card link, we'll add one later".)
   check('gyms lists the six with their people, ways to pay (a card everywhere, no link yet) and the daily email’s state', r.code === 0 && /6 gyms/.test(r.out) && /OKC \(okc\) · Koda OKC · Oklahoma City, OK · 7016 Ozzy Ave/.test(r.out) && /2 people · daily email on 2, off 0/.test(r.out) &&
     /Downtown \(downtown\)[^\n]*NO ADDRESS/.test(r.out) && /pays by Venmo @kevin-schuetz-5, Zelle kodaironview@gmail\.com, card \(NO LINK YET: email card payers a secure link\)/.test(r.out) &&
-    /\$99 remote · pays by card \(NO LINK YET: email card payers a secure link\) · coaches: none/.test(r.out) && !/NOTHING YET/.test(r.out) && /Daily email: off · provider mailapp/.test(r.out), r.out);
+    /\$99 remote · pays by card \(NO LINK YET: email card payers a secure link\) · members pay nothing in the app · coaches: none/.test(r.out) && !/NOTHING YET/.test(r.out) && !/spouses/.test(r.out) && /Daily email: off · provider mailapp/.test(r.out), r.out);
+  // Member price + spouse discount (1.9.0, Kevin 12/5/2026: "Zen Planner, like 2026"): one Gyms-tab cell at a time.
+  r = cli(['gym-set', 'ironview', 'Member Price', '99']);
+  check('gym-set sets one Gyms-tab cell and says what it was', r.code === 0 && /ironview · Member Price: \(blank\) → 99/.test(r.out), r.out);
+  cli(['gym-set', 'ironview', 'member billing', 'Zen Planner']);
+  cli(['gym-set', 'ironview', 'Spouse Discount', '50%']);
+  r = cli(['gyms']);
+  check('…and gyms shows Iron View’s member price, where it’s charged and the spouse discount (the other gyms unchanged)',
+    /Iron View \(ironview\)[^\n]*\n[^\n]*\$99 members \(charged in Zen Planner\) · spouses 50% off/.test(r.out) && (r.out.match(/members pay nothing in the app/g) || []).length === 5, r.out);
+  r = cli(['gym-set', 'ironview', 'Gym', 'x']);
+  check('gym-set refuses the Gym column (exit 1)', r.code === 1 && /no column \\"Gym\\" to set/.test(r.out) && /"code": "column"/.test(r.out), r.out);
+  r = cli(['gym-set', 'ironview', 'Member Price', 'lots']);
+  check('gym-set refuses a price that isn’t dollars (exit 1)', r.code === 1 && /needs a dollar amount/.test(r.out), r.out);
+  r = cli(['gym-set', 'ironview', 'Member Price', '99', '--clear']);
+  check('gym-set takes a value or --clear, not both (exit 1)', r.code === 1 && /not both/.test(r.out), r.out);
+  for (const col of ['Member Price', 'Member Billing', 'Spouse Discount']) cli(['gym-set', 'ironview', col, '--clear']);
+  r = cli(['gyms']);
+  check('gym-set --clear blanks them again: every gym’s members pay nothing in the app', (r.out.match(/members pay nothing in the app/g) || []).length === 6 && !/spouses/.test(r.out), r.out);
   await get('/dev/cell?email=' + encodeURIComponent('bea@example.com') + '&col=Team&value=Thunder');
   r = cli(['set-gym', 'bea@example.com', 'Koda Tulsa']);
   const bea = (await rows('Participants')).find((p) => p.Email === 'bea@example.com');
