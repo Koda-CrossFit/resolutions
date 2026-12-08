@@ -48,7 +48,7 @@
  * everywhere") bumps Token Version, which ends every older token.
  */
 
-var RES27_VERSION = '1.9.0 (2026-12-05)';
+var RES27_VERSION = '1.9.1 (2026-12-08)';
 var RES27_TZ = 'America/Denver';
 var RES27_SHEET_PROP = 'RES27_SHEET_ID';
 var RES27_SECRET_PROP = 'RES27_SECRET';
@@ -248,7 +248,7 @@ var RES27_TABS = {
 
 var RES27_SETTINGS_DEFAULTS = [
   ['program_name', 'Koda Resolutions 2027', 'The name at the top of the app'],
-  ['start_date', '2027-01-18', 'Day 1 of the challenge, typed like 2027-01-18'],
+  ['start_date', '2027-01-11', 'Day 1 of the challenge, typed like 2027-01-11'],
   ['length_days', 42, 'How many days the challenge runs'],
   ['registration_open', true, 'FALSE stops new sign-ups (signing in keeps working)'],
   ['remote_price', 99, 'What a remote participant pays, in dollars, at any gym whose Remote Price is blank on the Gyms tab'],
@@ -266,7 +266,7 @@ var RES27_SETTINGS_DEFAULTS = [
   ['notify_email', '', 'Optional: also email this address about every new sign-up'],
   ['coach_emails', '', 'Not used since 11/23/2026: each gym’s coach emails are on the Gyms tab (Coach Emails, same format, like  Riley: riley@example.com). This filled in Iron View’s row there once'],
   ['show_upcoming_titles', false, 'TRUE shows the titles of videos that have not unlocked yet'],
-  ['preview_today', '', 'Test accounts (Type = Test on Participants) see this date as today, e.g. 2027-01-21. Blank = the real date. Ignored while a beta test is set (beta_start), so beta testers always see the real date'],
+  ['preview_today', '', 'Test accounts (Type = Test on Participants) see this date as today, e.g. 2027-01-14. Blank = the real date. Ignored while a beta test is set (beta_start), so beta testers always see the real date'],
   ['beta_start', '', 'Beta test: Day 1 of a practice run, e.g. 2026-11-09. Everyone who signs up through the beta link (the app link with ?beta=1 on the end), or anyone at all while beta_everyone is TRUE, becomes a Test account, and every Test account goes through Days 1, 2, 3… on the real dates from here. Blank = no beta test'],
   ['beta_days', 7, 'How many days the beta test runs (1 to 42)'],
   ['beta_everyone', false, 'TRUE: while the beta test is open, everyone who signs up joins it as a Test account, with or without the beta link (the sign-up page shows the beta to everyone). FALSE: only the beta link does. Once the beta is over, sign-ups are real again either way'],
@@ -1347,7 +1347,7 @@ function res27ProgramDates_(cfg, person) {
   var beta = person && person.type === 'Test' ? res27Beta_(cfg) : null;
   return {
     beta: beta,
-    start: beta ? beta.start : res27ParseDateKey_(cfg.start_date) || '2027-01-18',
+    start: beta ? beta.start : res27ParseDateKey_(cfg.start_date) || '2027-01-11',
     length: beta ? beta.length : Math.max(1, Math.min(120, parseInt(cfg.length_days, 10) || 42)),
   };
 }
@@ -2630,7 +2630,7 @@ function res27UpdateSetup_(d, auth) {
       // their phone: its date (program.today, within a day of Denver's) is the one their days are
       // logged by, and a phone east of the gym reaches Day 1 first. Either way their Day 1 points
       // would move with them (11/24/2026 review, Kevin's call: any of the three locks it).
-      if (res27GymLocked_(cfg, res27Gym_(me.gym)) || program.today >= (res27ParseDateKey_(cfg.start_date) || '2027-01-18')) {
+      if (res27GymLocked_(cfg, res27Gym_(me.gym)) || program.today >= (res27ParseDateKey_(cfg.start_date) || '2027-01-11')) {
         res27Fail_('Your gym can’t change once the challenge has started. Ask Kevin.', 'locked_gym');
       }
       // ...or once it has at the gym they'd move to: they'd join it in the middle of its Day 1, and
@@ -2799,7 +2799,7 @@ function res27RepriceCells_(person, gym, type) {
 
 /** Whether Day 1 of the real challenge (start_date) has started at a gym, by that gym's own date: no moves out of it, or into it (res27UpdateSetup_). */
 function res27GymLocked_(cfg, gym) {
-  return res27GymNow_(gym).date >= (res27ParseDateKey_(cfg.start_date) || '2027-01-18');
+  return res27GymNow_(gym).date >= (res27ParseDateKey_(cfg.start_date) || '2027-01-11');
 }
 
 /** The Log line for a gym move: "Iron View → OKC · coach ranking cleared · Team Thunder and Coach Sam cleared". */
@@ -4256,7 +4256,7 @@ function res27OnlyIds_(messages, ids) {
 }
 
 /**
- * One Log row per gym per run ("Daily email · OKC · 2027-01-20 · 63 sent, 0 failed, 4 overdue";
+ * One Log row per gym per run ("Daily email · OKC · 2027-01-13 · 63 sent, 0 failed, 4 overdue";
  * "…, 3 unconfirmed, …" when some got no answer), with the addresses in Detail: the failed ones by
  * their error, the unconfirmed ones, and the people skipped for an address that isn't valid
  * (skipped: from res27DailyBatch_). No row per person.
@@ -4531,16 +4531,53 @@ function res27AdminSetup_(d) {
     RES27_REQ_ = { book: book };
     var gymsSeeded = res27SeedGyms_();
     var gymsFilled = res27FillBlankGyms_();
+    var daysDated = res27RefreshDayDates_(book);
     CacheService.getScriptCache().removeAll(['res27:settings', 'res27:days', 'res27:gyms']);
     SpreadsheetApp.flush();
     var seeded = 0;
     if (Array.isArray(d.days) && d.days.length) {
       seeded = res27WriteDays_(book, d.days, d.overwriteDays === true);
     }
-    return { ok: true, created: created, sheetId: book.getId(), url: book.getUrl(), seededDays: seeded, migrated: migrated, bonusFixed: bonusFixed, unknown: unknown, gymsSeeded: gymsSeeded, gymsFilled: gymsFilled };
+    return { ok: true, created: created, sheetId: book.getId(), url: book.getUrl(), seededDays: seeded, daysDated: daysDated, migrated: migrated, bonusFixed: bonusFixed, unknown: unknown, gymsSeeded: gymsSeeded, gymsFilled: gymsFilled };
   } finally {
     lock.releaseLock();
   }
+}
+
+/**
+ * The Days tab's Date column is only there for people reading the sheet: the app works every date out
+ * from start_date and the Day number. So setup rewrites it from the current start_date each time it
+ * runs (e.g. after `live.js setting start_date 2027-01-11`), the same way seeding writes it. Rows
+ * without a Day number are left alone. Returns how many rows changed.
+ */
+function res27RefreshDayDates_(book) {
+  var sheet = book.getSheetByName(RES27_TABS.days.name);
+  if (!sheet || sheet.getLastRow() < 2) return 0;
+  var head = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function (h) {
+    return String(h).trim();
+  });
+  var dayAt = head.indexOf('Day');
+  var dateAt = head.indexOf('Date');
+  if (dayAt < 0 || dateAt < 0) return 0;
+  var start = res27ParseDateKey_(res27Settings_().start_date) || '2027-01-11';
+  var rows = sheet.getLastRow() - 1;
+  var dayCells = sheet.getRange(2, dayAt + 1, rows, 1).getValues();
+  var dateRange = sheet.getRange(2, dateAt + 1, rows, 1);
+  var old = dateRange.getValues();
+  var changed = 0;
+  var next = dayCells.map(function (r, i) {
+    var n = parseInt(r[0], 10);
+    if (!(n >= 1 && n <= 120 && String(n) === String(r[0]).trim())) return [old[i][0]];
+    var want = new Date(res27KeyToUtc_(res27AddDays_(start, n - 1)) + 12 * 3600000);
+    var had = old[i][0];
+    if (!res27IsDate_(had) || had.getTime() !== want.getTime()) changed += 1;
+    return [want];
+  });
+  if (changed) {
+    dateRange.setValues(next);
+    dateRange.setNumberFormat('ddd m/d/yyyy');
+  }
+  return changed;
 }
 
 /**
@@ -4653,7 +4690,7 @@ function res27WriteDays_(book, days, overwrite) {
   RES27_REQ_.headers = {};
   RES27_REQ_.sheets = {};
   var cfg = res27Settings_();
-  var start = res27ParseDateKey_(cfg.start_date) || '2027-01-18';
+  var start = res27ParseDateKey_(cfg.start_date) || '2027-01-11';
   var headers = res27Headers_('days');
   var rows = days.slice(0, 120).map(function (x) {
     var n = parseInt(x.day, 10);
@@ -4994,7 +5031,7 @@ function res27AdminGym_(value) {
 function res27AdminDate_(value, gym) {
   if (value === undefined || value === null || value === '') return res27GymNow_(gym).date;
   var key = res27ParseDateKey_(value);
-  if (!key) res27Fail_('The date needs to look like 2027-01-20.');
+  if (!key) res27Fail_('The date needs to look like 2027-01-13.');
   return key;
 }
 

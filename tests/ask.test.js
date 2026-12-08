@@ -20,7 +20,7 @@ const COACHES = 'Riley: riley.coach@example.com\nMaggie Kerr = <maggie.coach@exa
 
 function world(settings) {
   const gas = createGas();
-  gas.setNow('2027-01-27T19:00:00-07:00'); // Day 10
+  gas.setNow('2027-01-20T19:00:00-07:00'); // Day 10
   const post = (body) => gas.post(Object.assign({ type: 'res27' }, body));
   const setup = post({ action: 'adminSetup', key: ADMIN, days: DAYS, settings: Object.assign({ welcome_email: false }, settings || {}) });
   assert.equal(setup.ok, true, setup.error);
@@ -90,16 +90,16 @@ test('limits: five per clock hour, twenty in 24 hours (counted on the Questions 
   const ann = join(post, 'Ann');
   const ask = (r, q) => post({ action: 'ask', token: r.token, question: q || 'Is this okay?' });
   for (let h = 0; h < 4; h++) {
-    gas.setNow('2027-01-27T' + String(8 + h).padStart(2, '0') + ':05:00-07:00');
+    gas.setNow('2027-01-20T' + String(8 + h).padStart(2, '0') + ':05:00-07:00');
     for (let i = 0; i < 5; i++) assert.equal(ask(ann).ok, true, 'hour ' + h + ' #' + i);
     assert.equal(ask(ann).code, 'busy_asks', 'a sixth in the same hour');
   }
-  gas.setNow('2027-01-27T13:05:00-07:00');
+  gas.setNow('2027-01-20T13:05:00-07:00');
   assert.equal(ask(ann).code, 'busy_asks', 'twenty in the last 24 hours');
-  gas.setNow('2027-01-28T08:06:00-07:00');
+  gas.setNow('2027-01-21T08:06:00-07:00');
   assert.equal(ask(ann).ok, true, 'a day later the first hour has rolled off');
   // The whole app: forty an hour.
-  gas.setNow('2027-01-28T15:00:00-07:00');
+  gas.setNow('2027-01-21T15:00:00-07:00');
   const people = Array.from({ length: 9 }, (_, i) => join(post, 'P' + i));
   let ok = 0;
   let busy = 0;
@@ -128,7 +128,7 @@ test('a question that could not be emailed is kept, and the app is not told it r
 });
 
 test('the app only learns yes or no about the coach address; clearing a tester clears their questions', () => {
-  const { gas, post } = world({ coach_emails: COACHES, beta_start: '2027-01-25', beta_days: 7 });
+  const { gas, post } = world({ coach_emails: COACHES, beta_start: '2027-01-18', beta_days: 7 });
   const ann = join(post, 'Ann');
   setCell(gas, 'ann@example.com', 'Coach', 'Jamie');
   let me = post({ action: 'me', token: ann.token }).me;
@@ -146,7 +146,7 @@ test('the app only learns yes or no about the coach address; clearing a tester c
 });
 
 test('empty, too long, too many: friendly errors; HTML is escaped; beta questions are marked', () => {
-  const { gas, post } = world({ beta_start: '2027-01-25', beta_days: 7 });
+  const { gas, post } = world({ beta_start: '2027-01-18', beta_days: 7 });
   const ann = join(post, 'Ann');
   assert.equal(post({ action: 'ask', token: ann.token, question: '  ' }).code, 'bad_question');
   assert.equal(post({ action: 'ask', token: ann.token, question: 'x'.repeat(2001) }).code, 'bad_question');

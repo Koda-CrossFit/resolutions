@@ -19,7 +19,7 @@ const ADMIN = 'test-admin-key-123';
 const ROOT = path.join(__dirname, '..');
 const DAYS = JSON.parse(fs.readFileSync(path.join(ROOT, 'content', 'days-2027.json'), 'utf8'));
 const SETUP = { goal: 'health', track: { nutrition: true, workout: true, sleep: true }, plan: 'recommended', sleepHours: 7, coaches: [] };
-const NOW = '2026-12-05T10:00:00-07:00'; // before Day 1 (Jan 18, 2027)
+const NOW = '2026-12-05T10:00:00-07:00'; // before Day 1 (Jan 11, 2027)
 
 function world(settings) {
   const gas = createGas();

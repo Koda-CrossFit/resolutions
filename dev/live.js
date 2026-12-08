@@ -207,7 +207,7 @@ function printGym(g, counts) {
     // email-send's --yes is a plain switch (sending can't be undone either way, so there's no list code).
     if (name === '--yes' && cmd === 'email-send' && value !== undefined) throw new Error('--yes takes no value here: email-send <gym> --yes');
     if (name === '--yes' && value !== undefined && !/^[0-9a-f]{6}$/.test(value)) throw new Error('--yes needs the 6-letter code the list printed, like --yes=1a2b3c');
-    if (name === '--date' && !realDay(value || '')) throw new Error('--date needs a real day, like --date=2027-01-20');
+    if (name === '--date' && !realDay(value || '')) throw new Error('--date needs a real day, like --date=2027-01-13');
     if (name === '--to' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value || '')) throw new Error('--to needs the one address to send it to, like --to=you@example.com');
     flags[name] = value === undefined ? true : value;
   });

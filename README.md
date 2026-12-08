@@ -1,6 +1,6 @@
 # Koda Resolutions 2027
 
-The member app for the Koda gyms' six-week nutrition and lifestyle challenge (Jan 18 – Feb 28,
+The member app for the Koda gyms' six-week nutrition and lifestyle challenge (Jan 11 – Feb 21,
 2027), run by Koda CrossFit Iron View for all six gyms (since 11/23/2026). People pick their gym, sign up as a **Current
 Koda Member** or a **Remote Participant** ($99), answer a short intake, and get their own daily
 checklist. Every day they open the app, watch a short video and tap Yes or No on each habit.
@@ -132,7 +132,7 @@ A gym's `Time Zone` must be one of America/New_York, America/Chicago, America/De
 America/Phoenix, America/Los_Angeles, America/Anchorage or Pacific/Honolulu (any case); anything
 else counts as the gym's own zone from the code.
 A person's gym can be changed in the app until Day 1: it locks as soon as Day 1 has started at their
-own gym (12:30 AM on Jan 18 in Oklahoma, Day 1 there, is still Jan 17 in Denver), on their phone (a
+own gym (12:30 AM on Jan 11 in Oklahoma, Day 1 there, is still Jan 10 in Denver), on their phone (a
 phone east of the gym reaches Day 1 first, and can log it), or at the gym they'd move to (they
 couldn't move back). After that only with `live.js set-gym` (moving someone
 mid-challenge lets people work out their total, same as moving teams). Either way a gym change
@@ -286,8 +286,9 @@ overdue if they didn't enter monday's points."
 **Turning it on (once):**
 1. Resend (Kevin's own account): kodacrossfitironview.com added 11/23/2026. It's verified (and moved
    off the old Iron Games team-finder account) once Resend's TXT record is on the domain (cPanel →
-   Zone Editor; the record is on Resend's Domains page). Upgrade to Pro ($20/month) before Jan 18:
-   the free plan stops at 100 emails a day.
+   Zone Editor; the record is on Resend's Domains page). Upgrade to Pro ($20/month) before the
+   announcement, not just before Jan 11: the free plan stops at 100 emails a day, and until the key is
+   in, welcome and reset-code emails go through Kevin's Gmail (about 75 a day, shared with his other scripts).
 2. Resend → API Keys → create "Koda Resolutions" (Sending access, that domain). Paste it in the
    Apps Script project (hyrox) → Project Settings → Script Properties as `RES27_EMAIL_API_KEY`.
    It's never in the sheet, the repo or a log.
@@ -296,8 +297,8 @@ overdue if they didn't enter monday's points."
    email service, run the hourly timer), and only then make the new version live.
 4. Settings: `email_provider` = `resend`, `email_from` = `Koda Resolutions <resolutions@kodacrossfitironview.com>`.
 5. Try it: `node dev/live.js email-preview okc` (saves the email as a page), `node dev/live.js
-   email-send okc --date=2027-01-20` (who would get what, sends nothing), then a real send to your
-   own inbox only: `node dev/live.js email-send okc --date=2027-01-20 --to=<your email> --yes`
+   email-send okc --date=2027-01-13` (who would get what, sends nothing), then a real send to your
+   own inbox only: `node dev/live.js email-send okc --date=2027-01-13 --to=<your email> --yes`
    (any day; it goes to that one address and marks nothing, so the morning's run still sends that
    day to everyone). To try it, always use `--to`: without it `--yes` is the real send to the
    whole gym (and a later day than today is refused).
@@ -361,7 +362,7 @@ at midnight", at most three rows), an amber day in the week strip, and a count o
 Tapping it opens that day; the last answer says it's caught up. (The old `edit_days_back` setting
 is gone.)
 
-### Beta test (a practice run before Jan 18)
+### Beta test (a practice run before Jan 11)
 
 Put a date in `beta_start` (Settings), e.g. `2026-11-09`, and a length in `beta_days` (7).
 Then send testers **https://koda-crossfit.github.io/resolutions/?beta=1**:
@@ -446,7 +447,7 @@ server (see "Running it locally"), with every request kept on this computer.
 
 ### Trying one day as a participant
 
-With no beta set, give a Test account a date in `preview_today`, e.g. `2027-01-21`: every Test
+With no beta set, give a Test account a date in `preview_today`, e.g. `2027-01-14`: every Test
 account then sees that date as today (Day 4 of the real challenge). `preview_today` is ignored while
 a beta is set, so beta testers always see the real date. Clear it when you're done. Use a separate
 Test account for this, not your own: days saved this way are on real challenge dates, so they stay
@@ -487,7 +488,7 @@ one short habit typed on the habits page. The last page has no consent checkbox 
 
 ```
 node dev/server.js            # http://localhost:8790, real backend on an in-memory fake sheet
-node --test "tests/*.test.js" # backend, gyms, member price, daily email, lookups + cookbook tests (150)
+node --test "tests/*.test.js" # backend, gyms, member price, start date, daily email, lookups + cookbook tests (152)
 node tests/e2e.js             # browser walkthrough (214 checks) + screenshots (needs the dev server;
                               #   E2E_BASE=http://localhost:<port> for another port)
 node tests/endbeta-cli.js     # live.js end-beta / purge-tests / beta against the dev server (resets it; 45 checks)
@@ -504,7 +505,7 @@ Resend instead (a made-up key; the mock answers on this computer), and
 `/dev/resend?fail=<email>&how=refuse|down|lost` makes that address's batch turned down, answered
 503, or taken with its answer lost, to see what Kevin would see (`?off=1` goes back to mailapp).
 
-Dev-only URLs: `/dev/reset?demo=1&at=2027-01-27T19:30:00-07:00` (fresh world plus a demo
+Dev-only URLs: `/dev/reset?demo=1&at=2027-01-20T19:30:00-07:00` (fresh world plus a demo
 member, `demo@koda.test` / `koda2027`, with check-ins), `/dev/time?set=ISO`, `/dev/emails`,
 `/dev/rows?tab=Participants`, `/dev/as?email=…&password=…&to=%23%2Fprogress` (signs a browser in),
 `/dev/slow?ms=900`. `dev/shot.ps1` takes headless-Edge screenshots of any page.

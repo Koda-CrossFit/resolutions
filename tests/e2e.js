@@ -40,6 +40,12 @@ const habitsOn = (p) => p.evaluate(() => {
   const other = document.querySelector('[data-field="other.0"]');
   return { h, other: other ? other.value : null, lead: (document.querySelector('.flow-body .lead') || {}).textContent || '' };
 });
+/** The habits marked as needing an answer, and whether the first of them is on screen. */
+const markedOn = (p) => p.evaluate(() => {
+  const els = Array.from(document.querySelectorAll('.track.is-missing'));
+  const r = els[0] ? els[0].getBoundingClientRect() : null;
+  return { missing: els.map((e) => e.dataset.track), inView: !!r && r.top >= 0 && r.bottom <= window.innerHeight, scrollY: Math.round(window.scrollY) };
+});
 const yesOf = (s) => Object.keys(s.h).filter((k) => s.h[k].v === 'Y').join(',');
 const recOf = (s) => Object.keys(s.h).filter((k) => s.h[k].rec).join(',');
 /** WCAG contrast of two #rrggbb colors. */
@@ -75,7 +81,7 @@ const stayLocal = (route) => {
 };
 
 (async () => {
-  await get('/dev/reset?demo=1&at=' + encodeURIComponent('2027-01-27T19:30:00-07:00'));
+  await get('/dev/reset?demo=1&at=' + encodeURIComponent('2027-01-20T19:30:00-07:00'));
   const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'] });
   const newContext = browser.newContext.bind(browser);
   browser.newContext = async (opts) => { const c = await newContext(opts); await c.route('**/*', stayLocal); return c; };
@@ -277,10 +283,10 @@ const stayLocal = (route) => {
   await page.click('#checklistCard .meal-box[data-key="' + mealKeys[3] + '"]');
   await wait(1500);
   await page.click('[data-act="answer"][data-key="sleep"][data-val="1"]');
-  await page.goto(BASE + '/#/day/2027-01-26');
+  await page.goto(BASE + '/#/day/2027-01-19');
   await wait(1500);
   const shown = await page.getAttribute('#checklistCard', 'data-date');
-  check('a save finishing elsewhere does not repaint another day', shown === '2027-01-26', shown);
+  check('a save finishing elsewhere does not repaint another day', shown === '2027-01-19', shown);
   rows = await get('/dev/rows?tab=Check-ins');
   mine = rows.filter((r) => r.Name === 'Taylor Brooks');
   check('the tap made just before leaving still saved', mine.length === 1 && /Slept .*✓/.test(mine[0].Answers), mine[0] && mine[0].Answers);
@@ -292,7 +298,7 @@ const stayLocal = (route) => {
   check('Today lists the earlier days that are still open and not filled in (Overdue)', !!gap && /Overdue/i.test(await page.textContent('#overdueCard')));
   await page.evaluate(() => {
     const c = JSON.parse(localStorage.getItem('res27.me'));
-    c.loadedDay = '2027-01-08';
+    c.loadedDay = '2027-01-01';
     localStorage.setItem('res27.me', JSON.stringify(c));
   });
   let slow = true;
@@ -308,12 +314,12 @@ const stayLocal = (route) => {
   await ctx.close();
 
   // ---------------------------------------------------------------- finishers on the last day of a week
-  // Sunday Jan 31 (Day 14), goal 2 a week, one finisher logged Friday: the app and the sheet must agree.
-  await get('/dev/time?set=' + encodeURIComponent('2027-01-31T19:00:00-07:00'));
+  // Sunday Jan 24 (Day 14), goal 2 a week, one finisher logged Friday: the app and the sheet must agree.
+  await get('/dev/time?set=' + encodeURIComponent('2027-01-24T19:00:00-07:00'));
   const api = (body) => fetch(BASE + '/api', { method: 'POST', body: JSON.stringify(Object.assign({ type: 'res27' }, body)) }).then((r) => r.json());
   const fin = await api({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Fin', last: 'Isher', email: 'fin@koda.test', password: 'koda2027', shirt: 'tee', size: 'M', setup: { goal: 'performance', track: { workout: true, finishers: true }, finishersPerWeek: 2, coaches: [] } });
   check('finisher tester signs up', fin.ok, fin.error);
-  const friday = await api({ action: 'save', token: fin.token, date: '2027-01-29', answers: { video: 1, workout: 1, finisher: 1 } });
+  const friday = await api({ action: 'save', token: fin.token, date: '2027-01-22', answers: { video: 1, workout: 1, finisher: 1 } });
   check('Friday finisher saved', friday.ok, friday.error);
   const c4 = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const p4 = await c4.newPage();
@@ -327,7 +333,7 @@ const stayLocal = (route) => {
   await p4.click('[data-act="answer"][data-key="workout"][data-val="1"]');
   await wait(1800);
   let ring = (await p4.textContent('#dayHero .ring .pct')).trim();
-  let sunday = (await get('/dev/rows?tab=Check-ins')).filter((r) => r.Name === 'Fin Isher' && r.Date === '2027-01-31');
+  let sunday = (await get('/dev/rows?tab=Check-ins')).filter((r) => r.Name === 'Fin Isher' && r.Date === '2027-01-24');
   // video 1 + workout 2 done, plus 1 missed finisher on the list: 3 of 4 = 7.5
   check('app and sheet agree on Sunday with a missed finisher (7.5)', ring === '7.5' && sunday.length === 1 && Number(sunday[0].Score) === 7.5, ring + ' vs ' + (sunday[0] && sunday[0].Score));
   await p4.screenshot({ path: path.join(OUT, '05-sunday-missed-finisher.png'), fullPage: true });
@@ -335,10 +341,10 @@ const stayLocal = (route) => {
   await wait(1800);
   ring = (await p4.textContent('#dayHero .ring .pct')).trim();
   finText = await p4.textContent('#checklistCard');
-  sunday = (await get('/dev/rows?tab=Check-ins')).filter((r) => r.Name === 'Fin Isher' && r.Date === '2027-01-31');
+  sunday = (await get('/dev/rows?tab=Check-ins')).filter((r) => r.Name === 'Fin Isher' && r.Date === '2027-01-24');
   check('hitting the weekly goal makes Sunday a 10, in the app and the sheet', ring === '10' && !/Finishers this week/.test(finText) && /Perfect day/.test(finText) && Number(sunday[0].Score) === 10, ring + ' / ' + (sunday[0] && sunday[0].Score));
   await c4.close();
-  await get('/dev/time?set=' + encodeURIComponent('2027-01-27T19:30:00-07:00'));
+  await get('/dev/time?set=' + encodeURIComponent('2027-01-20T19:30:00-07:00'));
 
   // ---------------------------------------------------------------- review fixes (11/10)
   const c5 = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -475,8 +481,8 @@ const stayLocal = (route) => {
     const n = document.querySelector('.beta-note'), od = document.querySelector('#overdueCard');
     return n ? { text: n.textContent, beforeOverdue: !!(od && (n.compareDocumentPosition(od) & Node.DOCUMENT_POSITION_FOLLOWING)), cls: n.className } : null;
   });
-  check('beta Today: a grey practice-only note on top says beta accounts are deleted, sign up again for Jan 18',
-    !!bnote && /practice only/.test(bnote.text) && /deleted when the beta ends/.test(bnote.text) && /sign up again/.test(bnote.text) && /January 18/.test(bnote.text) && bnote.beforeOverdue && /callout-info/.test(bnote.cls), JSON.stringify(bnote));
+  check('beta Today: a grey practice-only note on top says beta accounts are deleted, sign up again for Jan 11',
+    !!bnote && /practice only/.test(bnote.text) && /deleted when the beta ends/.test(bnote.text) && /sign up again/.test(bnote.text) && /January 11/.test(bnote.text) && bnote.beforeOverdue && /callout-info/.test(bnote.cls), JSON.stringify(bnote));
   // The week stays open until midnight on the first day after it (Kevin, 11/11): here that's yesterday's weekday, next week.
   check('beta Today: yesterday (Day 1) is Overdue, not filled in, open until ' + longDay(yesterday) + ' at midnight',
     /Yesterday · Day 1/.test(bt.card) && /Not filled in yet/.test(bt.card) && bt.card.indexOf('You can fill it in until ' + longDay(yesterday) + ' at midnight') >= 0 && bt.href === '#/day/' + yesterday, bt.card);
@@ -601,7 +607,7 @@ const stayLocal = (route) => {
   p10.on('pageerror', (e) => errors.push(e.message));
   await p10.goto(BASE + '/dev/blank?to=' + encodeURIComponent('#/'));
   await p10.waitForSelector('[data-act="join-beta"]');
-  check('real landing during a beta: no beta tag, the real dates, and a "Join the beta" link', !(await p10.$('.l-beta-tag')) && /Jan 18/.test(await p10.textContent('.l-date')));
+  check('real landing during a beta: no beta tag, the real dates, and a "Join the beta" link', !(await p10.$('.l-beta-tag')) && /Jan 11/.test(await p10.textContent('.l-date')));
   await p10.click('[data-act="join-beta"]');
   await p10.waitForSelector('.l-beta-tag');
   check('tapping "Join the beta" switches the landing page to the beta', (await p10.textContent('.l-date')).indexOf(shortDay(yesterday)) >= 0 && !(await p10.$('[data-act="join-beta"]')));
@@ -715,7 +721,7 @@ const stayLocal = (route) => {
   await p10v.clock.setFixedTime(new Date(tomorrow8));
   await p10v.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await wait(300);
-  check('a landing page left open past Mountain midnight drops the ended beta when it’s looked at again', !(await p10v.$('.l-beta-tag')) && /Jan 18/.test(await p10v.textContent('.l-date')), await p10v.textContent('.l-date'));
+  check('a landing page left open past Mountain midnight drops the ended beta when it’s looked at again', !(await p10v.$('.l-beta-tag')) && /Jan 11/.test(await p10v.textContent('.l-date')), await p10v.textContent('.l-date'));
   await c10v.close();
   const c10b = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, timezoneId: 'America/Denver' });
   const p10b = await c10b.newPage();
@@ -771,7 +777,7 @@ const stayLocal = (route) => {
   await wait(300);
   check('after the beta is turned off, a beta tester sees "This is a test account … sign up again"', /This is a test account/.test(await p11.textContent('#main')) && /sign up again/.test(await p11.textContent('#main')));
   await c11.close();
-  await get('/dev/time?set=' + encodeURIComponent('2027-01-27T19:30:00-07:00'));
+  await get('/dev/time?set=' + encodeURIComponent('2027-01-20T19:30:00-07:00'));
 
   // ---------------------------------------------------------------- 11/10 later: FAQs page, Macros first, the Koda Cookbook
   const c12 = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -1051,8 +1057,8 @@ const stayLocal = (route) => {
   for (const email of ['demo@koda.test', 'taylor.e2e@example.com', 'fin@koda.test']) await get('/dev/cell?email=' + encodeURIComponent(email) + '&col=Team&value=Iron');
   const tulsaPeople = [await signUp('tulsa', 'Tia', 'tia.tulsa@example.com', ''), await signUp('tulsa', 'Tom', 'tom.tulsa@example.com', '')];
   for (const [i, r] of okcPeople.concat(tulsaPeople).entries()) {
-    await api({ action: 'save', token: r.token, date: '2027-01-25', answers: { video: 1, workout: 1, sleep: i % 2, 'nutrition:m1': 1, 'nutrition:m2': 1, 'nutrition:m3': 1 }, patch: true });
-    await api({ action: 'save', token: r.token, date: '2027-01-26', answers: { video: 1, workout: i % 3 ? 1 : 0, sleep: 1 }, patch: true });
+    await api({ action: 'save', token: r.token, date: '2027-01-18', answers: { video: 1, workout: 1, sleep: i % 2, 'nutrition:m1': 1, 'nutrition:m2': 1, 'nutrition:m3': 1 }, patch: true });
+    await api({ action: 'save', token: r.token, date: '2027-01-19', answers: { video: 1, workout: i % 3 ? 1 : 0, sleep: 1 }, patch: true });
   }
   await p13.goto(BASE + '/#/leaderboard');
   await p13.waitForSelector('.lb-board .lb-team');
@@ -1118,7 +1124,7 @@ const stayLocal = (route) => {
   const moRow = await row('mo.okc@example.com');
   check('saving Norman: its colors and pill, the sheet says Norman, and the OKC coach pick is cleared (Norman lists none)',
     /Your gym is Koda Norman/.test(moved.toast) && /cleared/.test(moved.toast) && /Koda Norman/.test(moved.row) && !moved.coachRow && moved.pill === 'Norman' && moRow.Gym === 'Norman' && moRow['Coach Ranking'] === '', JSON.stringify(moved) + ' ' + JSON.stringify({ gym: moRow.Gym, coach: moRow['Coach Ranking'] }));
-  await get('/dev/time?set=' + encodeURIComponent('2027-01-27T19:30:00-07:00'));
+  await get('/dev/time?set=' + encodeURIComponent('2027-01-20T19:30:00-07:00'));
   await c13.close();
 
   // (5) "Stop these daily emails": the page from the email's link, signed out, in the gym's colors.
@@ -1168,8 +1174,8 @@ const stayLocal = (route) => {
   const shotOf = { ironview: 'demo@koda.test', okc: 'olive.okc@example.com', tulsa: 'tia.tulsa@example.com' };
   for (const g of ['native', 'norman', 'downtown']) {
     const r = await signUp(g, 'Shot', 'shot.' + g + '@example.com', '');
-    await api({ action: 'save', token: r.token, date: '2027-01-25', answers: { video: 1, workout: 1, sleep: 1, 'nutrition:m1': 1, 'nutrition:m2': 1, 'nutrition:m3': 1, 'nutrition:snack': 1 }, patch: true });
-    await api({ action: 'save', token: r.token, date: '2027-01-26', answers: { video: 1, workout: 1 }, patch: true });
+    await api({ action: 'save', token: r.token, date: '2027-01-18', answers: { video: 1, workout: 1, sleep: 1, 'nutrition:m1': 1, 'nutrition:m2': 1, 'nutrition:m3': 1, 'nutrition:snack': 1 }, patch: true });
+    await api({ action: 'save', token: r.token, date: '2027-01-19', answers: { video: 1, workout: 1 }, patch: true });
     shotOf[g] = 'shot.' + g + '@example.com';
   }
   const asUrl = (email, hash) => BASE + '/dev/as?email=' + encodeURIComponent(email) + '&password=koda2027&to=' + encodeURIComponent(hash);
@@ -1276,7 +1282,7 @@ const stayLocal = (route) => {
   // the landing page, then Today). Signing out still goes to the landing page, and from there to Today.
   const cdl = await phone();
   const pdl = watch(await cdl.newPage());
-  await pdl.goto(BASE + '/dev/blank?to=' + encodeURIComponent('#/day/2027-01-26'));
+  await pdl.goto(BASE + '/dev/blank?to=' + encodeURIComponent('#/day/2027-01-19'));
   await pdl.waitForSelector('form[data-form="signin"]');
   const dlBefore = await pdl.evaluate(() => ({ hash: location.hash, landing: !!document.querySelector('[data-type="member"]') }));
   await pdl.fill('input[name="email"]', 'nia.native@example.com');
@@ -1284,7 +1290,7 @@ const stayLocal = (route) => {
   await pdl.click('form[data-form="signin"] button[type="submit"]');
   await pdl.waitForSelector('#checklistCard', { timeout: 15000 });
   const dlAfter = await pdl.evaluate(() => ({ hash: location.hash, date: document.querySelector('#checklistCard').getAttribute('data-date') }));
-  check('an email’s day link opened signed out shows Sign in (not the landing page), then that day', dlBefore.hash === '#/day/2027-01-26' && !dlBefore.landing && dlAfter.hash === '#/day/2027-01-26' && dlAfter.date === '2027-01-26', JSON.stringify({ dlBefore, dlAfter }));
+  check('an email’s day link opened signed out shows Sign in (not the landing page), then that day', dlBefore.hash === '#/day/2027-01-19' && !dlBefore.landing && dlAfter.hash === '#/day/2027-01-19' && dlAfter.date === '2027-01-19', JSON.stringify({ dlBefore, dlAfter }));
   await pdl.evaluate(() => { location.hash = '#/profile'; });
   await pdl.waitForSelector('button[data-act="signout"]');
   await pdl.click('button[data-act="signout"]');
@@ -1309,7 +1315,7 @@ const stayLocal = (route) => {
     if (action === 'config') await wait(1500);
     try { await rt.continue(); } catch (e) { /* page closed */ }
   });
-  await pdl2.goto(BASE + '/dev/blank?to=' + encodeURIComponent('#/day/2027-01-26'));
+  await pdl2.goto(BASE + '/dev/blank?to=' + encodeURIComponent('#/day/2027-01-19'));
   await pdl2.waitForSelector('form[data-form="signin"]');
   await pdl2.fill('input[name="email"]', 'nia.native@example.com');
   await pdl2.fill('input[name="password"]', 'koda2027');
@@ -1317,7 +1323,7 @@ const stayLocal = (route) => {
   const kept = await pdl2.evaluate(() => ({ email: document.querySelector('input[name="email"]').value, pw: document.querySelector('input[name="password"]').value.length }));
   await pdl2.click('form[data-form="signin"] button[type="submit"]');
   await pdl2.waitForSelector('#checklistCard', { timeout: 15000 });
-  check('…and what was typed there stays when the app’s settings arrive late (they used to repaint it empty)', kept.email === 'nia.native@example.com' && kept.pw === 8 && pdl2.url().endsWith('#/day/2027-01-26'), JSON.stringify(Object.assign({ url: pdl2.url() }, kept)));
+  check('…and what was typed there stays when the app’s settings arrive late (they used to repaint it empty)', kept.email === 'nia.native@example.com' && kept.pw === 8 && pdl2.url().endsWith('#/day/2027-01-19'), JSON.stringify(Object.assign({ url: pdl2.url() }, kept)));
   await cdl2.close();
   // (8a2) An older-style address that is signed up (11/24 review): the About step says only "Sign in
   // instead", even when the answer that it's taken comes after Continue or Enter (the server takes
@@ -1483,7 +1489,7 @@ const stayLocal = (route) => {
   await p18.waitForFunction(() => { const s = document.querySelector('[data-act="daily-email"]'); return s && s.getAttribute('aria-checked') === 'true' && s.getAttribute('aria-disabled') !== 'true' && !s.disabled; });
   const onAgain = await p18.evaluate(() => ({ toast: (document.querySelector('#toastWrap') || {}).textContent || '', focus: (document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.act : '') || '' }));
   check('Profile › Daily email by keyboard: focus stays on the switch while it saves and after', busyFocus === 'daily-email' && savedFocus === 'daily-email' && onAgain.focus === 'daily-email', JSON.stringify([busyFocus, savedFocus, onAgain.focus]));
-  check('…and turned back on before Day 1 it says they start on Day 1 (not "tomorrow morning")', /Daily emails on\. They start on Day 1, Monday, January 18\./.test(onAgain.toast) && (await row('tess.tulsa@example.com'))['Daily Email'] === 'On', onAgain.toast);
+  check('…and turned back on before Day 1 it says they start on Day 1 (not "tomorrow morning")', /Daily emails on\. They start on Day 1, Monday, January 11\./.test(onAgain.toast) && (await row('tess.tulsa@example.com'))['Daily Email'] === 'On', onAgain.toast);
 
   // (8c2) A card at every gym (Kevin, 11/23/2026: "put a placeholder for the card link, we'll add one
   // later"), still before Day 1. Payment pending on Today and the Profile: at Tulsa (no Card URL) they
@@ -1538,15 +1544,15 @@ const stayLocal = (route) => {
     !!natePay.profile && natePay.profile.text === 'Send $99 by card. We’ll mark it here when it comes in.' && natePay.profile.links.join('|') === nateButton,
     JSON.stringify({ nativeSub, nativeDetail, err: nate.error, natePay }).slice(0, 600));
 
-  // (8d) Day 1 by each gym's own clock: 11:30 PM in Denver on Jan 17 is 12:30 AM on Day 1 in Oklahoma.
-  await get('/dev/time?set=' + encodeURIComponent('2027-01-17T23:30:00-07:00'));
+  // (8d) Day 1 by each gym's own clock: 11:30 PM in Denver on Jan 10 is 12:30 AM on Day 1 in Oklahoma.
+  await get('/dev/time?set=' + encodeURIComponent('2027-01-10T23:30:00-07:00'));
   await p18.goto(asUrl('olive.okc@example.com', '#/profile'));
   await p18.waitForSelector('#gymRow');
   const okcLock = await p18.evaluate(() => ({ tag: document.querySelector('#gymRow').tagName, text: document.querySelector('#gymRow').textContent }));
   await p18.goto(asUrl('demo@koda.test', '#/profile'));
   await p18.waitForSelector('#gymRow');
   const ivLock = await p18.evaluate(() => ({ tag: document.querySelector('#gymRow').tagName, text: document.querySelector('#gymRow').textContent }));
-  check('the gym is set from Day 1 on the gym’s own date: at 11:30 PM Mountain on Jan 17, OKC’s Profile says ask Kevin, Iron View’s can still change', okcLock.tag === 'DIV' && /Ask Kevin to change it/.test(okcLock.text) && ivLock.tag === 'A' && /you can change it until Day 1/.test(ivLock.text), JSON.stringify([okcLock, ivLock]));
+  check('the gym is set from Day 1 on the gym’s own date: at 11:30 PM Mountain on Jan 10, OKC’s Profile says ask Kevin, Iron View’s can still change', okcLock.tag === 'DIV' && /Ask Kevin to change it/.test(okcLock.text) && ivLock.tag === 'A' && /you can change it until Day 1/.test(ivLock.text), JSON.stringify([okcLock, ivLock]));
   // …but not into OKC, whose Day 1 has started (11/24 review: they couldn't have moved back).
   await p18.click('#gymRow');
   await pickGym(p18, 'okc');
@@ -1555,13 +1561,13 @@ const stayLocal = (route) => {
   const intoOkc = await p18.textContent('.form-error');
   check('…though moving Iron View’s into OKC then is refused: “Day 1 has already started at Koda OKC”', /^Day 1 has already started at Koda OKC, so you can’t move there now\. Ask Kevin\.$/.test(intoOkc) && (await row('demo@koda.test')).Gym === 'Iron View', intoOkc);
   // (8d2) The phone's own date counts too (11/24 review): at 10:30 PM in Denver a New York phone is on
-  // Jan 18, Day 1 (the server takes its date, and it can log Day 1), so its gym is set; a Mountain
+  // Jan 11, Day 1 (the server takes its date, and it can log Day 1), so its gym is set; a Mountain
   // phone at that moment can still change it.
-  await get('/dev/time?set=' + encodeURIComponent('2027-01-17T22:30:00-07:00'));
+  await get('/dev/time?set=' + encodeURIComponent('2027-01-10T22:30:00-07:00'));
   const ivan = await signUp('ironview', 'Ivan', 'ivan.east@example.com', '');
   const cny = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, timezoneId: 'America/New_York' });
   const pny = watch(await cny.newPage());
-  await pny.clock.setFixedTime(new Date('2027-01-17T22:30:00-07:00'));
+  await pny.clock.setFixedTime(new Date('2027-01-10T22:30:00-07:00'));
   await pny.goto(asUrl('ivan.east@example.com', '#/profile'));
   await pny.waitForSelector('#gymRow');
   const nyRow = await pny.evaluate(() => ({ tag: document.querySelector('#gymRow').tagName, text: document.querySelector('#gymRow').textContent }));
@@ -1570,10 +1576,10 @@ const stayLocal = (route) => {
   await p18.goto(asUrl('ivan.east@example.com', '#/profile'));
   await p18.waitForSelector('#gymRow');
   const mtRow = await p18.evaluate(() => document.querySelector('#gymRow').tagName);
-  const nyMove = await api({ action: 'setup', token: ivan.token, gym: 'okc', today: '2027-01-18' });
-  check('a New York phone at 10:30 PM Mountain on Jan 17 is on Day 1: its Profile has the gym set (“Ask Kevin”) and the server refuses its move; a Mountain phone can still change it',
+  const nyMove = await api({ action: 'setup', token: ivan.token, gym: 'okc', today: '2027-01-11' });
+  check('a New York phone at 10:30 PM Mountain on Jan 10 is on Day 1: its Profile has the gym set (“Ask Kevin”) and the server refuses its move; a Mountain phone can still change it',
     ivan.ok && nyRow.tag === 'DIV' && /Ask Kevin to change it/.test(nyRow.text) && nyMove.code === 'locked_gym' && mtRow === 'A' && (await row('ivan.east@example.com')).Gym === 'Iron View', JSON.stringify({ nyRow, mtRow, nyMove: nyMove.code || nyMove.ok }));
-  await get('/dev/time?set=' + encodeURIComponent('2027-01-27T19:30:00-07:00'));
+  await get('/dev/time?set=' + encodeURIComponent('2027-01-20T19:30:00-07:00'));
 
   // (8e) "Stop the daily emails" tells a screen reader it worked (focus on "Done." and a toast), and
   // someone else's link on a phone signed in as another person doesn't offer that person's Profile.
@@ -1684,8 +1690,8 @@ const stayLocal = (route) => {
   const ogPng = Buffer.from(await (await fetch(BASE + '/assets/og.png')).arrayBuffer());
   const ogHash = require('node:crypto').createHash('sha256').update(ogPng).digest('hex').slice(0, 16);
   const manifest = await (await fetch(BASE + '/manifest.webmanifest')).json();
-  check('link previews and the install sheet name no gym: og.png?v=5 (the new 1200x630 picture), a generic manifest in neutral colors',
-    /og\.png\?v=5$/.test(ogUrl) && ogPng.readUInt32BE(16) === 1200 && ogPng.readUInt32BE(20) === 630 && ogHash !== '897ae6940725ba2e' &&
+  check('link previews and the install sheet name no gym: og.png?v=6 (the 1200x630 picture dated Jan 11 – Feb 21), a generic manifest in neutral colors',
+    /og\.png\?v=6$/.test(ogUrl) && ogPng.readUInt32BE(16) === 1200 && ogPng.readUInt32BE(20) === 630 && ogHash !== '897ae6940725ba2e' && ogHash !== '1ff4a56a0e6a951e' &&
     !/Iron View/i.test(JSON.stringify(manifest)) && /Koda CrossFit/.test(manifest.description) && manifest.theme_color !== '#0c1a2b' && manifest.background_color !== '#0c1a2b',
     JSON.stringify({ ogUrl, ogHash, manifest: { description: manifest.description, theme: manifest.theme_color, bg: manifest.background_color } }));
 
@@ -1930,7 +1936,7 @@ const stayLocal = (route) => {
     slow3 === '#/join/payment' && slow4.hash === '#/join/about' && /^2 of \d+$/.test(slow4.count), JSON.stringify({ slow3, slow4 }));
   await cslow.close();
   for (const [col] of ivPricing) await get('/dev/gym?gym=ironview&col=' + encodeURIComponent(col) + '&value=');
-  await get('/dev/time?set=' + encodeURIComponent('2027-01-27T19:30:00-07:00'));
+  await get('/dev/time?set=' + encodeURIComponent('2027-01-20T19:30:00-07:00'));
 
   // ---------------------------------------------------------------- habits pre-set by goal (Kevin, 12/7/2026)
   // "pre-set based on the goal where people can change it still": the habits follow the goal picked,
@@ -2086,8 +2092,11 @@ const stayLocal = (route) => {
   await pgGoal('performance');
   const jumped = await pg.evaluate(() => ({ hash: location.hash, next: document.querySelector('[data-act="next"]').textContent }));
   const perf2 = await habitsOn(pg);
-  check('Review → new goal that changes the habits → the habits page (Back to review): Other unanswered, protein kept',
-    jumped.hash === '#/join/track' && /Back to review/.test(jumped.next) && perf2.h.other.v === '-' && perf2.h.protein.v === 'Y' && perf2.h.skill.v === 'N', JSON.stringify({ jumped, h: perf2.h }));
+  await wait(300);
+  const perfMark = await markedOn(pg);
+  check('Review → new goal that changes the habits → the habits page (Back to review): Other unanswered, marked and scrolled into view, protein kept',
+    jumped.hash === '#/join/track' && /Back to review/.test(jumped.next) && perf2.h.other.v === '-' && perf2.h.protein.v === 'Y' && perf2.h.skill.v === 'N' &&
+    perfMark.missing.join() === 'other' && perfMark.inView, JSON.stringify({ jumped, h: perf2.h, perfMark }));
   await pg.click('[data-act="track"][data-id="other"][data-val="0"]');
   await pg.click('[data-act="next"]');
   await pg.waitForSelector('.review-sec');
@@ -2111,8 +2120,11 @@ const stayLocal = (route) => {
   await pg.click('[data-act="next"]');
   await pg.waitForSelector('[data-act="track"]');
   const viaAbout = await habitsOn(pg);
-  check('a goal changed from Review and left with Back still goes through the habits page (protein unanswered)',
-    /#\/join\/track$/.test(pg.url()) && viaAbout.h.protein.v === '-' && /recommend for General Health/.test(viaAbout.lead), pg.url() + ' ' + JSON.stringify(viaAbout.h.protein));
+  await wait(300);
+  const aboutMark = await markedOn(pg);
+  check('a goal changed from Review and left with Back still goes through the habits page (protein unanswered, marked and on screen)',
+    /#\/join\/track$/.test(pg.url()) && viaAbout.h.protein.v === '-' && /recommend for General Health/.test(viaAbout.lead) &&
+    aboutMark.missing.join() === 'protein' && aboutMark.inView, pg.url() + ' ' + JSON.stringify({ protein: viaAbout.h.protein, aboutMark }));
   await pg.click('[data-act="track"][data-id="protein"][data-val="1"]');
   await pg.click('[data-act="next"]');
   await pg.waitForSelector('.review-sec');

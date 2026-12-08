@@ -295,7 +295,7 @@
   /* ============================================================ state */
 
   var DEFAULT_CONFIG = {
-    programName: 'Koda Resolutions 2027', startDate: '2027-01-18', endDate: '2027-02-28', lengthDays: 42, registrationOpen: true,
+    programName: 'Koda Resolutions 2027', startDate: '2027-01-11', endDate: '2027-02-21', lengthDays: 42, registrationOpen: true,
     remotePrice: 99, venmo: '@kevin-schuetz-5', venmoUrl: 'https://venmo.com/u/kevin-schuetz-5', zelle: 'kodaironview@gmail.com', cardUrl: '',
     coaches: ['Kevin', 'Riley', 'Jamie', 'Maggie'], contactEmail: 'kodaironview@gmail.com', siteUrl: '', cookbookUrl: '',
     sizes: { tee: ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'], tank: ['XS', 'S', 'M', 'L', 'XL', '2XL'] }, sleepChoices: [7, 7.5, 8, 8.5, 9], finisherChoices: [1, 2, 3],
@@ -684,7 +684,10 @@
     var key = location.hash + '|' + (r.name === 'forgot' ? S.resetStage : '');
     if (key === S.lastRouteKey) return;
     S.lastRouteKey = key;
-    window.scrollTo(0, 0);
+    var fix = S.scrollToError ? app.querySelector('.track.is-missing, .is-invalid, .error') : null;
+    S.scrollToError = false;
+    if (fix && fix.scrollIntoView) fix.scrollIntoView({ block: 'center' });
+    else window.scrollTo(0, 0);
     var focus = app.querySelector('[data-autofocus]');
     if (focus && !('ontouchstart' in window)) focus.focus({ preventScroll: true });
   }
@@ -1074,6 +1077,9 @@
    */
   function toHabits(d, showChanges) {
     var e = validateStep('track', d);
+    // The page opens on the first thing to fix, not at the top: on a long checklist the only mark can
+    // be off-screen (Other's text is the last row; Skill work is the fourth card on Details).
+    S.scrollToError = true;
     if (!showChanges && !Object.keys(e).length) { S.errors = validateStep('details', d); go('#/join/details'); return; }
     S.errors = e;
     go('#/join/track');
@@ -2661,7 +2667,7 @@
    * logged by: a phone east of the gym has Day 1 first (review, 11/24/2026).
    */
   function gymLocked() {
-    var start = S.config.startDate || '2027-01-18';
+    var start = S.config.startDate || '2027-01-11';
     var tz = gymInfo(S.me && S.me.person ? S.me.person.gym : GYM_DEFAULT).tz || 'America/Denver';
     var phoneDay = S.me && S.me.program ? S.me.program.today : '';
     return zoneToday(tz, S.me && S.me.serverTime ? S.me.serverTime : 0) >= start || (!!phoneDay && phoneDay >= start);

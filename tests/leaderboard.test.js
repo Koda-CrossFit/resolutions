@@ -48,8 +48,8 @@ function setCell(gas, email, header, value) {
 const ALL_YES = { video: 1, 'nutrition:m1': 1, 'nutrition:m2': 1, 'nutrition:m3': 1, 'nutrition:snack': 1, workout: 1, sleep: 1 };
 
 test('team standings: average points per person, whole challenge and this week; small teams show no numbers; only teams leave the server', () => {
-  // Real challenge, Wed Jan 27 2027 = Day 10 (week 2).
-  const { gas, post } = world('2027-01-27T19:00:00-07:00');
+  // Real challenge, Wed Jan 20 2027 = Day 10 (week 2).
+  const { gas, post } = world('2027-01-20T19:00:00-07:00');
   const ann = join(post, 'Ann');
   const bea = join(post, 'Bea');
   const cal = join(post, 'Cal');
@@ -61,7 +61,7 @@ test('team standings: average points per person, whole challenge and this week; 
   setCell(gas, 'gus@example.com', 'Team', 'Team Iron');
   setCell(gas, 'cal@example.com', 'Team', 'Steel');
   setCell(gas, 'eve@example.com', 'Team', 'Steel');
-  // Week 1 (Jan 18–24) and week 2 (Jan 25–31) points. The edit window is 2 days, so earlier days are
+  // Week 1 (Jan 11–17) and week 2 (Jan 18–24) points. The edit window is 2 days, so earlier days are
   // saved with the clock moved back.
   const save = (r, date, answers) => {
     gas.setNow(date + 'T20:00:00-07:00');
@@ -69,21 +69,21 @@ test('team standings: average points per person, whole challenge and this week; 
     assert.equal(out.ok, true, out.error);
     return out.entry.p;
   };
-  const annW1 = save(ann, '2027-01-20', ALL_YES); // 10 + bonus if any
-  const annW2 = save(ann, '2027-01-26', { video: 1 });
-  const beaW2 = save(bea, '2027-01-27', ALL_YES);
-  const calW1 = save(cal, '2027-01-21', { workout: 1, sleep: 1 });
-  save(dee, '2027-01-27', ALL_YES);
-  save(eve, '2027-01-27', ALL_YES);
+  const annW1 = save(ann, '2027-01-13', ALL_YES); // 10 + bonus if any
+  const annW2 = save(ann, '2027-01-19', { video: 1 });
+  const beaW2 = save(bea, '2027-01-20', ALL_YES);
+  const calW1 = save(cal, '2027-01-14', { workout: 1, sleep: 1 });
+  save(dee, '2027-01-20', ALL_YES);
+  save(eve, '2027-01-20', ALL_YES);
   setCell(gas, 'eve@example.com', 'Status', 'Removed'); // checked in, then removed by Kevin
-  gas.setNow('2027-01-27T21:00:00-07:00');
+  gas.setNow('2027-01-20T21:00:00-07:00');
   gas.state.cache.clear();
 
   const r = post({ action: 'leaderboard', token: ann.token });
   assert.equal(r.ok, true, r.error);
   // Teams belong to a gym since 11/23/2026, so a team's key starts with its gym's id.
   assert.equal(r.myTeam, 'ironview:iron');
-  assert.deepEqual([r.board.week, r.board.weeks, r.board.weekFrom, r.board.weekTo], [2, 6, '2027-01-25', '2027-01-31']);
+  assert.deepEqual([r.board.week, r.board.weeks, r.board.weekFrom, r.board.weekTo], [2, 6, '2027-01-18', '2027-01-24']);
   const byKey = Object.fromEntries(r.board.teams.map((t) => [t.key, t]));
   assert.deepEqual(Object.keys(byKey).sort(), ['ironview:iron', 'ironview:steel'], 'Dee has no team');
   assert.equal(byKey['ironview:iron'].name, 'Iron', 'first spelling wins; "iron" and "Team Iron" grouped with it');
@@ -130,21 +130,21 @@ test('beta testers see the beta teams; members never see test accounts', () => {
 });
 
 test('the standings are cached a couple of minutes, then pick up team changes', () => {
-  const { gas, post } = world('2027-01-27T19:00:00-07:00');
+  const { gas, post } = world('2027-01-20T19:00:00-07:00');
   const ann = join(post, 'Ann');
   setCell(gas, 'ann@example.com', 'Team', 'Iron');
   gas.state.cache.clear();
   assert.equal(post({ action: 'leaderboard', token: ann.token }).board.teams[0].name, 'Iron');
   setCell(gas, 'ann@example.com', 'Team', 'Steel');
   assert.equal(post({ action: 'leaderboard', token: ann.token }).board.teams[0].name, 'Iron', 'cached');
-  gas.setNow('2027-01-27T19:03:00-07:00');
+  gas.setNow('2027-01-20T19:03:00-07:00');
   const after = post({ action: 'leaderboard', token: ann.token });
   assert.equal(after.board.teams[0].name, 'Steel');
   assert.equal(after.myTeam, 'ironview:steel');
 });
 
 test('the leaderboard needs a sign-in', () => {
-  const { post } = world('2027-01-27T19:00:00-07:00');
+  const { post } = world('2027-01-20T19:00:00-07:00');
   assert.equal(post({ action: 'leaderboard', token: 'nope' }).code, 'auth');
 });
 
@@ -158,15 +158,15 @@ const at = (gas, post, r, date, answers) => {
 };
 
 test('teams belong to a gym: "Iron" at OKC and "Iron" at Tulsa are two teams, and each person sees only their own gym’s teams', () => {
-  const { gas, post } = world('2027-01-20T19:00:00-07:00');
+  const { gas, post } = world('2027-01-13T19:00:00-07:00');
   const okc = ['Ann', 'Bea', 'Cal'].map((n) => join(post, n, { gym: 'okc' }));
   const tul = ['Dee', 'Eve', 'Fay'].map((n) => join(post, n, { gym: 'tulsa' }));
   const ivy = join(post, 'Ivy');
   for (const n of ['ann', 'bea', 'cal', 'dee', 'eve', 'fay']) setCell(gas, n + '@example.com', 'Team', 'Iron');
   setCell(gas, 'ivy@example.com', 'Team', 'Iron');
-  const okcPts = okc.map((r) => at(gas, post, r, '2027-01-20', ALL_YES));
-  at(gas, post, tul[0], '2027-01-20', { video: 1 });
-  gas.setNow('2027-01-20T21:00:00-07:00');
+  const okcPts = okc.map((r) => at(gas, post, r, '2027-01-13', ALL_YES));
+  at(gas, post, tul[0], '2027-01-13', { video: 1 });
+  gas.setNow('2027-01-13T21:00:00-07:00');
   gas.state.cache.clear();
   const seen = (r) => post({ action: 'leaderboard', token: r.token });
   const a = seen(okc[0]);
@@ -184,29 +184,29 @@ test('teams belong to a gym: "Iron" at OKC and "Iron" at Tulsa are two teams, an
   // refreshes within two minutes).
   const move = post({ action: 'adminSetGym', key: ADMIN, email: 'ivy@example.com', gym: 'okc' });
   assert.deepEqual([move.ok, move.teamCleared], [true, 'Iron']);
-  gas.setNow('2027-01-20T21:03:00-07:00');
+  gas.setNow('2027-01-13T21:03:00-07:00');
   const moved = seen(ivy);
   assert.deepEqual([moved.myTeam, moved.board.teams.map((t) => [t.key, t.people])], ['', [['okc:iron', 3]]]);
   setCell(gas, 'ivy@example.com', 'Team', 'Iron');
-  gas.setNow('2027-01-20T21:06:00-07:00');
+  gas.setNow('2027-01-13T21:06:00-07:00');
   assert.deepEqual(seen(ivy).board.teams.map((t) => [t.key, t.people]), [['okc:iron', 4]]);
 });
 
 test('gym standings: every gym listed, ranked by its average points per person (everyone there counts, team or not); fewer than 3 people shows no numbers; test and real apart; nothing personal', () => {
-  const { gas, post } = world('2027-01-26T19:00:00-07:00', { beta_start: '2027-01-25', beta_days: 7 }); // Tue of week 2
+  const { gas, post } = world('2027-01-19T19:00:00-07:00', { beta_start: '2027-01-18', beta_days: 7 }); // Tue of week 2
   const okc = ['Ann', 'Bea', 'Cal'].map((n) => join(post, n, { gym: 'okc' }));
   const tul = ['Dee', 'Eve', 'Fay', 'Gus'].map((n) => join(post, n, { gym: 'tulsa' }));
   const nor = ['Hal', 'Ida'].map((n) => join(post, n, { gym: 'norman' }));
   const beta = ['Kim', 'Lou', 'Max'].map((n) => join(post, n, { gym: 'native', beta: true }));
   setCell(gas, 'ann@example.com', 'Team', 'Iron'); // a team doesn't change the gym's average
-  // Week 1 (Jan 18–24) and week 2 (Jan 25–31).
-  const okcW1 = at(gas, post, okc[0], '2027-01-19', ALL_YES);
-  const okcW2 = at(gas, post, okc[1], '2027-01-26', ALL_YES) + at(gas, post, okc[2], '2027-01-26', ALL_YES);
-  const tulW2 = at(gas, post, tul[0], '2027-01-26', { video: 1, workout: 1 });
-  at(gas, post, nor[0], '2027-01-26', ALL_YES);
-  at(gas, post, beta[0], '2027-01-26', ALL_YES);
+  // Week 1 (Jan 11–17) and week 2 (Jan 18–24).
+  const okcW1 = at(gas, post, okc[0], '2027-01-12', ALL_YES);
+  const okcW2 = at(gas, post, okc[1], '2027-01-19', ALL_YES) + at(gas, post, okc[2], '2027-01-19', ALL_YES);
+  const tulW2 = at(gas, post, tul[0], '2027-01-19', { video: 1, workout: 1 });
+  at(gas, post, nor[0], '2027-01-19', ALL_YES);
+  at(gas, post, beta[0], '2027-01-19', ALL_YES);
   setCell(gas, 'gus@example.com', 'Status', 'Removed');
-  gas.setNow('2027-01-26T21:00:00-07:00');
+  gas.setNow('2027-01-19T21:00:00-07:00');
   gas.state.cache.clear();
 
   const r = post({ action: 'leaderboard', token: tul[1].token });
@@ -226,19 +226,19 @@ test('gym standings: every gym listed, ranked by its average points per person (
   // Beta testers see the beta testers by gym, and the real people never see them.
   const b = post({ action: 'leaderboard', token: beta[1].token });
   assert.deepEqual(b.board.gyms.map((x) => [x.id, x.people]), [['native', 3], ['ironview', 0], ['okc', 0], ['norman', 0], ['downtown', 0], ['tulsa', 0]]);
-  assert.equal(b.board.gyms[0].overall, round(at(gas, post, beta[0], '2027-01-26', ALL_YES) / 3));
+  assert.equal(b.board.gyms[0].overall, round(at(gas, post, beta[0], '2027-01-19', ALL_YES) / 3));
   assert.equal(g.find((x) => x.id === 'native').people, 0);
   const text = JSON.stringify(r) + JSON.stringify(b);
   for (const who of ['Ann', 'Bea', 'Dee', 'Hal', 'Kim', '@example.com', 'Tester']) assert.ok(!text.includes(who), 'no personal data: ' + who);
 });
 
 test('gym standings can’t be used to subtract out someone’s score: with only 1 or 2 people off the shown teams, the gym’s numbers are withheld', () => {
-  const { gas, post } = world('2027-01-20T19:00:00-07:00');
+  const { gas, post } = world('2027-01-13T19:00:00-07:00');
   const people = ['Ann', 'Bea', 'Cal', 'Dee', 'Eve'].map((n) => join(post, n, { gym: 'okc' }));
   for (const n of ['ann', 'bea', 'cal']) setCell(gas, n + '@example.com', 'Team', 'Iron');
-  people.forEach((r) => at(gas, post, r, '2027-01-20', ALL_YES));
+  people.forEach((r) => at(gas, post, r, '2027-01-13', ALL_YES));
   const okcRow = () => {
-    gas.setNow('2027-01-20T21:00:00-07:00');
+    gas.setNow('2027-01-13T21:00:00-07:00');
     gas.state.cache.clear();
     const r = post({ action: 'leaderboard', token: people[0].token });
     return [r.board.gyms.find((g) => g.id === 'okc'), r.board.teams];
@@ -254,7 +254,7 @@ test('gym standings can’t be used to subtract out someone’s score: with only
   assert.equal(okc.withheld, true);
   // A third person off the shown teams: the gym's numbers show again.
   const fay = join(post, 'Fay', { gym: 'okc' });
-  at(gas, post, fay, '2027-01-20', ALL_YES);
+  at(gas, post, fay, '2027-01-13', ALL_YES);
   [okc] = okcRow();
   assert.deepEqual([okc.people, okc.withheld, okc.overall !== null], [6, false, true]);
   // Everyone on a shown team: nothing left to subtract.

@@ -8,14 +8,22 @@
  *
  * The plan assumed some app features that don't exist yet (notes, timers, team chat, quizzes),
  * so ACTION and BONUS below reword those days to things people can do today.
- *   node dev/build-days.js <plan.json>
+ *   node dev/build-days.js <plan.json> [--force]
+ *
+ * The per-day tables below are keyed by day number for the 11/10 lineup in its Jan 11 order (moved
+ * back from Jan 18 on 12/8/2026: the HRV, zone 2 and breathing run is Days 25-27, the three-day
+ * weekend video Day 33). TITLES checks that the plan is in that order before anything is written.
+ * Since 11/24/2026 content/private/days-2027-full.json holds the weekly-topic version (from
+ * content/private/build-weekly-topics.js), so this script won't overwrite a different lineup there
+ * without --force.
  */
 
 const fs = require('node:fs');
 const path = require('node:path');
 
-const planFile = process.argv[2];
-if (!planFile) throw new Error('usage: node dev/build-days.js <plan.json>');
+const FORCE = process.argv.slice(2).indexOf('--force') >= 0;
+const planFile = process.argv.slice(2).filter((a) => a !== '--force')[0];
+if (!planFile) throw new Error('usage: node dev/build-days.js <plan.json> [--force]');
 const plan = JSON.parse(fs.readFileSync(planFile, 'utf8'));
 
 const THEMES = { 1: 'Start Strong', 2: 'Build Your Plate', 3: 'Fuel Your Goal', 4: 'Recover and Adapt', 5: 'Dial It In', 6: 'Make It Yours' };
@@ -48,8 +56,8 @@ const PRESENTER = {
   1: 'Kevin', 2: 'Kevin', 3: 'Kevin', 4: '', 5: 'Kevin', 6: 'Maggie & Riley', 7: 'Maggie', 9: 'Kevin',
   10: 'The Wig Wednesday crew', 11: 'Maggie', 12: 'Jamie', 13: 'Jamie', 14: 'The coaches', 15: 'Kevin', 16: 'Riley',
   17: 'The Wig Wednesday crew', 18: '', 19: 'Maggie', 20: 'Riley', 21: 'Kevin', 22: 'Jamie', 23: 'Kevin',
-  24: 'The Wig Wednesday crew', 25: 'Kevin', 26: 'Jamie', 27: 'Kevin', 28: 'The coaches', 29: 'Riley & Maggie', 30: 'Riley',
-  31: 'The Wig Wednesday crew', 35: 'Maggie', 36: 'Kevin', 37: 'Kevin',
+  24: 'The Wig Wednesday crew', 28: 'The coaches', 29: 'Riley & Maggie', 30: 'Riley',
+  31: 'The Wig Wednesday crew', 32: 'Kevin', 33: 'Jamie', 34: 'Kevin', 35: 'Maggie', 36: 'Kevin', 37: 'Kevin',
   38: 'All four coaches', 39: 'Jamie', 40: 'Kevin', 41: 'Riley', 42: 'Kevin',
 };
 const GUESTS_FILE = path.join(__dirname, '..', 'content', 'private', 'presenters-2027.json');
@@ -64,7 +72,7 @@ function presenterFor(day) {
 const ACTION = {
   1: 'Do your baseline tester and take private before photos (front, side and back).',
   3: 'Tonight, turn screens off 30 minutes before bed and pick a lights-out time.',
-  5: 'Plan the weekend now: the events, what you’ll order, and your first on-plan meal afterward.',
+  5: 'Plan the long weekend now: the events, what you’ll order, and your first on-plan meal afterward.',
   8: 'Build dinner by hand tonight: a palm of protein, a fist of veggies, a cupped hand of carbs, a thumb of fat.',
   9: 'Work out your protein target (about 0.7–1 g per pound of goal bodyweight) and eat a palm of protein first at every meal today.',
   10: 'Send your team captain one win from your week for next week’s shout-outs.',
@@ -73,11 +81,11 @@ const ACTION = {
   15: 'Write the “minimum version” of each item on your checklist for tough days.',
   16: 'Start the carb experiment: notice how tonight’s carbs affect your energy and hunger.',
   24: 'Share one non-scale win with your team.',
-  26: 'Write down your weekend plan: what you’ll eat and drink, and your first on-plan meal afterward.',
+  25: 'Rate your readiness 1–5 this morning (or check your HRV) and match today’s workout to it.',
+  27: 'Do 3–5 minutes of box breathing tonight.',
   29: 'Re-film your skill or mobility clip and set a target for Day 41.',
   31: 'Cheer on a teammate who’s had a tough week.',
-  32: 'Rate your readiness 1–5 this morning (or check your HRV) and match today’s workout to it.',
-  34: 'Do 3–5 minutes of box breathing tonight.',
+  33: 'Write down your weekend plan: what you’ll eat and drink, and your first on-plan meal afterward.',
   35: 'Set your 7-for-7 goal for the final week.',
   36: 'Write down the three habits that gave you the most.',
   38: 'Tell your team your 7-for-7 finish goal.',
@@ -118,6 +126,18 @@ function forParticipant(text) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+// The days whose table entries moved with the calendar (Jan 11 order). A plan in another order
+// would get the wrong action, presenter or guest on these days, so stop before writing anything.
+const TITLES = {
+  5: 'Weekend Game Plan: Is It Worth It?',
+  25: 'HRV: Read Your Recovery', 26: 'Weekend Game Plan: Zone 2', 27: 'Breathe Better',
+  32: 'Recovery Tools and Deloads', 33: "Three-Day Weekend: Valentine's, Game Day, Travel", 34: 'Spend Smart',
+};
+Object.keys(TITLES).forEach((n) => {
+  const d = plan.days.find((x) => String(x.day) === n);
+  if (!d || d.title !== TITLES[n]) throw new Error('Day ' + n + ' is "' + (d ? d.title : 'missing') + '", but the tables here are for "' + TITLES[n] + '" (the 11/10 lineup in its Jan 11 order). Re-key ACTION, ABOUT, BONUS, PRESENTER and content/private/presenters-2027.json first.');
+});
+
 const days = plan.days
   .slice()
   .sort((a, b) => a.day - b.day)
@@ -154,7 +174,14 @@ if (days.length !== 42) throw new Error('expected 42 days, got ' + days.length);
 // repo: content/private/ is git-ignored. dev/live.js seeds the live Days tab from the full file.
 const privateDir = path.join(__dirname, '..', 'content', 'private');
 fs.mkdirSync(privateDir, { recursive: true });
-fs.writeFileSync(path.join(privateDir, 'days-2027-full.json'), JSON.stringify(days, null, 1) + '\n');
+const fullFile = path.join(privateDir, 'days-2027-full.json');
+if (fs.existsSync(fullFile) && !FORCE) {
+  const had = JSON.parse(fs.readFileSync(fullFile, 'utf8'));
+  if (had.length !== days.length || had.some((d, i) => d.title !== days[i].title)) {
+    throw new Error(fullFile + ' holds a different lineup (the weekly-topic version since 11/24/2026, from content/private/build-weekly-topics.js). Nothing was written. Add --force only to replace it.');
+  }
+}
+fs.writeFileSync(fullFile, JSON.stringify(days, null, 1) + '\n');
 fs.writeFileSync(path.join(privateDir, 'video-plan-2027.json'), JSON.stringify(plan, null, 1) + '\n');
 const COACH_ONLY = /^(Kevin|Riley|Jamie|Maggie|Maggie & Riley|Riley & Maggie|The coaches|All four coaches|The Wig Wednesday crew)$/;
 const publicDays = days.map((d) => Object.assign({}, d, { notes: '', ref: '', presenter: COACH_ONLY.test(d.presenter) ? d.presenter : '' }));

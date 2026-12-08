@@ -18,7 +18,7 @@ const ADMIN = 'test-admin-key-123';
 const ROOT = path.join(__dirname, '..');
 const DAYS = JSON.parse(fs.readFileSync(path.join(ROOT, 'content', 'days-2027.json'), 'utf8'));
 const SETUP = { goal: 'health', track: { nutrition: true, workout: true, sleep: true }, plan: 'recommended', sleepHours: 7, coaches: [] };
-const NOW = '2026-11-23T10:00:00-07:00'; // before Day 1 (Jan 18, 2027)
+const NOW = '2026-11-23T10:00:00-07:00'; // before Day 1 (Jan 11, 2027)
 
 function world(settings, at) {
   const gas = createGas();
@@ -134,8 +134,8 @@ test('migration: setup puts Gym right after Type (and after Team on Check-ins), 
   const { gas, post } = world();
   const ann = join(post, 'Ann', 'ironview');
   join(post, 'Bob', 'ironview');
-  gas.setNow('2027-01-19T19:00:00-07:00');
-  assert.equal(post({ action: 'save', token: ann.token, date: '2027-01-19', answers: { video: 1 } }).ok, true);
+  gas.setNow('2027-01-12T19:00:00-07:00');
+  assert.equal(post({ action: 'save', token: ann.token, date: '2027-01-12', answers: { video: 1 } }).ok, true);
   gas.setNow(NOW);
   // The sheet as 1.7 left it: no Gym or Daily Email on Participants, no Gym on Check-ins.
   deleteColumn(gas, 'Participants', 'Gym');
@@ -162,7 +162,7 @@ test('migration: setup puts Gym right after Type (and after Team on Check-ins), 
   assert.match(log[0].Detail, /^2 participants with no Gym set to Iron View/);
   const ch = headers(gas, 'Check-ins');
   assert.equal(ch.indexOf('Gym'), ch.indexOf('Team') + 1, 'Check-ins: Gym right after Team');
-  assert.equal(gas.rows('Check-ins')[0].Date, '2027-01-19', 'the check-in row kept its cells');
+  assert.equal(gas.rows('Check-ins')[0].Date, '2027-01-12', 'the check-in row kept its cells');
 
   // Typed gyms stay; only blanks are filled, and a second run with none blank logs nothing.
   setCell(gas, 'bob@example.com', 'Gym', 'OKC');
@@ -388,7 +388,7 @@ test('gym changes: allowed before Day 1 (a ranking from the old gym is cleared),
   assert.deepEqual(r.me.person.setup.coaches, ['Riley', 'Kevin']);
   // Just the gym: the Iron View ranking doesn't fit OKC, so it's cleared. (10:30 PM in Denver,
   // 11:30 PM in Oklahoma: the day before Day 1 at every gym.)
-  gas.setNow('2027-01-17T22:30:00-07:00');
+  gas.setNow('2027-01-10T22:30:00-07:00');
   const moved = post({ action: 'setup', token: r.token, gym: 'okc' });
   assert.equal(moved.ok, true, moved.error);
   assert.deepEqual([moved.me.person.gym, moved.me.person.setup.coaches], ['okc', []]);
@@ -406,7 +406,7 @@ test('gym changes: allowed before Day 1 (a ranking from the old gym is cleared),
   // 12:30 AM in Oklahoma (11:30 PM in Denver): Day 1 has started there, and Ann (at OKC now) could
   // already log it, so her gym is set. An Iron View member, still on the day before, can't move into
   // a gym whose Day 1 has started either (11/24/2026 review: she couldn't have moved back).
-  gas.setNow('2027-01-17T23:30:00-07:00');
+  gas.setNow('2027-01-10T23:30:00-07:00');
   const early = post({ action: 'setup', token: r.token, gym: 'ironview' });
   assert.deepEqual([early.ok, early.code], [false, 'locked_gym']);
   const ivy = join(post, 'Ivy', 'ironview');
@@ -415,7 +415,7 @@ test('gym changes: allowed before Day 1 (a ranking from the old gym is cleared),
   assert.equal(gas.rows('Participants').find((p) => p.Email === 'ivy@example.com').Gym, 'Iron View');
 
   // Day 1 (Denver): the gym is locked; the same gym, setup changes and the daily email still work.
-  gas.setNow('2027-01-18T00:05:00-07:00');
+  gas.setNow('2027-01-11T00:05:00-07:00');
   const locked = post({ action: 'setup', token: r.token, gym: 'ironview' });
   assert.deepEqual([locked.ok, locked.code, locked.error], [false, 'locked_gym', 'Your gym can’t change once the challenge has started. Ask Kevin.']);
   assert.equal(post({ action: 'setup', token: r.token, gym: 'okc', setup: SETUP }).ok, true, 'the gym they’re at is fine');
@@ -434,25 +434,25 @@ test('Day 1 locks a gym change by the phone’s date too, and nobody moves into 
   const { gas, post } = world();
   const ivan = join(post, 'Ivan', 'ironview');
   const ivy = join(post, 'Ivy', 'ironview');
-  // 10:30 PM in Denver on Jan 17 is 12:30 AM on Jan 18 in New York. A phone there is on Day 1 (the
+  // 10:30 PM in Denver on Jan 10 is 12:30 AM on Jan 11 in New York. A phone there is on Day 1 (the
   // server takes its date, a day from Denver's), so it can log Day 1...
-  gas.setNow('2027-01-17T22:30:00-07:00');
-  const east = post({ action: 'me', token: ivan.token, today: '2027-01-18' }).me.program;
-  assert.deepEqual([east.today, east.phase, east.dayNumber], ['2027-01-18', 'during', 1]);
-  assert.equal(post({ action: 'save', token: ivan.token, date: '2027-01-18', answers: { video: 1 }, patch: true, today: '2027-01-18' }).ok, true);
-  // ...so its gym is set (Day 1's points would move with it), though OKC is still on Jan 17.
-  const moveEast = post({ action: 'setup', token: ivan.token, gym: 'okc', today: '2027-01-18' });
+  gas.setNow('2027-01-10T22:30:00-07:00');
+  const east = post({ action: 'me', token: ivan.token, today: '2027-01-11' }).me.program;
+  assert.deepEqual([east.today, east.phase, east.dayNumber], ['2027-01-11', 'during', 1]);
+  assert.equal(post({ action: 'save', token: ivan.token, date: '2027-01-11', answers: { video: 1 }, patch: true, today: '2027-01-11' }).ok, true);
+  // ...so its gym is set (Day 1's points would move with it), though OKC is still on Jan 10.
+  const moveEast = post({ action: 'setup', token: ivan.token, gym: 'okc', today: '2027-01-11' });
   assert.deepEqual([moveEast.ok, moveEast.code, moveEast.error], [false, 'locked_gym', 'Your gym can’t change once the challenge has started. Ask Kevin.']);
   assert.equal(gas.rows('Participants').find((p) => p.Email === 'ivan@example.com').Gym, 'Iron View');
-  // A Mountain phone at the same moment: every gym is still on Jan 17, so Ivy can move, and back.
-  assert.equal(post({ action: 'setup', token: ivy.token, gym: 'okc', today: '2027-01-17' }).me.person.gym, 'okc');
-  assert.equal(post({ action: 'setup', token: ivy.token, gym: 'ironview', today: '2027-01-17' }).me.person.gym, 'ironview');
-  assert.equal(post({ action: 'setup', token: ivy.token, gym: 'okc', today: '2027-01-17' }).me.person.gym, 'okc');
+  // A Mountain phone at the same moment: every gym is still on Jan 10, so Ivy can move, and back.
+  assert.equal(post({ action: 'setup', token: ivy.token, gym: 'okc', today: '2027-01-10' }).me.person.gym, 'okc');
+  assert.equal(post({ action: 'setup', token: ivy.token, gym: 'ironview', today: '2027-01-10' }).me.person.gym, 'ironview');
+  assert.equal(post({ action: 'setup', token: ivy.token, gym: 'okc', today: '2027-01-10' }).me.person.gym, 'okc');
   // 11:30 PM in Denver: Day 1 has started at OKC (12:30 AM there). Ivy, at OKC, is set; nobody moves
   // into a Central gym now either, Iron View's on a Mountain phone included (they couldn't move back).
-  gas.setNow('2027-01-17T23:30:00-07:00');
-  assert.equal(post({ action: 'setup', token: ivy.token, gym: 'ironview', today: '2027-01-17' }).code, 'locked_gym');
-  const into = post({ action: 'setup', token: ivan.token, gym: 'tulsa', today: '2027-01-17' });
+  gas.setNow('2027-01-10T23:30:00-07:00');
+  assert.equal(post({ action: 'setup', token: ivy.token, gym: 'ironview', today: '2027-01-10' }).code, 'locked_gym');
+  const into = post({ action: 'setup', token: ivan.token, gym: 'tulsa', today: '2027-01-10' });
   assert.deepEqual([into.ok, into.code, into.error], [false, 'locked_gym', 'Day 1 has already started at Koda Tulsa, so you can’t move there now. Ask Kevin.']);
   // Kevin can still move anyone (set-gym).
   assert.equal(post({ action: 'adminSetGym', key: ADMIN, email: 'ivy@example.com', gym: 'ironview' }).gym, 'ironview');
@@ -460,7 +460,7 @@ test('Day 1 locks a gym change by the phone’s date too, and nobody moves into 
 });
 
 test('before setup has added the Gym column, a gym change is refused the way a sign-up at that gym is (11/24 review #5): nothing is cleared and the gym stays; after setup it goes', () => {
-  const { gas, post } = world({}, '2027-01-05T10:00:00-07:00');
+  const { gas, post } = world({}, '2026-12-29T10:00:00-07:00');
   const ann = join(post, 'Ann', 'ironview', { setup: Object.assign({}, SETUP, { coaches: ['Riley'] }) });
   setCell(gas, 'ann@example.com', 'Team', 'Thunder');
   setCell(gas, 'ann@example.com', 'Coach', 'Riley');
@@ -483,7 +483,7 @@ test('before setup has added the Gym column, a gym change is refused the way a s
 });
 
 test('adminSetGym: Kevin moves someone any time, by id, short or full name; a ranking that doesn’t fit is cleared; logged', () => {
-  const { gas, post } = world({}, '2027-01-27T19:00:00-07:00');
+  const { gas, post } = world({}, '2027-01-20T19:00:00-07:00');
   okcSetUp(gas);
   const r = join(post, 'Ann', 'ironview', { setup: Object.assign({}, SETUP, { coaches: ['Riley'] }) });
   assert.equal(post({ action: 'adminSetGym', key: 'nope-nope', email: 'ann@example.com', gym: 'okc' }).code, 'forbidden');
@@ -592,7 +592,7 @@ test('a gym’s Time Zone is one of the US zones (any case); anything else is th
 /* ------------------------------------------------------------------ videos, questions ---- */
 
 test('videos per gym: a label that names a gym anywhere is that gym’s ("OKC Fat Loss" is OKC’s Fat Loss version, "Tulsa, Native" both gyms’, a renamed gym by its new name); other gyms never see it; finishers too', () => {
-  const { gas, post } = world({}, '2027-01-19T19:00:00-07:00'); // Day 2
+  const { gas, post } = world({}, '2027-01-12T19:00:00-07:00'); // Day 2
   setGym(gas, 'downtown', 'Name', 'Koda Austin');
   const days = gas.sheet('Days');
   const head = days.getRange(1, 1, 1, days.getLastColumn()).getValues()[0];
@@ -628,7 +628,7 @@ test('videos per gym: a label that names a gym anywhere is that gym’s ("OKC Fa
 });
 
 test('videos per gym: a line labeled with a gym replaces the shared ones for that gym only; other gyms keep the shared ones', () => {
-  const { gas, post } = world({}, '2027-01-18T19:00:00-07:00'); // Day 1
+  const { gas, post } = world({}, '2027-01-11T19:00:00-07:00'); // Day 1
   const days = gas.sheet('Days');
   const head = days.getRange(1, 1, 1, days.getLastColumn()).getValues()[0];
   days.getRange(2, head.indexOf('Video URL') + 1).setValue([
@@ -653,7 +653,7 @@ test('videos per gym: a line labeled with a gym replaces the shared ones for tha
 });
 
 test('a video label that joins gyms with a hyphen or dash ("OKC-Tulsa") is those gyms’ (11/24 review #6); a dash elsewhere in a label stays; any gym name counts, so "Not OKC" is OKC’s', () => {
-  const { gas, post } = world({}, '2027-01-18T19:00:00-07:00'); // Day 1
+  const { gas, post } = world({}, '2027-01-11T19:00:00-07:00'); // Day 1
   const labels = ['OKC-Tulsa', 'OKC–Tulsa', 'OKC — Tulsa', 'Iron View-OKC', 'Iron-View', 'Tulsa-only', 'OKC Fat-Loss', 'OKC - Fat Loss', 'Fat-Loss', 'Guys - Part 1',
     'Not OKC', 'OKC/Tulsa', 'Okc Guys + Tulsa Girls', 'OKC (Fat Loss)', 'Iron View & Norman Guys'];
   const read = gas.run((ctx) => labels.map((l) => {
@@ -673,7 +673,7 @@ test('a video label that joins gyms with a hyphen or dash ("OKC-Tulsa") is those
 });
 
 test('Ask a question goes to the person’s gym: its coach emails, else its contact email, else Settings’', () => {
-  const { gas, post } = world({ coach_emails: 'Riley: riley.coach@example.com' }, '2027-01-27T19:00:00-07:00');
+  const { gas, post } = world({ coach_emails: 'Riley: riley.coach@example.com' }, '2027-01-20T19:00:00-07:00');
   okcSetUp(gas);
   const ask = (r) => {
     const out = post({ action: 'ask', token: r.token, question: 'Is oat milk ok?' });

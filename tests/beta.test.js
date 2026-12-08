@@ -54,11 +54,11 @@ function setSetting(gas, key, value) {
   gas.state.cache.clear();
 }
 
-test('beta link sign-ups go through Nov 9 – 15 on the real dates; everyone else keeps Jan 18', () => {
+test('beta link sign-ups go through Nov 9 – 15 on the real dates; everyone else keeps Jan 11', () => {
   const { gas, post } = world(TUESDAY, BETA);
   const cfg = post({ action: 'config' }).config;
   assert.deepEqual(cfg.beta, { start: '2026-11-09', end: '2026-11-15', days: 7, everyone: false });
-  assert.equal(cfg.startDate, '2027-01-18', 'the real challenge dates stay put');
+  assert.equal(cfg.startDate, '2027-01-11', 'the real challenge dates stay put');
 
   const r = signUp(post);
   assert.equal(r.ok, true, r.error);
@@ -80,7 +80,7 @@ test('beta link sign-ups go through Nov 9 – 15 on the real dates; everyone els
 
   const member = signUp(post, { email: 'member@example.com', beta: false });
   assert.equal(member.me.person.type, 'Member');
-  assert.deepEqual([member.me.program.start, member.me.program.phase, member.me.program.beta], ['2027-01-18', 'before', false]);
+  assert.deepEqual([member.me.program.start, member.me.program.phase, member.me.program.beta], ['2027-01-11', 'before', false]);
 
   const summary = post({ action: 'adminSummary', key: ADMIN });
   assert.equal(summary.total, 1, 'beta testers stay out of the counts');
@@ -95,7 +95,7 @@ test('the beta welcome email has the beta dates and link; a remote beta sign-up 
   const mail = gas.state.mail[gas.state.mail.length - 1];
   assert.equal(mail.to, 'remote.beta@example.com');
   assert.match(mail.subject, /You’re in the beta/);
-  for (const bit of ['Monday, November 9', 'Sunday, November 15', 'resolutions/?beta=1', 'Overdue', 'until midnight on Monday', 'Monday, January 18', 'sign up again']) {
+  for (const bit of ['Monday, November 9', 'Sunday, November 15', 'resolutions/?beta=1', 'Overdue', 'until midnight on Monday', 'Monday, January 11', 'sign up again']) {
     assert.ok(mail.htmlBody.includes(bit), 'email mentions ' + bit);
   }
   assert.ok(!/venmo\.com|\$99/.test(mail.htmlBody), 'no payment in a beta email');
@@ -130,7 +130,7 @@ test('without a beta test, a beta sign-up is stopped (never quietly made real); 
   const r = signUp(post, { beta: false });
   assert.equal(r.ok, true, r.error);
   assert.equal(r.me.person.type, 'Member');
-  assert.deepEqual([r.me.program.start, r.me.program.beta], ['2027-01-18', false]);
+  assert.deepEqual([r.me.program.start, r.me.program.beta], ['2027-01-11', false]);
   assert.match(gas.state.mail[gas.state.mail.length - 1].subject, /^You’re in: /);
   assert.equal(gas.rows('Participants')[0]['Notes'], '');
 });
@@ -173,7 +173,7 @@ test('beta days play the 2026 stand-in video; members never see it, and a pasted
   assert.equal(r.me.days[2].videos, undefined, 'nothing about a day before it unlocks');
 
   signUp(post, { email: 'member@example.com', beta: false });
-  gas.setNow('2027-01-19T09:00:00-07:00');
+  gas.setNow('2027-01-12T09:00:00-07:00');
   const member = post({ action: 'login', email: 'member@example.com', password: 'secret1' }).me;
   assert.equal(member.program.dayNumber, 2);
   assert.deepEqual(member.days[0].videos, [], 'the real challenge never plays a stand-in');
@@ -204,12 +204,12 @@ test('the beta ends on its last day; turning it off puts Test accounts back on t
   assert.equal(post({ action: 'config' }).config.beta, null);
   assert.equal(signUp(post, { email: 'late@example.com' }).code, 'beta_over');
   const late = signUp(post, { email: 'late@example.com', beta: false });
-  assert.deepEqual([late.me.person.type, late.me.program.start], ['Member', '2027-01-18']);
+  assert.deepEqual([late.me.person.type, late.me.program.start], ['Member', '2027-01-11']);
 
   const off = post({ action: 'adminSetup', key: ADMIN, settings: { beta_start: '' } });
   assert.equal(off.ok, true, off.error);
   me = post({ action: 'me', token: r.token }).me;
-  assert.deepEqual([me.program.start, me.program.phase, me.program.beta], ['2027-01-18', 'before', false]);
+  assert.deepEqual([me.program.start, me.program.phase, me.program.beta], ['2027-01-11', 'before', false]);
   assert.deepEqual(me.history, {}, 'beta check-ins are outside the real challenge');
   assert.equal(me.totals.points, 0);
 });
@@ -227,9 +227,9 @@ test('preview_today is ignored while a beta is set (beta testers stay on the rea
   assert.equal(post({ action: 'save', token: tess.token, date: '2026-11-09', answers: { video: 1 }, patch: true }).ok, true, 'yesterday is still open');
   // Beta over: the preview works for Test accounts on the real challenge again.
   setSetting(gas, 'beta_start', '');
-  setSetting(gas, 'preview_today', '2027-01-21');
+  setSetting(gas, 'preview_today', '2027-01-14');
   const me = post({ action: 'me', token: kevin.token }).me;
-  assert.deepEqual([me.program.start, me.program.today, me.program.dayNumber, me.program.preview, me.program.beta], ['2027-01-18', '2027-01-21', 4, true, false]);
+  assert.deepEqual([me.program.start, me.program.today, me.program.dayNumber, me.program.preview, me.program.beta], ['2027-01-11', '2027-01-14', 4, true, false]);
 });
 
 test('clearing test accounts never deletes rows whose ID cell got separated from the rest of the row', () => {
@@ -303,7 +303,7 @@ test('beta_everyone: while the beta is open every sign-up joins it, link or not;
   assert.equal(post({ action: 'config' }).config.beta, null);
   const after = signUp(post, { email: 'after@example.com', beta: false });
   assert.equal(after.me.person.type, 'Member');
-  assert.deepEqual([after.me.program.start, after.me.program.beta], ['2027-01-18', false]);
+  assert.deepEqual([after.me.program.start, after.me.program.beta], ['2027-01-11', false]);
   assert.equal(signUp(post, { email: 'late.beta@example.com' }).code, 'beta_over', 'an old beta page is still stopped');
 });
 

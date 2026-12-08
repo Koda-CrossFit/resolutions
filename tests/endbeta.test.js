@@ -55,12 +55,12 @@ const tabCounts = (gas) => ['Participants', 'Accounts', 'App Data', 'Check-ins',
 test('moving Kevin off Test clears his practice days (only those) and recounts his row', () => {
   // A week before the beta, his account (moved to Test) previews a real day, which is inside the
   // real challenge, so it's never cleared (README says to preview with a separate account).
-  const { gas, post } = world('2026-11-05T09:00:00-07:00', { preview_today: '2027-01-18' });
+  const { gas, post } = world('2026-11-05T09:00:00-07:00', { preview_today: '2027-01-11' });
   const kevin = join(post, 'kevin@example.com');
   assert.equal(kevin.me.person.type, 'Member');
   const onto = setType(post, 'kevin@example.com', 'Test');
   assert.deepEqual([onto.was, onto.type, onto.cleared], ['Member', 'Test', null], 'moving onto Test clears nothing');
-  saveDay(post, kevin.token, '2027-01-18');
+  saveDay(post, kevin.token, '2027-01-11');
   // Then the beta (preview_today is ignored while it's set), and two practice days.
   gas.setNow('2026-11-10T09:00:00-07:00');
   assert.equal(post({ action: 'adminSetup', key: ADMIN, settings: BETA }).ok, true);
@@ -74,11 +74,11 @@ test('moving Kevin off Test clears his practice days (only those) and recounts h
   assert.equal(out.ok, true, out.error);
   assert.deepEqual([out.was, out.type], ['Test', 'Member']);
   const hist = JSON.parse(gas.rows('App Data')[0].History);
-  assert.deepEqual(Object.keys(hist).filter((k) => k !== '_id'), ['2027-01-18'], 'only the real-challenge day is left');
-  assert.deepEqual(out.cleared, { days: 2, checkins: 2, points: hist['2027-01-18'].p, daysLogged: 1 });
-  assert.deepEqual(gas.rows('Check-ins').map((r) => r.Date), ['2027-01-18']);
+  assert.deepEqual(Object.keys(hist).filter((k) => k !== '_id'), ['2027-01-11'], 'only the real-challenge day is left');
+  assert.deepEqual(out.cleared, { days: 2, checkins: 2, points: hist['2027-01-11'].p, daysLogged: 1 });
+  assert.deepEqual(gas.rows('Check-ins').map((r) => r.Date), ['2027-01-11']);
   const row = gas.rows('Participants')[0];
-  assert.deepEqual([row.Type, Number(row['Days Logged']), Number(row.Points)], ['Member', 1, hist['2027-01-18'].p], 'his row is counted again');
+  assert.deepEqual([row.Type, Number(row['Days Logged']), Number(row.Points)], ['Member', 1, hist['2027-01-11'].p], 'his row is counted again');
   assert.deepEqual(gas.rows('Log').filter((r) => r.What === 'Changed type').map((r) => r.Detail), ['Member → Test', 'Test → Member · cleared 2 practice days']);
   const me = post({ action: 'me', token: kevin.token });
   assert.equal(me.ok, true, me.error);

@@ -67,8 +67,8 @@ test('register builds the account, the participant row and a token', () => {
   assert.equal(me.person.shirt, 'tank');
   assert.deepEqual(me.person.setup.coaches, ['Maggie', 'Kevin']);
   assert.equal(me.program.phase, 'before');
-  assert.equal(me.program.start, '2027-01-18');
-  assert.equal(me.program.end, '2027-02-28');
+  assert.equal(me.program.start, '2027-01-11');
+  assert.equal(me.program.end, '2027-02-21');
   assert.ok(me.preview.length >= 9, 'preview checklist has every tracked item');
 
   const people = gas.rows('Participants');
@@ -170,12 +170,12 @@ test('reset by emailed code', () => {
 test('daily check-ins: scoring, edit window, the sheet log', () => {
   const { gas, post } = world();
   const r = register(post);
-  gas.setNow('2027-01-20T19:30:00-07:00'); // Day 3
+  gas.setNow('2027-01-13T19:30:00-07:00'); // Day 3
   let me = post({ action: 'me', token: r.token }).me;
   assert.equal(me.program.phase, 'during');
   assert.equal(me.program.dayNumber, 3);
-  assert.deepEqual(Object.keys(me.checklists).sort(), ['2027-01-18', '2027-01-19', '2027-01-20']);
-  const list = me.checklists['2027-01-20'];
+  assert.deepEqual(Object.keys(me.checklists).sort(), ['2027-01-11', '2027-01-12', '2027-01-13']);
+  const list = me.checklists['2027-01-13'];
   const ids = list.map((i) => i.id);
   assert.deepEqual(ids.slice(0, 2), ['video', 'nutrition']);
   assert.ok(ids.includes('bonus'), 'Day 3 has the coach-goals bonus in the seed');
@@ -183,7 +183,7 @@ test('daily check-ins: scoring, edit window, the sheet log', () => {
   list.forEach((item) => item.units.forEach((u) => (answers[u[0]] = 1)));
   answers['nutrition:snack'] = 0;
   answers['bogus'] = 1;
-  const saved = post({ action: 'save', token: r.token, date: '2027-01-20', answers });
+  const saved = post({ action: 'save', token: r.token, date: '2027-01-13', answers });
   assert.equal(saved.ok, true, saved.error);
   assert.equal(saved.entry.a.bogus, undefined);
   const items = list.filter((i) => !i.units.every((u) => u[2]));
@@ -199,7 +199,7 @@ test('daily check-ins: scoring, edit window, the sheet log', () => {
   assert.equal(saved.totals.points, 10.4);
   // edit again: one row, not two
   answers['nutrition:snack'] = 1;
-  const full = post({ action: 'save', token: r.token, date: '2027-01-20', answers }).entry;
+  const full = post({ action: 'save', token: r.token, date: '2027-01-13', answers }).entry;
   assert.equal(full.d, items.length);
   assert.equal(full.s, 10);
   assert.equal(full.p, 11, 'a perfect day plus the bonus');
@@ -211,16 +211,16 @@ test('daily check-ins: scoring, edit window, the sheet log', () => {
   assert.equal(log[0]['Bonus'], 1);
   assert.equal(log[0]['Points'], 11);
   // Window (Kevin, 11/11/2026): the whole week stays open until midnight the Monday after it; never a day ahead.
-  assert.equal(post({ action: 'save', token: r.token, date: '2027-01-18', answers: { video: 1 } }).ok, true);
-  gas.setNow('2027-01-25T23:30:00-07:00'); // Monday of week 2: week 1 is still open
-  assert.equal(post({ action: 'save', token: r.token, date: '2027-01-18', answers: { video: 1 } }).ok, true);
-  assert.equal(post({ action: 'save', token: r.token, date: '2027-01-27', answers: { video: 1 } }).code, 'locked_day', 'not a day ahead');
-  gas.setNow('2027-01-26T00:05:00-07:00'); // Tuesday just after midnight: week 1 is locked
-  const locked = post({ action: 'save', token: r.token, date: '2027-01-18', answers: { video: 1 } });
+  assert.equal(post({ action: 'save', token: r.token, date: '2027-01-11', answers: { video: 1 } }).ok, true);
+  gas.setNow('2027-01-18T23:30:00-07:00'); // Monday of week 2: week 1 is still open
+  assert.equal(post({ action: 'save', token: r.token, date: '2027-01-11', answers: { video: 1 } }).ok, true);
+  assert.equal(post({ action: 'save', token: r.token, date: '2027-01-20', answers: { video: 1 } }).code, 'locked_day', 'not a day ahead');
+  gas.setNow('2027-01-19T00:05:00-07:00'); // Tuesday just after midnight: week 1 is locked
+  const locked = post({ action: 'save', token: r.token, date: '2027-01-11', answers: { video: 1 } });
   assert.equal(locked.code, 'locked_day');
   assert.match(locked.error, /stays open until midnight on the Monday after it/);
-  assert.equal(post({ action: 'save', token: r.token, date: '2027-01-24', answers: { video: 1 } }).code, 'locked_day', 'its Sunday too');
-  assert.equal(post({ action: 'save', token: r.token, date: '2027-01-25', answers: { video: 1 } }).ok, true, 'this week is open');
+  assert.equal(post({ action: 'save', token: r.token, date: '2027-01-17', answers: { video: 1 } }).code, 'locked_day', 'its Sunday too');
+  assert.equal(post({ action: 'save', token: r.token, date: '2027-01-18', answers: { video: 1 } }).ok, true, 'this week is open');
   me = post({ action: 'me', token: r.token }).me;
   assert.equal(Object.keys(me.history).length, 3);
   assert.equal(me.totals.days, 3);
@@ -232,18 +232,18 @@ test('every day is out of 10 however many habits someone tracks', () => {
   const { gas, post } = world();
   const few = register(post, { email: 'few@b.co', setup: { goal: 'health', track: { workout: true }, coaches: [] } });
   const all = register(post, { email: 'all@b.co' });
-  gas.setNow('2027-01-19T19:00:00-07:00'); // Day 2
+  gas.setNow('2027-01-12T19:00:00-07:00'); // Day 2
   const yesToAll = (token) => {
-    const list = post({ action: 'me', token }).me.checklists['2027-01-19'];
+    const list = post({ action: 'me', token }).me.checklists['2027-01-12'];
     const a = {};
     list.forEach((item) => item.units.forEach((u) => (a[u[0]] = u[2] === 2 ? 0 : 1))); // skip the bonus
-    return post({ action: 'save', token, date: '2027-01-19', answers: a }).entry;
+    return post({ action: 'save', token, date: '2027-01-12', answers: a }).entry;
   };
   assert.equal(yesToAll(few.token).s, 10, 'video + workout, both done');
   assert.equal(yesToAll(all.token).s, 10, 'every habit done');
   // The score is the share of the day's weight done: 1 of 3 here, 8 of 16 below.
-  assert.equal(post({ action: 'save', token: few.token, date: '2027-01-19', answers: { video: 1, workout: 0 } }).entry.s, 3.3);
-  const half = post({ action: 'save', token: all.token, date: '2027-01-19', answers: { 'nutrition:m1': 1, 'nutrition:m2': 1, 'nutrition:m3': 1, 'nutrition:snack': 1, workout: 1, sleep: 1, video: 0, protein: 0 } }).entry;
+  assert.equal(post({ action: 'save', token: few.token, date: '2027-01-12', answers: { video: 1, workout: 0 } }).entry.s, 3.3);
+  const half = post({ action: 'save', token: all.token, date: '2027-01-12', answers: { 'nutrition:m1': 1, 'nutrition:m2': 1, 'nutrition:m3': 1, 'nutrition:snack': 1, workout: 1, sleep: 1, video: 0, protein: 0 } }).entry;
   assert.equal(half.e, 8);
   assert.equal(half.m, 16, 'a finisher not done this day is not on the list');
   assert.equal(half.s, 5);
@@ -253,27 +253,27 @@ test('finishers: missed ones count against the last day of the week, and catch u
   const { gas, post } = world();
   const r = register(post, { email: 'fin@b.co', setup: { goal: 'performance', track: { workout: true, finishers: true }, finishersPerWeek: 2, coaches: [] } });
   assert.equal(r.ok, true, r.error);
-  gas.setNow('2027-01-18T19:00:00-07:00'); // Mon, Day 1
-  assert.equal(post({ action: 'save', token: r.token, date: '2027-01-18', answers: { video: 1, workout: 1, finisher: 1 } }).entry.s, 10);
-  gas.setNow('2027-01-21T19:00:00-07:00'); // Thu: no finisher, no penalty mid-week
-  assert.equal(post({ action: 'save', token: r.token, date: '2027-01-21', answers: { video: 1, workout: 1, finisher: 0 } }).entry.s, 10);
-  gas.setNow('2027-01-24T19:00:00-07:00'); // Sun, Day 7: 1 of 2 finishers
-  const sun = post({ action: 'save', token: r.token, date: '2027-01-24', answers: { video: 1, workout: 1 } }).entry;
+  gas.setNow('2027-01-11T19:00:00-07:00'); // Mon, Day 1
+  assert.equal(post({ action: 'save', token: r.token, date: '2027-01-11', answers: { video: 1, workout: 1, finisher: 1 } }).entry.s, 10);
+  gas.setNow('2027-01-14T19:00:00-07:00'); // Thu: no finisher, no penalty mid-week
+  assert.equal(post({ action: 'save', token: r.token, date: '2027-01-14', answers: { video: 1, workout: 1, finisher: 0 } }).entry.s, 10);
+  gas.setNow('2027-01-17T19:00:00-07:00'); // Sun, Day 7: 1 of 2 finishers
+  const sun = post({ action: 'save', token: r.token, date: '2027-01-17', answers: { video: 1, workout: 1 } }).entry;
   assert.equal(sun.f, 1, 'one missed finisher');
   assert.equal(sun.m, 4);
   assert.equal(sun.s, 7.5);
   // Saturday's finisher was logged late (still inside the edit window): Sunday catches up.
-  const sat = post({ action: 'save', token: r.token, date: '2027-01-23', answers: { video: 1, workout: 1, finisher: 1 } });
+  const sat = post({ action: 'save', token: r.token, date: '2027-01-16', answers: { video: 1, workout: 1, finisher: 1 } });
   assert.equal(sat.ok, true, sat.error);
   const me = post({ action: 'me', token: r.token }).me;
-  assert.equal(me.history['2027-01-24'].f, 0);
-  assert.equal(me.history['2027-01-24'].s, 10);
-  const sunRow = gas.rows('Check-ins').find((x) => x.Date === '2027-01-24');
+  assert.equal(me.history['2027-01-17'].f, 0);
+  assert.equal(me.history['2027-01-17'].s, 10);
+  const sunRow = gas.rows('Check-ins').find((x) => x.Date === '2027-01-17');
   assert.equal(sunRow.Score, 10, 'the Check-ins row follows');
   assert.equal(me.totals.points, 40);
   assert.equal(gas.rows('Participants')[0].Points, 40);
   // Mid-week days never carry the penalty.
-  assert.equal(me.history['2027-01-21'].f, 0);
+  assert.equal(me.history['2027-01-14'].f, 0);
 });
 
 test('setup rules: protein goal required, finishers 1-3 a week, sleep from 7 hours', () => {
@@ -320,9 +320,9 @@ test('saves keep working on a Check-ins tab that setup has not updated yet', () 
   const old = ['Key', 'ID', 'Name', 'Team', 'Date', 'Day', 'Done', 'Of', 'Points', 'Max Points', 'Answers', 'Updated'];
   sheet.getRange(1, 1, 1, sheet.getLastColumn()).clearContent();
   sheet.getRange(1, 1, 1, old.length).setValues([old]);
-  gas.setNow('2027-01-19T19:00:00-07:00');
-  assert.equal(post({ action: 'save', token: r.token, date: '2027-01-19', answers: { video: 1 } }).ok, true);
-  const again = post({ action: 'save', token: r.token, date: '2027-01-19', answers: { video: 1, workout: 1 } });
+  gas.setNow('2027-01-12T19:00:00-07:00');
+  assert.equal(post({ action: 'save', token: r.token, date: '2027-01-12', answers: { video: 1 } }).ok, true);
+  const again = post({ action: 'save', token: r.token, date: '2027-01-12', answers: { video: 1, workout: 1 } });
   assert.equal(again.ok, true, again.error);
   const rows = gas.rows('Check-ins');
   assert.equal(rows.length, 1);
@@ -341,33 +341,33 @@ test('a week keeps its own finisher goal: later setup changes and Sunday switche
   const b = register(post, { email: 'b2@b.co', setup: withFin(1) });
   const c = register(post, { email: 'c@b.co', setup: withFin(2) });
   const d = register(post, { email: 'd@b.co', setup: withFin(3) });
-  gas.setNow('2027-01-20T19:00:00-07:00'); // Wed: b meets a goal of 1
-  post({ action: 'save', token: b.token, date: '2027-01-20', answers: { video: 1, workout: 1, finisher: 1 } });
-  gas.setNow('2027-01-23T19:00:00-07:00'); // Sat
-  post({ action: 'save', token: a.token, date: '2027-01-23', answers: { video: 1, workout: 1 } });
-  post({ action: 'save', token: c.token, date: '2027-01-23', answers: { video: 1, workout: 1, finisher: 0 } });
-  gas.setNow('2027-01-24T18:00:00-07:00'); // Sun: d logs, then switches finishers off the same day
-  assert.equal(post({ action: 'save', token: d.token, date: '2027-01-24', answers: { video: 1, workout: 1 } }).entry.s, 5);
+  gas.setNow('2027-01-13T19:00:00-07:00'); // Wed: b meets a goal of 1
+  post({ action: 'save', token: b.token, date: '2027-01-13', answers: { video: 1, workout: 1, finisher: 1 } });
+  gas.setNow('2027-01-16T19:00:00-07:00'); // Sat
+  post({ action: 'save', token: a.token, date: '2027-01-16', answers: { video: 1, workout: 1 } });
+  post({ action: 'save', token: c.token, date: '2027-01-16', answers: { video: 1, workout: 1, finisher: 0 } });
+  gas.setNow('2027-01-17T18:00:00-07:00'); // Sun: d logs, then switches finishers off the same day
+  assert.equal(post({ action: 'save', token: d.token, date: '2027-01-17', answers: { video: 1, workout: 1 } }).entry.s, 5);
   const off = post({ action: 'setup', token: d.token, setup: base });
   assert.equal(off.ok, true, off.error);
-  assert.equal(off.me.history['2027-01-24'].s, 5, "switching off on Sunday doesn't erase that week's missed finishers");
-  gas.setNow('2027-01-25T08:00:00-07:00'); // Mon of week 2: setup changes, then last Sunday is filled in
+  assert.equal(off.me.history['2027-01-17'].s, 5, "switching off on Sunday doesn't erase that week's missed finishers");
+  gas.setNow('2027-01-18T08:00:00-07:00'); // Mon of week 2: setup changes, then last Sunday is filled in
   assert.equal(post({ action: 'setup', token: a.token, setup: withFin(2) }).ok, true);
   assert.equal(post({ action: 'setup', token: b.token, setup: withFin(3) }).ok, true);
   assert.equal(post({ action: 'setup', token: c.token, setup: base }).ok, true);
   const meA = post({ action: 'me', token: a.token }).me;
-  assert.ok(!meA.checklists['2027-01-24'].some((i) => i.id === 'finisher'), 'finishers turned on Monday stay out of last Sunday');
-  assert.ok(meA.checklists['2027-01-25'].some((i) => i.id === 'finisher'), 'and are on from Monday');
-  const sunA = post({ action: 'save', token: a.token, date: '2027-01-24', answers: { video: 1, workout: 1 } }).entry;
+  assert.ok(!meA.checklists['2027-01-17'].some((i) => i.id === 'finisher'), 'finishers turned on Monday stay out of last Sunday');
+  assert.ok(meA.checklists['2027-01-18'].some((i) => i.id === 'finisher'), 'and are on from Monday');
+  const sunA = post({ action: 'save', token: a.token, date: '2027-01-17', answers: { video: 1, workout: 1 } }).entry;
   assert.deepEqual([sunA.s, sunA.f], [10, 0]);
-  const sunB = post({ action: 'save', token: b.token, date: '2027-01-24', answers: { video: 1, workout: 1 } }).entry;
+  const sunB = post({ action: 'save', token: b.token, date: '2027-01-17', answers: { video: 1, workout: 1 } }).entry;
   assert.deepEqual([sunB.s, sunB.f], [10, 0], "a goal raised on Monday doesn't apply to last week");
   const meC = post({ action: 'me', token: c.token }).me;
-  assert.ok(meC.checklists['2027-01-24'].some((i) => i.id === 'finisher'), 'last week still shows its finisher');
-  const sunC = post({ action: 'save', token: c.token, date: '2027-01-24', answers: { video: 1, workout: 1 } }).entry;
+  assert.ok(meC.checklists['2027-01-17'].some((i) => i.id === 'finisher'), 'last week still shows its finisher');
+  const sunC = post({ action: 'save', token: c.token, date: '2027-01-17', answers: { video: 1, workout: 1 } }).entry;
   assert.deepEqual([sunC.s, sunC.f], [6, 2], "turning finishers off on Monday doesn't erase last week's missed ones");
   const meD = post({ action: 'me', token: d.token }).me;
-  assert.ok(!meD.checklists['2027-01-25'].some((i) => i.id === 'finisher'));
+  assert.ok(!meD.checklists['2027-01-18'].some((i) => i.id === 'finisher'));
 });
 
 test('setup turns the old 4-point bonus tasks into 1 point, once', () => {
@@ -410,27 +410,27 @@ test('re-seeding Days keeps pasted video links with their video, even when days 
 test('the client date is trusted within a day, not further', () => {
   const { gas, post } = world();
   const r = register(post);
-  gas.setNow('2027-01-20T23:30:00-07:00');
-  assert.equal(post({ action: 'me', token: r.token, today: '2027-01-21' }).me.program.today, '2027-01-21');
-  assert.equal(post({ action: 'me', token: r.token, today: '2027-01-27' }).me.program.today, '2027-01-20');
+  gas.setNow('2027-01-13T23:30:00-07:00');
+  assert.equal(post({ action: 'me', token: r.token, today: '2027-01-14' }).me.program.today, '2027-01-14');
+  assert.equal(post({ action: 'me', token: r.token, today: '2027-01-20' }).me.program.today, '2027-01-13');
 });
 
 test('changing the setup mid-challenge updates today, keeps earlier days', () => {
   const { gas, post } = world();
   const r = register(post);
-  gas.setNow('2027-01-19T19:00:00-07:00');
-  post({ action: 'save', token: r.token, date: '2027-01-18', answers: { video: 1, workout: 1, sleep: 1 } });
-  post({ action: 'save', token: r.token, date: '2027-01-19', answers: { video: 1, workout: 1, mobility: 1 } });
+  gas.setNow('2027-01-12T19:00:00-07:00');
+  post({ action: 'save', token: r.token, date: '2027-01-11', answers: { video: 1, workout: 1, sleep: 1 } });
+  post({ action: 'save', token: r.token, date: '2027-01-12', answers: { video: 1, workout: 1, mobility: 1 } });
   const next = Object.assign({}, SETUP, { track: Object.assign({}, SETUP.track, { mobility: false, skill: false }) });
   const up = post({ action: 'setup', token: r.token, setup: next, shirt: 'tee', size: 'L' });
   assert.equal(up.ok, true, up.error);
   const me = up.me;
   assert.equal(me.person.shirt, 'tee');
   assert.equal(me.person.size, 'L');
-  assert.ok(!me.checklists['2027-01-19'].some((i) => i.id === 'mobility'), 'today follows the new setup');
-  assert.equal(me.history['2027-01-19'].a.mobility, undefined);
-  assert.equal(me.history['2027-01-19'].a.workout, 1, 'answers that still apply are kept');
-  assert.ok(me.checklists['2027-01-18'].some((i) => i.id === 'mobility'), 'yesterday keeps its own list');
+  assert.ok(!me.checklists['2027-01-12'].some((i) => i.id === 'mobility'), 'today follows the new setup');
+  assert.equal(me.history['2027-01-12'].a.mobility, undefined);
+  assert.equal(me.history['2027-01-12'].a.workout, 1, 'answers that still apply are kept');
+  assert.ok(me.checklists['2027-01-11'].some((i) => i.id === 'mobility'), 'yesterday keeps its own list');
 });
 
 test('removed participants are signed out', () => {
@@ -450,13 +450,13 @@ test('test accounts can preview a challenge day', () => {
   const settings = gas.sheet('Settings');
   const values = settings.getDataRange().getValues();
   const row = values.findIndex((r) => r[0] === 'preview_today') + 1;
-  settings.getRange(row, 2).setValue('2027-01-27');
+  settings.getRange(row, 2).setValue('2027-01-20');
   gas.state.cache.clear();
   const login = post({ action: 'login', email: 'kevin+test@example.com', password: 'secret1' });
-  assert.equal(login.me.program.today, '2027-01-27');
+  assert.equal(login.me.program.today, '2027-01-20');
   assert.equal(login.me.program.dayNumber, 10);
   assert.equal(login.me.program.preview, true);
-  assert.equal(post({ action: 'save', token: login.token, date: '2027-01-27', answers: { video: 1 } }).ok, true);
+  assert.equal(post({ action: 'save', token: login.token, date: '2027-01-20', answers: { video: 1 } }).ok, true);
 });
 
 test('admin actions need the key; summary counts people', () => {
@@ -501,9 +501,9 @@ test("purging test accounts removes their rows and nobody else's", () => {
   const { gas, post } = world();
   const keep = register(post, { email: 'keep@b.co' });
   const gone = register(post, { email: 'gone@b.co' });
-  gas.setNow('2027-01-19T19:00:00-07:00');
-  post({ action: 'save', token: keep.token, date: '2027-01-19', answers: { video: 1 } });
-  post({ action: 'save', token: gone.token, date: '2027-01-19', answers: { video: 1 } });
+  gas.setNow('2027-01-12T19:00:00-07:00');
+  post({ action: 'save', token: keep.token, date: '2027-01-12', answers: { video: 1 } });
+  post({ action: 'save', token: gone.token, date: '2027-01-12', answers: { video: 1 } });
   post({ action: 'adminSetType', key: ADMIN, email: 'gone@b.co', participantType: 'Test' });
   const r = post({ action: 'adminPurgeTests', key: ADMIN });
   assert.deepEqual(r.removed, { participants: 1, accounts: 1, appdata: 1, checkins: 1, questions: 0 });
