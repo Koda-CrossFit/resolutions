@@ -35,7 +35,15 @@
   function initials(p) { return ((p.first || '?')[0] + (p.last || '')[0] || '').toUpperCase(); }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
-  function goalLabel(id) { var g = C.goals.filter(function (x) { return x.id === id; })[0]; return g ? g.label : ''; }
+  function goalInfo(id) { return C.goals.filter(function (x) { return x.id === id; })[0] || null; }
+  function goalLabel(id) { var g = goalInfo(id); return g ? g.label : ''; }
+  /** Whether a habit starts on Yes for this goal: nutrition, workout and sleep for every goal, plus the goal's own (12/7/2026). */
+  function presetOn(goal, id) {
+    var g = goalInfo(goal);
+    return C.tracking.some(function (x) { return x.id === id && x.recommended; }) || !!(g && (g.preset || []).indexOf(id) >= 0);
+  }
+  /** The Other habit typed in for this goal ('' for a goal with none). */
+  function presetOtherText(goal) { var g = goalInfo(goal); return g && presetOn(goal, 'other') ? String(g.presetOther || '') : ''; }
   function planInfo(id) { return C.plans.filter(function (x) { return x.id === id; })[0] || null; }
   function trackInfo(id) { return C.tracking.filter(function (x) { return x.id === id; })[0] || null; }
   /**
@@ -363,8 +371,10 @@
       memberType: '', payment: '', first: '', last: '', email: '', shirt: '', size: '',
       // The spouse discount (12/5/2026): off unless they choose it and name their spouse.
       spouse: false, spouseName: '',
-      // Recommended habits start on Yes; the rest need a Yes or No before Continue.
-      goal: '', track: { nutrition: true, workout: true, sleep: true, protein: null, hydration: null, finishers: null, skill: null, mobility: null, recovery: null, other: null },
+      // Recommended habits start on Yes (the goal's own too, once it's picked: applyGoalPresets); the
+      // rest need a Yes or No before Continue. `touched`: the habits they've answered themselves
+      // (and otherText: an Other habit they typed or picked).
+      goal: '', track: { nutrition: true, workout: true, sleep: true, protein: null, hydration: null, finishers: null, skill: null, mobility: null, recovery: null, other: null }, touched: {},
       plan: '', planOther: '', macros: { protein: '', carbs: '', fat: '', calories: '', wantHelp: false },
       sleepHours: 7, proteinG: '', bodyweight: '', hydrationOz: '', hydrationMode: 'weight', finishersPerWeek: 2,
       skill: '', mobility: '', other: [''], coaches: [],
@@ -382,20 +392,46 @@
     var d = Object.assign(newDraft(), saved && typeof saved === 'object' ? saved : {});
     var t = (saved && saved.track) || {};
     var old = !Object.prototype.hasOwnProperty.call(t, 'protein');
+    // The habits they answered themselves. A draft saved before 12/7/2026 has no list: there, an
+    // answer is a habit set to anything but what sign-up started it on (No for the three that start
+    // on Yes; Yes or No for the rest), or an Other habit they typed.
+    var had = !!(saved && saved.touched && typeof saved.touched === 'object');
+    var touched = {};
     d.track = {};
     C.tracking.forEach(function (x) {
       var v = t[x.id];
       if (v === true) d.track[x.id] = true;
       else if (v === false && (!old || x.recommended)) d.track[x.id] = false;
       else d.track[x.id] = x.recommended && v === undefined ? true : null;
+      if (had ? saved.touched[x.id] === true : x.recommended ? d.track[x.id] === false : d.track[x.id] !== null) touched[x.id] = true;
     });
     d.sleepHours = sleepValue(d);
     d.finishersPerWeek = finisherValue(d);
     d.other = [String((Array.isArray(d.other) && d.other[0]) || '')];
+    if (had ? saved.touched.otherText === true : !!d.other[0].trim()) touched.otherText = true;
+    d.touched = touched;
+    // The rest follow the goal (a draft from before 12/7/2026 gets its goal's habits now).
+    applyGoalPresets(d);
     d.gym = gymIdOf(d.gym);
     delete d.agree;
     return d;
   }
+  /**
+   * Sign-up (Kevin, 12/7/2026: "pre-set based on the goal where people can change it still"): the
+   * habits start on the goal's recommended ones (the rest wait for a Yes or No) and follow the goal
+   * if it changes, except the ones the person answered, which stay as they are. Other comes typed
+   * in with the goal's suggestion, until they type or pick their own.
+   */
+  function applyGoalPresets(d) {
+    var touched = d.touched || (d.touched = {});
+    C.tracking.forEach(function (x) { if (!touched[x.id]) d.track[x.id] = presetOn(d.goal, x.id) ? true : null; });
+    // Other's habit is the goal's suggestion while Other is on, unless it's theirs: typed or picked,
+    // or one showing when they said Yes to Other themselves.
+    var own = touched.otherText || (touched.other && d.track.other === true && String(d.other[0] || '').trim());
+    if (!own) d.other = [d.track.other === true ? presetOtherText(d.goal) : ''];
+  }
+  /** The habits as they show (to see whether a new goal changed them): Other's habit only while it's on. */
+  function habitsKey(d) { return JSON.stringify([d.track, d.track.other === true ? String(d.other[0] || '') : '']); }
   function saveDraft() { store.set('res27.draft', S.draft); }
   function cacheMe() { if (S.me && S.token) store.set('res27.me', { token: S.token, me: S.me, loadedDay: S.loadedDay }); }
   function persistPending() { store.set('res27.pending', S.pending); }
@@ -1023,6 +1059,25 @@
   }
   function needsDetails(d) { var t = d.track; return !!(t.nutrition || t.sleep || t.protein || t.hydration || t.finishers || t.skill || t.mobility); }
   function trackAnswered(d) { return C.tracking.every(function (t) { return d.track[t.id] === true || d.track[t.id] === false; }); }
+  /** A habit still to answer, an Other habit not typed, or a habit missing its details. */
+  function habitsIncomplete(d) {
+    return !trackAnswered(d) || (d.track.other === true && !String(d.other[0] || '').trim()) || (needsDetails(d) && Object.keys(validateStep('details', d)).length > 0);
+  }
+  /** Whether Continue on this step shows the habits first instead of going back to Review (joinNext). */
+  function habitsFirst(step, d) {
+    return step !== 'track' && step !== 'details' && step !== 'review' && (habitsIncomplete(d) || (step === 'goal' && !!S.habitsAt && habitsKey(d) !== S.habitsAt));
+  }
+  /**
+   * On the way back to Review (12/7/2026), to the habits with what needs an answer marked; when they
+   * all have one but a habit is missing its details, straight to Details, marked. A new goal that
+   * changed the habits (showChanges) always shows the habits page first.
+   */
+  function toHabits(d, showChanges) {
+    var e = validateStep('track', d);
+    if (!showChanges && !Object.keys(e).length) { S.errors = validateStep('details', d); go('#/join/details'); return; }
+    S.errors = e;
+    go('#/join/track');
+  }
 
   function flowFrame(opts) {
     var steps = opts.steps || [];
@@ -1070,7 +1125,8 @@
     else if (step === 'details') body = stepDetails(d);
     else if (step === 'coaches') { body = stepCoaches(d); nextLabel = d.coaches.length ? 'Continue' : 'Skip — no preference'; }
     else if (step === 'review') { body = stepReview(d); nextLabel = 'Create my account'; S.returnToReview = false; }
-    if (S.returnToReview && step !== 'review') nextLabel = 'Back to review';
+    // (Plain Continue when it will show the habits first: a new goal changed them, or one needs an answer.)
+    if (S.returnToReview && step !== 'review' && !habitsFirst(step, d)) nextLabel = 'Back to review';
     var foot = '<button class="btn btn-primary" data-act="next" data-step="' + step + '"' + (S.busy || (step === 'payment' && !S.configOk) ? ' disabled' : '') + '>' + (S.busy ? '<span class="spinner"></span>' : esc(nextLabel)) + '</button>';
     return flowFrame({ steps: steps, step: step, body: body, foot: foot });
   }
@@ -1249,14 +1305,16 @@
   }
 
   function stepTrack(d, editing) {
-    var flag = !!S.errors.track;
+    var flag = !!S.errors.track, goal = goalLabel(d.goal);
+    // "Recommended" marks the habits for their goal (12/7/2026), on sign-up and on Profile alike.
     return '<h1>' + (editing ? 'Your daily checklist' : 'What do you want to track each day?') + '</h1>' +
-      '<p class="lead">Choose Yes or No for each habit. The recommended ones start on Yes.</p>' +
+      '<p class="lead">Choose Yes or No for each habit.' + (editing ? (goal ? ' “Recommended” marks the ones we suggest for ' + esc(goal) + '.' : '')
+        : goal ? ' The ones we recommend for ' + esc(goal) + ' start on Yes. You can change any of them.' : ' The recommended ones start on Yes.') + '</p>' +
       '<div class="note" style="margin-bottom:14px">' + icon('play', 'ico-sm') + ' <b>Everyone</b> also gets a short daily video — it’s always on your list.</div>' +
       (flag ? '<div class="form-error" role="alert">' + esc(S.errors.track) + '</div>' : '') +
       '<div class="track-list">' + C.tracking.map(function (t) {
         var v = d.track[t.id] === true ? true : d.track[t.id] === false ? false : null;
-        var html = '<div class="track' + (v === true ? ' is-yes' : '') + (flag && v === null ? ' is-missing' : '') + '" data-track="' + t.id + '"><span class="t-icon">' + icon(t.icon) + '</span><span><span class="t-title">' + esc(t.label) + (t.recommended ? ' <span class="badge badge-silver">Recommended</span>' : '') + '</span><span class="t-sub">' + esc(t.sub) + '</span>' +
+        var html = '<div class="track' + (v === true ? ' is-yes' : '') + (flag && v === null ? ' is-missing' : '') + '" data-track="' + t.id + '"><span class="t-icon">' + icon(t.icon) + '</span><span><span class="t-title">' + esc(t.label) + (presetOn(d.goal, t.id) ? ' <span class="badge badge-silver">Recommended</span>' : '') + '</span><span class="t-sub">' + esc(t.sub) + '</span>' +
           (flag && v === null ? '<span class="t-need">Choose Yes or No</span>' : '') + '</span>' +
           ynHtml('track', 'data-id="' + t.id + '"', v, t.label);
         // Other: the habit is typed right here.
@@ -1465,6 +1523,8 @@
       if (first && first.scrollIntoView) first.scrollIntoView({ block: 'center', behavior: 'smooth' });
       return;
     }
+    // Never an account with an unanswered habit or one missing its details (12/7/2026).
+    if (step === 'review' && habitsIncomplete(d)) { S.returnToReview = true; toHabits(d, false); return; }
     if (step === 'review') return submitRegistration();
     // A sign-up from before the gym step: back to where it was (by way of choosing how to pay, if this
     // gym doesn't take the way picked before).
@@ -1483,6 +1543,12 @@
       go('#/join/payment');
       return;
     }
+    // A new goal from Review that changed the habits (12/7/2026): the habits page first, to see what
+    // changed (then Details if a habit there needs it), then back to Review. Any other step on its
+    // way back to Review goes there too while a habit is unanswered or missing its details (a goal
+    // changed and left with Back, say).
+    if (S.returnToReview && step === 'goal' && S.habitsAt && habitsKey(d) !== S.habitsAt) { toHabits(d, true); return; }
+    if (S.returnToReview && step !== 'track' && step !== 'details' && habitsIncomplete(d)) { toHabits(d, false); return; }
     if (S.returnToReview && !(step === 'track' && needsDetails(d) && Object.keys(validateStep('details', d)).length)) {
       S.returnToReview = false;
       go('#/join/review');
@@ -2971,7 +3037,15 @@
 
   function setDraftField(d, field, value) {
     if (field.indexOf('macros.') === 0) { d.macros[field.slice(7)] = value; return; }
-    if (field.indexOf('other.') === 0) { d.other[Number(field.slice(6))] = value; return; }
+    if (field.indexOf('other.') === 0) {
+      d.other[Number(field.slice(6))] = value;
+      // Their own Other habit: it stays put if they pick another goal, and so does the Yes it's
+      // typed under (the box only shows while Other is on).
+      var tch = d.touched || (d.touched = {});
+      tch.otherText = true;
+      if (d.track && d.track.other === true) tch.other = true;
+      return;
+    }
     d[field] = value;
   }
 
@@ -3144,9 +3218,19 @@
         break;
       case 'shirt': if (d.shirt !== el.dataset.shirt) { d.shirt = el.dataset.shirt; if ((S.config.sizes[d.shirt] || []).indexOf(d.size) < 0) d.size = ''; } delete S.errors.shirt; rerender(); break;
       case 'size': d.size = el.dataset.size; delete S.errors.size; rerender(); break;
-      case 'goal': d.goal = el.dataset.goal; delete S.errors.goal; rerender(); break;
+      case 'goal':
+        d.goal = el.dataset.goal;
+        delete S.errors.goal;
+        // Sign-up: the habits follow the goal, except the ones they've answered (12/7/2026). After
+        // joining, a new goal leaves their checklist as it is.
+        if (!editing) applyGoalPresets(d);
+        rerender(); break;
       case 'track':
         d.track[el.dataset.id] = el.dataset.val === '1';
+        // Their own answer: it stays put if they pick another goal.
+        (d.touched || (d.touched = {}))[el.dataset.id] = true;
+        // Other turned on with nothing typed: their goal's suggestion, if it has one.
+        if (el.dataset.id === 'other' && d.track.other && !String(d.other[0] || '').trim()) d.other = [presetOtherText(d.goal)];
         if (S.errors.track && trackAnswered(d)) delete S.errors.track;
         if (el.dataset.id === 'other' && d.track.other !== true) delete S.errors.other;
         rerender(); break;
@@ -3161,6 +3245,10 @@
         if (el.dataset.target === 'other') {
           // One Other habit: an idea fills it in, tapping it again clears it.
           d.other = [String(d.other[0] || '').trim() === el.dataset.val ? '' : el.dataset.val];
+          // (Theirs now, and the Yes the chips show under: both stay put if they pick another goal.)
+          var tchOther = d.touched || (d.touched = {});
+          tchOther.otherText = true;
+          if (d.track.other === true) tchOther.other = true;
           delete S.errors.other;
         } else { d[el.dataset.target] = el.dataset.val; delete S.errors[el.dataset.target]; }
         rerender(); break;
@@ -3170,7 +3258,7 @@
         rerender(); break;
       case 'coach-none': d.coaches = []; rerender(); break;
       case 'next': joinNext(el.dataset.step); break;
-      case 'jump': S.errors = {}; S.returnToReview = true; go('#/join/' + el.dataset.step); break;
+      case 'jump': S.errors = {}; S.returnToReview = true; S.habitsAt = habitsKey(S.draft); go('#/join/' + el.dataset.step); break;
       case 'back':
         S.errors = {}; S.formError = '';
         var r = route();

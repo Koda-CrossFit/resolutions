@@ -144,14 +144,19 @@ window.RES27_CONTENT = {
     },
   ],
 
+  // `preset`: the habits a goal also starts on Yes at sign-up, on top of the three every goal starts
+  // with (`recommended` in tracking below); `presetOther` is the Other habit typed in for them.
+  // Kevin 12/7/2026: "pre-set based on the goal where people can change it still" (from the
+  // habits-by-goal review of 12/6/2026). They can still answer every habit their own way.
   goals: [
-    { id: 'performance', label: 'Performance', blurb: 'Train harder, recover faster, set new PRs.', icon: 'bolt' },
-    { id: 'muscle', label: 'Muscle Gain', blurb: 'Build strength and lean muscle.', icon: 'dumbbell' },
-    { id: 'fatloss', label: 'Fat Loss', blurb: 'Lose body fat and keep your energy up.', icon: 'flame' },
-    { id: 'health', label: 'General Health', blurb: 'Feel better, sleep better, build habits that last.', icon: 'heart' },
+    { id: 'performance', label: 'Performance', blurb: 'Train harder, recover faster, set new PRs.', icon: 'bolt', preset: ['protein', 'skill'] },
+    { id: 'muscle', label: 'Muscle Gain', blurb: 'Build strength and lean muscle.', icon: 'dumbbell', preset: ['protein', 'finishers'] },
+    { id: 'fatloss', label: 'Fat Loss', blurb: 'Lose body fat and keep your energy up.', icon: 'flame', preset: ['protein', 'other'], presetOther: '8,000+ steps' },
+    { id: 'health', label: 'General Health', blurb: 'Feel better, sleep better, build habits that last.', icon: 'heart', preset: ['other'], presetOther: '10+ min outside in daylight' },
   ],
 
-  // Every habit gets a Yes or No at sign-up; the recommended ones start on Yes.
+  // Every habit gets a Yes or No at sign-up. These three start on Yes for every goal, and each goal
+  // adds its own `preset` ones (above); the rest wait for an answer.
   tracking: [
     { id: 'nutrition', label: 'Follow nutrition plan', sub: 'You’ll pick your plan next', recommended: true, icon: 'plate' },
     { id: 'workout', label: 'Daily workout', sub: 'Koda Workout, Run, Bike, Swim, Walk, Hike, Sports, etc.', recommended: true, icon: 'dumbbell' },
@@ -176,7 +181,7 @@ window.RES27_CONTENT = {
 
   skillIdeas: ['Double-unders', 'Pull-ups', 'Toes-to-bar', 'Handstand push-ups', 'Muscle-ups', 'Snatch technique', 'Handstand walk', 'Rope climbs'],
   mobilityIdeas: ['Hips', 'Ankles', 'Shoulders', 'Upper back', 'Hamstrings', 'Wrists', 'Overhead position', 'Squat depth'],
-  otherIdeas: ['No alcohol', '8,000+ steps', '10 min of reading', 'No phone in bed', '5 min breathwork', 'Get outside', 'Journal 3 lines', 'Gratitude: 3 things'],
+  otherIdeas: ['No alcohol', '8,000+ steps', '10 min of reading', 'No phone in bed', '5 min breathwork', '10+ min outside in daylight', 'Journal 3 lines', 'Gratitude: 3 things'],
 
   avoidAll: [
     { title: 'Alcohol', text: 'No alcohol of any kind during the challenge.' },

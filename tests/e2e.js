@@ -31,6 +31,17 @@ const GYM_IDS = CONTENT.gyms.map((g) => g.id);
 /** The sign-up's first step: pick a gym (and Continue). */
 const pickGym = async (p, id) => { await p.waitForSelector('.gym-tile'); await p.click(`[data-act="pick-gym"][data-id="${id}"]`); };
 const gymStep = async (p, id) => { await pickGym(p, id); await p.click('[data-act="next"]'); };
+/** The habits page as shown: each habit's Yes (Y) / No (N) / unanswered (-), its Recommended badge, the Other habit typed and the lead line. */
+const habitsOn = (p) => p.evaluate(() => {
+  const h = {};
+  document.querySelectorAll('.track[data-track]').forEach((row) => {
+    h[row.dataset.track] = { v: row.querySelector('.yn-btn.yes.is-on') ? 'Y' : row.querySelector('.yn-btn.no.is-on') ? 'N' : '-', rec: !!row.querySelector('.t-title .badge') };
+  });
+  const other = document.querySelector('[data-field="other.0"]');
+  return { h, other: other ? other.value : null, lead: (document.querySelector('.flow-body .lead') || {}).textContent || '' };
+});
+const yesOf = (s) => Object.keys(s.h).filter((k) => s.h[k].v === 'Y').join(',');
+const recOf = (s) => Object.keys(s.h).filter((k) => s.h[k].rec).join(',');
 /** WCAG contrast of two #rrggbb colors. */
 function contrast(a, b) {
   const lum = (c) => {
@@ -140,19 +151,24 @@ const stayLocal = (route) => {
   await page.click('[data-act="next"]');
   await page.click('[data-goal="fatloss"]');
   await page.click('[data-act="next"]');
-  // Habits: every one needs a Yes or No; the recommended three start on Yes.
+  // Habits: every one needs a Yes or No; the three every goal recommends start on Yes, and Fat Loss
+  // adds protein and Other "8,000+ steps" (12/7/2026).
   await page.waitForSelector('[data-act="track"]');
   const trackText = await page.textContent('.flow-body');
   check('habits page wording: Koda Workout first, Skill work, Mobility line',
     /Koda Workout, Run, Bike/.test(trackText) && /Skill work/.test(trackText) && !/CF skill/i.test(trackText) && /Focused improvement in one area/.test(trackText) && /Daily protein minimum/.test(trackText) && /Cold plunge, sauna/.test(trackText), '');
+  const fatLoss = await habitsOn(page);
+  check('Fat Loss starts on its recommended habits: nutrition, workout, sleep, protein and Other "8,000+ steps", each marked Recommended',
+    yesOf(fatLoss) === 'nutrition,workout,sleep,protein,other' && recOf(fatLoss) === 'nutrition,workout,sleep,protein,other' && fatLoss.other === '8,000+ steps' && /The ones we recommend for Fat Loss start on Yes\. You can change any of them\./.test(fatLoss.lead), JSON.stringify(fatLoss));
   await page.click('[data-act="next"]');
   await wait(300);
   const missing = await page.$$eval('.track.is-missing', (els) => els.map((e) => e.dataset.track));
-  check('Continue is blocked until every habit has a Yes or No', missing.length === 7 && !missing.some((m) => ['nutrition', 'workout', 'sleep'].includes(m)) && /track/.test(page.url()), missing.join(','));
+  check('Continue is blocked until every habit has a Yes or No', missing.join(',') === 'hydration,finishers,skill,mobility,recovery' && /track/.test(page.url()), missing.join(','));
   for (const id of ['hydration', 'finishers', 'mobility']) await page.click(`[data-act="track"][data-id="${id}"][data-val="1"]`);
   for (const id of ['protein', 'skill', 'recovery']) await page.click(`[data-act="track"][data-id="${id}"][data-val="0"]`);
   await page.click('[data-act="track"][data-id="other"][data-val="1"]');
   await page.waitForSelector('[data-field="other.0"]');
+  await page.fill('[data-field="other.0"]', '');
   await page.click('[data-act="next"]');
   await wait(300);
   check('Other needs its habit typed in', /track/.test(page.url()) && (await page.$('[data-field="other.0"].is-invalid')) !== null);
@@ -360,7 +376,11 @@ const stayLocal = (route) => {
   await wait(400);
   const oldMissing = await p5.$$eval('.track.is-missing', (els) => els.map((e) => e.dataset.track));
   const needText = await p5.$$eval('.track.is-missing .t-need', (els) => els.length);
-  check('an old saved sign-up asks again about the optional habits, with "Choose Yes or No" on each', oldMissing.join(',') === 'protein,hydration,skill,mobility,recovery,other' && needText === 6, oldMissing.join(',') + ' / ' + needText);
+  // (Its goal is General Health, which starts Other on Yes since 12/7/2026: Other comes back on, with
+  // the habit they typed back then.)
+  const oldOther = await habitsOn(p5);
+  check('an old saved sign-up asks again about the optional habits, with "Choose Yes or No" on each (its goal’s Other on, with their own habit)',
+    oldMissing.join(',') === 'protein,hydration,skill,mobility,recovery' && needText === 5 && oldOther.h.other.v === 'Y' && oldOther.other === 'a', oldMissing.join(',') + ' / ' + needText + ' / ' + JSON.stringify(oldOther.h.other) + ' ' + oldOther.other);
   await c5.close();
   // A very narrow phone (or zoomed text): the dates wrap instead of losing the year.
   const c6 = await browser.newContext({ viewport: { width: 300, height: 700 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -1911,6 +1931,208 @@ const stayLocal = (route) => {
   await cslow.close();
   for (const [col] of ivPricing) await get('/dev/gym?gym=ironview&col=' + encodeURIComponent(col) + '&value=');
   await get('/dev/time?set=' + encodeURIComponent('2027-01-27T19:30:00-07:00'));
+
+  // ---------------------------------------------------------------- habits pre-set by goal (Kevin, 12/7/2026)
+  // "pre-set based on the goal where people can change it still": the habits follow the goal picked,
+  // except the ones the person answered themselves; after joining, a new goal leaves the checklist be.
+  const cpg = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const pg = await cpg.newPage();
+  pg.on('pageerror', (e) => errors.push(e.message));
+  const pgGoal = async (goal) => {
+    await pg.waitForSelector(`[data-goal="${goal}"]`);
+    await pg.click(`[data-goal="${goal}"]`);
+    await pg.click('[data-act="next"]');
+    await pg.waitForSelector('[data-act="track"]');
+  };
+  const pgBack = async () => { await pg.click('[data-act="back"]'); await pg.waitForSelector('[data-goal]'); };
+  const pgStart = async (first, email) => {
+    await pg.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=okc#/'));
+    await pg.waitForSelector('[data-type="member"]');
+    await pg.click('[data-type="member"]');
+    await gymStep(pg, 'okc');
+    await pg.waitForSelector('[data-field="first"]');
+    await pg.fill('[data-field="first"]', first);
+    await pg.fill('[data-field="last"]', 'Goals');
+    await pg.fill('[data-field="email"]', email);
+    await pg.fill('[data-field="password"]', 'koda2027');
+    await pg.click('[data-shirt="tee"]');
+    await pg.click('[data-size="M"]');
+    await pg.click('[data-act="next"]');
+  };
+  await pgStart('Gina', 'gina.goals@example.com');
+  await pgGoal('performance');
+  const perf = await habitsOn(pg);
+  check('Performance starts on nutrition, workout, sleep, protein and skill work (Recommended), Other unanswered',
+    yesOf(perf) === 'nutrition,workout,sleep,protein,skill' && recOf(perf) === 'nutrition,workout,sleep,protein,skill' && perf.h.other.v === '-' && perf.other === null && /recommend for Performance/.test(perf.lead), JSON.stringify(perf));
+  await pg.click('[data-act="track"][data-id="skill"][data-val="0"]');
+  await pgBack();
+  await pgGoal('health');
+  const health = await habitsOn(pg);
+  check('back to General Health: Other "10+ min outside in daylight" on, protein back to unanswered, the No they chose for skill kept',
+    yesOf(health) === 'nutrition,workout,sleep,other' && recOf(health) === 'nutrition,workout,sleep,other' && health.other === '10+ min outside in daylight' && health.h.protein.v === '-' && health.h.skill.v === 'N', JSON.stringify(health));
+  const chipOn = await pg.$$eval('[data-act="idea"][data-target="other"].is-on', (els) => els.map((e) => e.dataset.val));
+  check('…and its idea chip is lit', chipOn.join() === '10+ min outside in daylight', chipOn.join());
+  await pgBack();
+  await pgGoal('fatloss');
+  const fat2 = await habitsOn(pg);
+  check('then Fat Loss: protein on and Other "8,000+ steps" (skill still No)', yesOf(fat2) === 'nutrition,workout,sleep,protein,other' && fat2.other === '8,000+ steps' && fat2.h.skill.v === 'N', JSON.stringify(fat2));
+  // No to Other, then General Health: Other stays No; turned on, it brings that goal's suggestion.
+  await pg.click('[data-act="track"][data-id="other"][data-val="0"]');
+  await pgBack();
+  await pgGoal('health');
+  const health2 = await habitsOn(pg);
+  await pg.click('[data-act="track"][data-id="other"][data-val="1"]');
+  await pg.waitForSelector('[data-field="other.0"]');
+  const health3 = await habitsOn(pg);
+  check('a No they chose for Other stays when the goal changes; Yes again brings the new goal’s suggestion',
+    health2.h.other.v === 'N' && health3.h.other.v === 'Y' && health3.other === '10+ min outside in daylight', JSON.stringify({ before: health2.h.other, after: health3.other }));
+  // A habit they typed themselves stays put too.
+  await pg.fill('[data-field="other.0"]', 'Lights out by 10');
+  await pgBack();
+  await pgGoal('fatloss');
+  const fat3 = await habitsOn(pg);
+  check('an Other habit they typed stays when the goal changes', fat3.other === 'Lights out by 10' && fat3.h.other.v === 'Y', JSON.stringify(fat3));
+  // A draft on this phone keeps all of it through a reload.
+  await pg.reload();
+  await pg.waitForSelector('[data-act="track"]');
+  const fat4 = await habitsOn(pg);
+  check('…and after a reload', JSON.stringify(fat4.h) === JSON.stringify(fat3.h) && fat4.other === 'Lights out by 10', JSON.stringify(fat4));
+  // …including which ones they answered: protein (never tapped) still follows the goal.
+  await pgBack();
+  await pgGoal('health');
+  const health4 = await habitsOn(pg);
+  check('…so after the reload protein (never tapped) still follows the goal: unanswered on General Health', health4.h.protein.v === '-' && health4.h.skill.v === 'N' && health4.other === 'Lights out by 10', JSON.stringify(health4.h));
+  // Typing over the suggestion, or picking an idea, without tapping Yes: Other is theirs, on Yes.
+  await pgStart('Tess', 'tess.goals@example.com');
+  await pgGoal('health');
+  await pg.fill('[data-field="other.0"]', 'Walk the dog');
+  await pgBack();
+  await pgGoal('performance');
+  const tessH = await habitsOn(pg);
+  await pgStart('Cora', 'cora.goals@example.com');
+  await pgGoal('fatloss');
+  await pg.click('[data-act="idea"][data-target="other"][data-val="No alcohol"]');
+  await pgBack();
+  await pgGoal('muscle');
+  const coraH = await habitsOn(pg);
+  check('an Other habit typed or picked over the suggestion (no Yes tapped) stays on Yes through a goal without one',
+    tessH.h.other.v === 'Y' && tessH.other === 'Walk the dog' && coraH.h.other.v === 'Y' && coraH.other === 'No alcohol', JSON.stringify({ tess: [tessH.h.other.v, tessH.other], cora: [coraH.h.other.v, coraH.other] }));
+  // A sign-up saved on a phone by the version before this (no list of answered habits): its answers
+  // stay, the unanswered ones take the goal's.
+  await pg.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=okc#/'));
+  await pg.waitForSelector('[data-type="member"]');
+  await pg.evaluate(() => localStorage.setItem('res27.draft', JSON.stringify({
+    gym: 'okc', memberType: 'member', first: 'Vera', last: 'Before', email: 'vera.before@example.com', shirt: 'tee', size: 'M', goal: 'fatloss',
+    track: { nutrition: true, workout: true, sleep: true, protein: false, hydration: null, finishers: null, skill: null, mobility: null, recovery: null, other: null },
+    other: [''], coaches: [],
+  })));
+  await pg.goto(BASE + '/?gym=okc&restored=2#/join/track');
+  await pg.waitForSelector('[data-act="track"]');
+  const vera = await habitsOn(pg);
+  check('a sign-up saved before this keeps its No for protein; Other takes Fat Loss’s "8,000+ steps"; the rest stay unanswered',
+    vera.h.protein.v === 'N' && vera.h.other.v === 'Y' && vera.other === '8,000+ steps' && ['hydration', 'finishers', 'skill', 'mobility', 'recovery'].every((k) => vera.h[k].v === '-') && yesOf(vera) === 'nutrition,workout,sleep,other', JSON.stringify(vera.h));
+  // Turning down Fat Loss's Other, then picking Fat Loss again from Review: one tap back to Review.
+  await pgStart('Nora', 'nora.goals@example.com');
+  await pgGoal('fatloss');
+  for (const id of ['hydration', 'finishers', 'skill', 'mobility', 'recovery', 'other']) await pg.click(`[data-act="track"][data-id="${id}"][data-val="0"]`);
+  await pg.click('[data-act="next"]');
+  await pg.waitForSelector('[data-field="proteinG"]');
+  await pg.click('[data-plan="recommended"]');
+  await pg.fill('[data-field="proteinG"]', '110');
+  await pg.click('[data-act="next"]');
+  await pg.waitForSelector('.review-sec, [data-act="next"][data-step="coaches"]');
+  if (await pg.$('[data-act="next"][data-step="coaches"]')) await pg.click('[data-act="next"]');
+  await pg.waitForSelector('.review-sec');
+  await pg.click('[data-act="jump"][data-step="goal"]');
+  await pg.waitForSelector('[data-goal="fatloss"]');
+  await pg.click('[data-goal="fatloss"]');
+  const sameLabel = await pg.textContent('[data-act="next"]');
+  await pg.click('[data-act="next"]');
+  await pg.waitForSelector('.review-sec');
+  check('Fat Loss with its Other turned down → Review → Fat Loss again → "Back to review" goes straight back', /Back to review/.test(sameLabel) && /#\/join\/review$/.test(pg.url()), sameLabel + ' ' + pg.url());
+  // A goal that will change the habits says Continue, not "Back to review"; leaving with the phone's
+  // Back and tapping Create my account goes to the habits page with what needs an answer marked.
+  await pg.click('[data-act="jump"][data-step="goal"]');
+  await pg.waitForSelector('[data-goal="health"]');
+  await pg.click('[data-goal="health"]');
+  const changeLabel = await pg.textContent('[data-act="next"]');
+  check('Review → a goal that changes the habits: the button says Continue', /^\s*Continue\s*$/.test(changeLabel), changeLabel);
+  await pg.goBack();
+  await pg.waitForSelector('.review-sec');
+  const noraRev = await pg.textContent('.review-sec');
+  if (await pg.$('[data-field="password"]')) await pg.fill('[data-field="password"]', 'koda2027');
+  await pg.click('[data-act="next"]');
+  await pg.waitForSelector('[data-act="track"]');
+  await wait(300);
+  const noraTrack = await pg.evaluate(() => ({ hash: location.hash, missing: Array.from(document.querySelectorAll('.track.is-missing')).map((e) => e.dataset.track), alert: (document.querySelector('.form-error') || {}).textContent || '', sheet: !!document.querySelector('#sheet') }));
+  const noraRow = (await get('/dev/rows?tab=Participants')).filter((r) => r.Email === 'nora.goals@example.com');
+  check('…Create my account with protein left unanswered: no account, the habits page with protein marked',
+    !/Protein 110 g/.test(noraRev) && noraTrack.hash === '#/join/track' && noraTrack.missing.join() === 'protein' && /Choose Yes or No for each habit/.test(noraTrack.alert) && !noraTrack.sheet && noraRow.length === 0, JSON.stringify({ noraTrack, rows: noraRow.length }));
+  // From Review: a new goal that changes the habits shows the habits page first (Back to review).
+  await pgStart('Rhea', 'rhea.goals@example.com');
+  await pgGoal('fatloss');
+  for (const id of ['hydration', 'finishers', 'skill', 'mobility', 'recovery']) await pg.click(`[data-act="track"][data-id="${id}"][data-val="0"]`);
+  await pg.click('[data-act="next"]');
+  await pg.waitForSelector('[data-field="proteinG"]');
+  await pg.click('[data-plan="recommended"]');
+  await pg.fill('[data-field="proteinG"]', '120');
+  await pg.click('[data-act="next"]');
+  await pg.waitForSelector('.review-sec, [data-act="next"][data-step="coaches"]');
+  if (await pg.$('[data-act="next"][data-step="coaches"]')) await pg.click('[data-act="next"]');
+  await pg.waitForSelector('.review-sec');
+  const rv1 = await pg.textContent('.review-sec');
+  check('Review lists the Fat Loss habits: protein and 8,000+ steps', /Protein 120 g/.test(rv1) && /8,000\+ steps/.test(rv1), rv1);
+  await pg.click('[data-act="jump"][data-step="goal"]');
+  await pgGoal('performance');
+  const jumped = await pg.evaluate(() => ({ hash: location.hash, next: document.querySelector('[data-act="next"]').textContent }));
+  const perf2 = await habitsOn(pg);
+  check('Review → new goal that changes the habits → the habits page (Back to review): Other unanswered, protein kept',
+    jumped.hash === '#/join/track' && /Back to review/.test(jumped.next) && perf2.h.other.v === '-' && perf2.h.protein.v === 'Y' && perf2.h.skill.v === 'N', JSON.stringify({ jumped, h: perf2.h }));
+  await pg.click('[data-act="track"][data-id="other"][data-val="0"]');
+  await pg.click('[data-act="next"]');
+  await pg.waitForSelector('.review-sec');
+  const rv2 = await pg.textContent('.review-sec');
+  check('…then straight back to Review, without the 8,000 steps', /Performance/.test(rv2) && /Protein 120 g/.test(rv2) && !/8,000/.test(rv2), rv2);
+  // Review → the same goal again: nothing changes, so one tap goes back to Review.
+  await pg.click('[data-act="jump"][data-step="goal"]');
+  await pg.waitForSelector('[data-goal="performance"]');
+  await pg.click('[data-goal="performance"]');
+  await pg.click('[data-act="next"]');
+  await pg.waitForSelector('.review-sec');
+  check('Review → same goal → one tap back to Review', /#\/join\/review$/.test(pg.url()), pg.url());
+  // Review → General Health (protein, never tapped, goes back to unanswered) → Back to About → Continue:
+  // the habits page, not Review with a habit unanswered.
+  await pg.click('[data-act="jump"][data-step="goal"]');
+  await pg.waitForSelector('[data-goal="health"]');
+  await pg.click('[data-goal="health"]');
+  await pg.click('[data-act="back"]');
+  await pg.waitForSelector('[data-field="first"]');
+  await pg.fill('[data-field="password"]', 'koda2027');
+  await pg.click('[data-act="next"]');
+  await pg.waitForSelector('[data-act="track"]');
+  const viaAbout = await habitsOn(pg);
+  check('a goal changed from Review and left with Back still goes through the habits page (protein unanswered)',
+    /#\/join\/track$/.test(pg.url()) && viaAbout.h.protein.v === '-' && /recommend for General Health/.test(viaAbout.lead), pg.url() + ' ' + JSON.stringify(viaAbout.h.protein));
+  await pg.click('[data-act="track"][data-id="protein"][data-val="1"]');
+  await pg.click('[data-act="next"]');
+  await pg.waitForSelector('.review-sec');
+  const rv3 = await pg.textContent('.review-sec');
+  check('…then back to Review with General Health and protein 120 g', /General Health/.test(rv3) && /Protein 120 g/.test(rv3), rv3);
+  await pg.click('[data-act="next"]');
+  await pg.waitForSelector('#sheet', { timeout: 15000 });
+  await pg.click('[data-act="close-sheet"]');
+  // After joining: a new main focus keeps the checklist; Daily checklist marks the new goal's habits.
+  await pg.goto(BASE + '/#/edit/goal');
+  await pg.waitForSelector('[data-goal="muscle"]');
+  await pg.click('[data-goal="muscle"]');
+  await pg.click('[data-act="save-edit"]');
+  await pg.waitForFunction(() => location.hash === '#/profile');
+  await pg.goto(BASE + '/#/edit/track');
+  await pg.waitForSelector('[data-act="track"]');
+  const prof = await habitsOn(pg);
+  check('Profile: a new main focus leaves the checklist as it was, and Daily checklist marks Muscle Gain’s habits',
+    yesOf(prof) === 'nutrition,workout,sleep,protein' && recOf(prof) === 'nutrition,workout,sleep,protein,finishers' && /“Recommended” marks the ones we suggest for Muscle Gain\./.test(prof.lead) && !/start on Yes/.test(prof.lead), JSON.stringify(prof));
+  await cpg.close();
 
   // ---------------------------------------------------------------- screenshots: demo member, light + dark, phone + desktop
   for (const scheme of ['light', 'dark']) {

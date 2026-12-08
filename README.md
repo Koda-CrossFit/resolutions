@@ -471,16 +471,24 @@ bonus task adds its `Bonus Points` (default 1) **on top** of the 10. A day's poi
 score plus any bonus, and the Participants `Points` column adds them up (42 perfect days = 420,
 plus bonuses). The weights live in `RES27_POINTS` at the top of `Resolutions27.js`.
 
-Sign-up asks Yes or No for every habit (nutrition, workout and sleep start on Yes). The sleep goal
-starts at 7 hours. Finishers are 1, 2 or 3 a week. "Other" is one short habit typed on the habits
-page. The last page has no consent checkbox (Kevin, 11/10).
+Sign-up asks Yes or No for every habit. Nutrition, workout and sleep start on Yes for every goal,
+and each goal adds its own (Kevin, 12/7/2026: "pre-set based on the goal where people can change it
+still"; `goals[].preset` in `assets/content.js`): Performance adds protein and skill work, Muscle
+Gain protein and finishers, Fat Loss protein and Other "8,000+ steps", General Health Other "10+ min
+outside in daylight". The habits follow the goal picked, except the ones the person answered (or the
+Other habit they typed); a new goal from Review that changes them goes through the habits page.
+Changing the main focus on Profile never changes the checklist (its page just marks the new goal's
+habits Recommended). Turning Other on with nothing typed, at sign-up or on Profile, fills in the
+goal's suggestion (they can type over it). Create my account never goes through with a habit
+unanswered or missing its details: it goes back to that page, marked. The sleep goal starts at 7 hours. Finishers are 1, 2 or 3 a week. "Other" is
+one short habit typed on the habits page. The last page has no consent checkbox (Kevin, 11/10).
 
 ## Running it locally
 
 ```
 node dev/server.js            # http://localhost:8790, real backend on an in-memory fake sheet
 node --test "tests/*.test.js" # backend, gyms, member price, daily email, lookups + cookbook tests (150)
-node tests/e2e.js             # browser walkthrough (193 checks) + screenshots (needs the dev server;
+node tests/e2e.js             # browser walkthrough (214 checks) + screenshots (needs the dev server;
                               #   E2E_BASE=http://localhost:<port> for another port)
 node tests/endbeta-cli.js     # live.js end-beta / purge-tests / beta against the dev server (resets it; 45 checks)
 node tests/email-cli.js       # live.js gyms / gym-set / email-* commands against the dev server (63 checks)
