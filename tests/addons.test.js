@@ -505,7 +505,12 @@ test('the summary lists requests by gym and add-on (not Test, cancelled or Remov
   assert.deepEqual(t, { ok: true, gym: 'downtown', addOn: 'nutrition-coaching', name: '1-on-1 nutrition coaching', to: 'set', sent: 1, failed: 0 });
   const sample = gas.state.mail[gas.state.mail.length - 1];
   assert.deepEqual([sample.to, sample.subject], [NUTRITION, '[TEST] [Downtown] Add-on request: 1-on-1 nutrition coaching · Sample Person']);
-  assert.match(sample.body, /^This is a test from node dev\/live\.js addons-test: nobody asked for anything\./);
+  // Its readers run the add-on: plain words, and no promise that a reply reaches a made-up person (1.10.1).
+  assert.match(sample.body, /^This is a test, so you can see what a request looks like\. Nobody asked for anything, and there’s nothing to do\./);
+  for (const part of [sample.body, sample.htmlBody]) {
+    assert.match(part, /On a real one, your reply goes straight to the person who asked\. Please confirm with them before billing or booking\./);
+    assert.doesNotMatch(part, /live\.js|Reply to this email to reach them|confirm with Sample/);
+  }
   assert.equal(requests(gas).length, before, 'nothing written');
   assert.equal(post({ action: 'adminAddOnTest', key: ADMIN, gym: 'norman', addOn: 'recovery-pass' }).to, 'settings contact', 'a hidden one can be tried too');
   assert.equal(post({ action: 'adminAddOnTest', key: ADMIN, gym: 'downtown', addOn: 'massage' }).code, 'addons', 'a link add-on emails nobody');

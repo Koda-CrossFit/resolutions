@@ -58,7 +58,7 @@
  * everywhere") bumps Token Version, which ends every older token.
  */
 
-var RES27_VERSION = '1.10.0 (2026-12-08)';
+var RES27_VERSION = '1.10.1 (2026-12-09)';
 var RES27_TZ = 'America/Denver';
 var RES27_SHEET_PROP = 'RES27_SHEET_ID';
 var RES27_SECRET_PROP = 'RES27_SECRET';
@@ -3594,7 +3594,8 @@ function res27JoinNames_(names) {
  * The email to whoever runs some add-ons (1.10.0, Kevin 12/8/2026: "Email + list on sheet"): who
  * asked, for what, and that Reply reaches them (Reply-To is the person). entries: [{ item, key }],
  * all going to this address; fallback: the names that came here only because they have no Notify
- * Email. sample: addons-test's made-up request, marked TEST.
+ * Email. sample: addons-test's made-up request, marked TEST, in words for the people who run the
+ * add-on (they've never heard of live.js, and a reply to it reaches the gym, not a person: 1.10.1).
  */
 function res27RequestEmail_(cfg, who, gym, entries, fallback, sample) {
   var name = (who.first + ' ' + who.last).trim();
@@ -3605,9 +3606,10 @@ function res27RequestEmail_(cfg, who, gym, entries, fallback, sample) {
   });
   var reply = res27CleanEmail_(who.email);
   var intro = name + (who.email ? ' (' + who.email + ')' : '') + ' at ' + gym.name + ' (' + (who.type === 'Remote' ? 'Remote' : 'Member') + ') asked for:';
-  var replyLine = (reply || sample ? 'Reply to this email to reach them.' : 'Their email address on file isn’t one a reply can reach, so look it up on Participants.') + ' Please confirm with ' + who.first + ' before billing or booking.';
+  var replyLine = sample ? 'On a real one, your reply goes straight to the person who asked. Please confirm with them before billing or booking.' :
+    (reply ? 'Reply to this email to reach them.' : 'Their email address on file isn’t one a reply can reach, so look it up on Participants.') + ' Please confirm with ' + who.first + ' before billing or booking.';
   var fallbackLine = fallback.length ? res27JoinNames_(fallback) + (fallback.length === 1 ? ' has' : ' have') + ' no Notify Email yet, so this came to you. It’s also listed on the Add-on Requests tab.' : '';
-  var sampleLine = sample ? 'This is a test from node dev/live.js addons-test: nobody asked for anything.' : '';
+  var sampleLine = sample ? 'This is a test, so you can see what a request looks like. Nobody asked for anything, and there’s nothing to do.' : '';
   var html = res27EmailFrame_(cfg, (sample ? 'TEST: ' : '') + (n === 1 ? 'Add-on request' : 'Add-on requests'),
     (sampleLine ? '<p style="margin:0 0 14px;color:#B42318"><b>' + res27Html_(sampleLine) + '</b></p>' : '') +
     '<p style="margin:0 0 12px">' + res27Html_(intro) + '</p>' +
