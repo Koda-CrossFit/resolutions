@@ -75,7 +75,7 @@ test('moving Kevin off Test clears his practice days (only those) and recounts h
   assert.deepEqual([out.was, out.type], ['Test', 'Member']);
   const hist = JSON.parse(gas.rows('App Data')[0].History);
   assert.deepEqual(Object.keys(hist).filter((k) => k !== '_id'), ['2027-01-11'], 'only the real-challenge day is left');
-  assert.deepEqual(out.cleared, { days: 2, checkins: 2, points: hist['2027-01-11'].p, daysLogged: 1 });
+  assert.deepEqual(out.cleared, { days: 2, checkins: 2, addOns: 0, points: hist['2027-01-11'].p, daysLogged: 1 });
   assert.deepEqual(gas.rows('Check-ins').map((r) => r.Date), ['2027-01-11']);
   const row = gas.rows('Participants')[0];
   assert.deepEqual([row.Type, Number(row['Days Logged']), Number(row.Points)], ['Member', 1, hist['2027-01-11'].p], 'his row is counted again');
@@ -106,11 +106,11 @@ test('clearPractice clears a member whose Type was changed back by hand (end-bet
   assert.deepEqual([plain.was, plain.cleared], ['Member', null], 'without it, a member is left alone');
   const out = setType(post, 'kevin@example.com', 'Member', { clearPractice: true });
   assert.equal(out.ok, true, out.error);
-  assert.deepEqual(out.cleared, { days: 2, checkins: 2, points: 0, daysLogged: 0 });
+  assert.deepEqual(out.cleared, { days: 2, checkins: 2, addOns: 0, points: 0, daysLogged: 0 });
   assert.equal(gas.rows('Check-ins').length, 0);
   assert.deepEqual([Number(gas.rows('Participants')[0].Points), Number(gas.rows('Participants')[0]['Days Logged'])], [0, 0]);
   assert.match(gas.rows('Log').filter((r) => r.What === 'Changed type').pop().Detail, /^Member → Member · cleared 2 practice days$/);
-  assert.deepEqual(setType(post, 'kevin@example.com', 'Member', { clearPractice: true }).cleared, { days: 0, checkins: 0, points: 0, daysLogged: 0 }, 'safe to repeat');
+  assert.deepEqual(setType(post, 'kevin@example.com', 'Member', { clearPractice: true }).cleared, { days: 0, checkins: 0, addOns: 0, points: 0, daysLogged: 0 }, 'safe to repeat');
 });
 
 test('clearing practice days stops, changing nothing, when rows don’t line up', () => {
@@ -170,7 +170,7 @@ test('purge: a dry run lists who would go, keep guards an account, ids/expect ch
 
   const out = post({ action: 'adminPurgeTests', key: ADMIN, keep: ['kevin@example.com'], ids: dry.people.map((p) => p.id) });
   assert.equal(out.ok, true, out.error);
-  assert.deepEqual(out.removed, { participants: 2, accounts: 2, appdata: 2, checkins: 1, questions: 0 });
+  assert.deepEqual(out.removed, { participants: 2, accounts: 2, appdata: 2, checkins: 1, questions: 0, addonrequests: 0 });
   assert.deepEqual(out.people.map((p) => p.name), ['ava Tester', 'ben Tester']);
   assert.deepEqual(gas.rows('Participants').map((r) => r.Email).sort(), ['kevin@example.com', 'real@example.com'], 'the kept account (still Test) and the member stay');
   const logged = gas.rows('Log').filter((r) => r.What === 'Deleting test account');
@@ -210,7 +210,7 @@ test('a Questions row whose email was corrected by hand is left alone; it doesn�
   assert.match(dry.leftAlone[0], /^Questions row 2 \(ID \w+, ava@exmaple\.com\) kept: its email isn’t ava@example\.com$/);
   const out = post({ action: 'adminPurgeTests', key: ADMIN, ids: dry.people.map((p) => p.id) });
   assert.equal(out.ok, true, out.error);
-  assert.deepEqual(out.removed, { participants: 1, accounts: 1, appdata: 1, checkins: 0, questions: 0 });
+  assert.deepEqual(out.removed, { participants: 1, accounts: 1, appdata: 1, checkins: 0, questions: 0, addonrequests: 0 });
   assert.equal(gas.rows('Questions').length, 1, 'the question stays on the record');
 });
 

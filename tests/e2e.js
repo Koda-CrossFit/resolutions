@@ -2169,6 +2169,373 @@ const stayLocal = (route) => {
   const deskNav = await p3.evaluate(() => ({ items: Array.from(document.querySelectorAll('.sidebar .nav-item span:not(.od-badge)')).map((s) => s.textContent.trim()), on: (document.querySelector('.sidebar .nav-item.is-on') || {}).textContent }));
   check('desktop sidebar: Koda Cookbook is its own item after Nutrition, lit on its page', deskNav.items.join(',') === 'Today,Leaderboard,Nutrition,Koda Cookbook,Videos,FAQs,Profile' && /Koda Cookbook/.test(deskNav.on || ''), JSON.stringify(deskNav));
   await c3.close();
+
+  // ---------------------------------------------------------------- pay links, one-team gyms, add-ons (1.10.0, 12/8/2026)
+  // Kevin, 12/8/2026: each gym's PushPress link is how people there pay the $99; Downtown, OKC, Norman
+  // and Native are one team each, with no coaches to rank; the gyms offer add-ons. The dev world's
+  // extras (dev/server.js EXTRAS): Downtown has a Pay Link with a Pay Note, One Team and four add-ons
+  // (one Members-only, one a booking link); Norman a Pay Link, no note and no add-ons. Before Day 1,
+  // so Today shows the PushPress reminder. Every address here is @example.com.
+  await get('/dev/reset?extras=1&at=' + encodeURIComponent('2026-12-20T10:00:00-07:00'));
+  await get('/dev/emails?clear=1');
+  const reqTab = async (email) => (await get('/dev/rows?tab=' + encodeURIComponent('Add-on Requests'))).filter((r) => !email || r.Email === email);
+  const DOWNTOWN_LINK = 'https://dev-downtown.pushpress.com/landing/resolutions-2027';
+  const DOWNTOWN_NOTE = 'PushPress adds 8.25% sales tax ($107.17 total).';
+  /** The sign-up from About to the add-ons or review step: workout, sleep and the recommended plan. */
+  const joinDetails = async (p, first, email) => {
+    await p.waitForSelector('[data-field="first"]');
+    await p.fill('[data-field="first"]', first);
+    await p.fill('[data-field="last"]', 'Paylink');
+    await p.fill('[data-field="email"]', email);
+    await p.fill('[data-field="password"]', 'koda2027');
+    await p.click('[data-shirt="tee"]');
+    await p.click('[data-size="M"]');
+    await p.click('[data-act="next"]');
+    await p.click('[data-goal="health"]');
+    await p.click('[data-act="next"]');
+    await p.waitForSelector('[data-act="track"]');
+    for (const id of ['protein', 'hydration', 'finishers', 'skill', 'mobility', 'recovery', 'other']) await p.click(`[data-act="track"][data-id="${id}"][data-val="0"]`);
+    await p.click('[data-act="next"]');
+    await p.waitForSelector('[data-plan="recommended"]');
+    await p.click('[data-plan="recommended"]');
+    await p.click('[data-act="next"]');
+  };
+  const reviewRows = (p) => p.evaluate(() => {
+    const rows = {};
+    document.querySelectorAll('.review-row').forEach((r) => { rows[r.querySelector('.k').textContent] = r.querySelector('.v').textContent; });
+    return { rows, lead: document.querySelector('.flow-body .lead').textContent, addonsEdit: !!document.querySelector('.review-row [data-step="addons"]') };
+  });
+
+  // (1) A member at Downtown, from its link: the price step, the Add-ons step, Review, the welcome.
+  const c21 = await phone();
+  const p21 = watch(await c21.newPage());
+  await p21.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=downtown#/'));
+  await p21.waitForSelector('[data-type="member"]');
+  await p21.click('[data-type="member"]');
+  await gymStep(p21, 'downtown');
+  await p21.waitForSelector('.pushpress-box');
+  const ppStep = await p21.evaluate(() => ({ text: document.querySelector('.flow-body').textContent, links: document.querySelectorAll('.flow-body a[href]').length, note: (document.querySelector('.pushpress-box .pay-note') || {}).textContent || '', next: document.querySelector('[data-act="next"]').disabled }));
+  check('pay-link gym, member: the $99 is paid in Koda Downtown’s PushPress once the account is made (its Pay Note under it); no link out of the sign-up',
+    /\$99 for all 6 weeks, including your challenge shirt or tank\./.test(ppStep.text) && /Pay in PushPressKoda Downtown takes the \$99 in its PushPress\. You’ll get the button as soon as you create your account\. Already paid there\? You’re all set\./.test(ppStep.text) &&
+    ppStep.note === DOWNTOWN_NOTE && ppStep.links === 0 && !ppStep.next && !/card on file|Venmo|Zelle/.test(ppStep.text), JSON.stringify(ppStep).slice(0, 400));
+  await p21.screenshot({ path: path.join(OUT, 'paylink-01-member-price.png'), fullPage: true });
+  await p21.click('[data-act="next"]');
+  await joinDetails(p21, 'Dana', 'dana.paylink@example.com');
+  await p21.waitForSelector('[data-act="addon-toggle"]');
+  const step = await p21.evaluate(() => ({
+    title: document.querySelector('.flow-body h1').textContent,
+    lead: document.querySelector('.flow-body .lead').textContent,
+    toggles: Array.from(document.querySelectorAll('[data-act="addon-toggle"]')).map((b) => [b.dataset.key, b.getAttribute('aria-pressed'), b.getAttribute('aria-label'), b.textContent].join(':')),
+    also: (document.querySelector('.addon-also') || {}).textContent || '',
+    alsoNote: (document.querySelector('.addon-also-note') || {}).textContent || '',
+    linkCards: Array.from(document.querySelectorAll('.addon-link')).map((c) => c.textContent),
+    out: document.querySelectorAll('.flow-body a[href], .addon-link button').length,
+    details: Array.from(document.querySelectorAll('details.addon-more')).map((d) => d.id + ':' + d.querySelector('summary').textContent),
+    count: document.querySelector('.flow-count').textContent,
+    next: document.querySelector('[data-act="next"]').textContent,
+    leak: /nutrition\.coach@|frontdesk\.downtown@/.test(document.documentElement.innerHTML),
+  }));
+  check('add-ons step: "Want any extras?" at Koda Downtown, its three request add-ons to pick (Add it, aria-pressed, named for screen readers), More details by id, "Skip — no add-ons"',
+    step.title === 'Want any extras?' && /^Optional extras at Koda Downtown\. Nothing is charged here: we pass your request on when you create your account, and they’ll reach out about details\. You can also add them later from Profile › Add-ons\.$/.test(step.lead) &&
+    step.toggles.join('|') === 'recovery-pass:false:Add Recovery pass (sauna + cold plunge), all 6 weeks:Add it|nutrition-coaching:false:Add 1-on-1 nutrition coaching:Add it|open-gym:false:Add Extra open-gym sessions:Add it' &&
+    step.details.join('|') === 'addon-recovery-pass:More details about Recovery pass (sauna + cold plunge), all 6 weeks|addon-nutrition-coaching:More details about 1-on-1 nutrition coaching' &&
+    step.count === '7 of 8' && step.next === 'Skip — no add-ons' && !step.leak, JSON.stringify(step).slice(0, 900));
+  check('add-ons step: the massage (a booking link) is only listed, under "Also at Downtown", with no button or link out',
+    step.also === 'Also at Downtown' && step.alsoNote === 'Book these after you join, from Profile › Add-ons.' && step.linkCards.length === 1 && /^Massage, 30 minutes\$45 per sessionBook a time with the gym’s massage therapist\.$/.test(step.linkCards[0]) && step.out === 0, JSON.stringify({ also: step.also, note: step.alsoNote, cards: step.linkCards, out: step.out }));
+  await p21.click('#addon-nutrition-coaching summary');
+  await p21.click('[data-act="addon-toggle"][data-key="nutrition-coaching"]');
+  const picked = await p21.evaluate(() => {
+    const b = document.querySelector('[data-act="addon-toggle"][data-key="nutrition-coaching"]');
+    return { pressed: b.getAttribute('aria-pressed'), text: b.textContent, focused: document.activeElement === b, open: document.getElementById('addon-nutrition-coaching').open, next: document.querySelector('[data-act="next"]').textContent, draft: JSON.parse(localStorage.getItem('res27.draft') || '{}').addOns };
+  });
+  check('add-ons step: Add it turns to Added (aria-pressed, focus kept on it, its More details still open), saved with the sign-up, and the footer says Continue',
+    picked.pressed === 'true' && picked.text === 'Added' && picked.focused && picked.open && picked.next === 'Continue' && JSON.stringify(picked.draft) === '["nutrition-coaching"]', JSON.stringify(picked));
+  await p21.screenshot({ path: path.join(OUT, 'paylink-02-addons-step.png'), fullPage: true });
+  await p21.click('[data-act="next"]');
+  await p21.waitForSelector('.review-sec');
+  const rev = await reviewRows(p21);
+  check('Review: a member at $99, paid in Koda Downtown’s PushPress with the Pay Note; the Add-ons row (sent when the account is made); no coaches anywhere',
+    rev.rows['Joining as'] === 'Current Koda member$99 · pay in Koda Downtown’s PushPress' + DOWNTOWN_NOTE && rev.rows['Add-ons'] === '1-on-1 nutrition coaching · $125 for 6 weeksSent when you create your account. Nothing is charged here.' &&
+    rev.addonsEdit && !rev.rows.Coaches && rev.lead === 'You can change your checklist and shirt any time after you join.', JSON.stringify(rev));
+  await p21.click('[data-act="next"]');
+  await p21.waitForSelector('#sheet', { timeout: 15000 });
+  const welcome = await p21.evaluate(() => {
+    const s = document.getElementById('sheet'), a = s.querySelector('.pushpress-step a[data-pushpress]');
+    return { text: s.textContent, href: a && a.getAttribute('href'), target: a && a.getAttribute('target'), rel: a && a.getAttribute('rel'), label: a && a.textContent, note: (s.querySelector('.pushpress-step .pay-note') || {}).textContent || '', addons: (s.querySelector('.addons-sent') || {}).textContent || '' };
+  });
+  check('welcome: "One more step" pays in Koda Downtown’s PushPress: "Pay in PushPress" (a Pay Note gives the total), a new tab, the note, "Already paid in PushPress?"',
+    /One more step: pay your \$99 in Koda Downtown’s PushPress\./.test(welcome.text) && welcome.href === DOWNTOWN_LINK && welcome.target === '_blank' && welcome.rel === 'noopener' &&
+    welcome.label === 'Pay in PushPress (opens in a new tab)' && welcome.note === DOWNTOWN_NOTE && /Already paid in PushPress\? You’re all set\./.test(welcome.text), JSON.stringify(welcome).slice(0, 600));
+  check('welcome: "Add-ons: we’ve sent your request for 1-on-1 nutrition coaching. You’ll hear back by email."', /Add-ons: we’ve sent your request for 1-on-1 nutrition coaching\. You’ll hear back by email\./.test(welcome.addons), welcome.addons);
+  await p21.screenshot({ path: path.join(OUT, 'paylink-03-welcome.png'), fullPage: true });
+  const dana = await row('dana.paylink@example.com');
+  const danaReqs = await reqTab('dana.paylink@example.com');
+  const danaMail = (await get('/dev/emails')).filter((m) => /Add-on request/.test(m.subject));
+  check('the sign-up on the sheet: Payment PushPress, Price 99, Paid blank; its add-on request row; one email to that add-on’s own Notify Email',
+    dana.Payment === 'PushPress' && Number(dana.Price) === 99 && String(dana.Paid === undefined || dana.Paid === null ? '' : dana.Paid) === '' && danaReqs.length === 1 && danaReqs[0]['Add-on'] === '1-on-1 nutrition coaching' &&
+    danaMail.length === 1 && danaMail[0].to === 'nutrition.coach@example.com', JSON.stringify({ payment: dana.Payment, price: dana.Price, paid: dana.Paid, requests: danaReqs.length, mails: danaMail.length, toNotify: danaMail.map((m) => m.to === 'nutrition.coach@example.com') }));
+
+  // (2) Signed in at Downtown before Day 1: Today's PushPress card, the one-team gym, the Profile.
+  await p21.click('[data-act="close-sheet"]');
+  await p21.waitForSelector('.pushpress-card');
+  const todayCard = await p21.evaluate(() => { const c = document.querySelector('.pushpress-card'), a = c.querySelector('a[data-pushpress]'); return { text: c.textContent, href: a && a.getAttribute('href'), paid: !!c.querySelector('[data-act="paid-link"]'), rail: (document.querySelector('.rail') || {}).textContent || '', side: (document.querySelector('.side-user') || {}).textContent || '' }; });
+  check('Today before Day 1: "Pay in PushPress." with the button and the Pay Note, and "I’ve paid"',
+    /^Pay in PushPress\. If you haven’t yet, pay your \$99 in Koda Downtown’s PushPress\./.test(todayCard.text) && todayCard.text.indexOf(DOWNTOWN_NOTE) > 0 && todayCard.href === DOWNTOWN_LINK && todayCard.paid, JSON.stringify(todayCard).slice(0, 400));
+  check('one-team gym: the sidebar says Team Downtown; the side panel has Team Downtown and no "Coach: Assigned soon" (Downtown lists no coaches)',
+    /Team Downtown/.test(todayCard.side) && /TeamDowntown/.test(todayCard.rail) && !/Coach|Assigned soon/.test(todayCard.rail), JSON.stringify({ side: todayCard.side, rail: todayCard.rail }));
+  await p21.screenshot({ path: path.join(OUT, 'paylink-04-today.png'), fullPage: true });
+  await p21.click('[data-act="paid-link"]');
+  await wait(200);
+  const putAway = await p21.evaluate(() => ({ card: !!document.querySelector('.pushpress-card'), marks: Object.keys(JSON.parse(localStorage.getItem('res27.paidLink') || '{}')).length, focus: document.activeElement && (document.activeElement.id || document.activeElement.tagName), toast: (document.querySelector('.toast') || {}).textContent || '' }));
+  check('"I’ve paid": focus goes to the checklist heading where the card was, not the top of the page, and the toast says the button stays on the Profile',
+    putAway.focus === 'previewHead' && putAway.toast === 'Thanks! The PushPress button stays on your Profile.', JSON.stringify(putAway));
+  await p21.reload();
+  await p21.waitForSelector('.hero');
+  check('"I’ve paid" puts the reminder away on this phone (res27.paidLink, per person), and it stays away after a reload', !putAway.card && putAway.marks === 1 && !(await p21.$('.pushpress-card')), JSON.stringify(putAway));
+  await p21.click('.tabbar a[href="#/profile"]');
+  await p21.waitForSelector('.pushpress-pay');
+  const plProf = await p21.evaluate(() => {
+    const b = document.querySelector('.pushpress-pay .badge');
+    return { badge: b.textContent, warn: b.classList.contains('badge-warn'), button: ((document.querySelector('.pushpress-pay a[data-pushpress]') || {}).textContent || ''), card: document.querySelector('.pushpress-pay').textContent,
+      chips: Array.from(document.querySelectorAll('.chips .badge')).map((x) => x.textContent), addRow: (document.querySelector('.list-row[href="#/addons"]') || {}).textContent || '' };
+  });
+  check('Profile: Payment has a neutral "PushPress" badge (not Pending), the button and the note; the Team Downtown badge; an Add-ons row, "1 requested"',
+    plProf.badge === 'PushPress' && !plProf.warn && /^Pay in PushPress/.test(plProf.button) && plProf.card.indexOf(DOWNTOWN_NOTE) > 0 && /Already paid in PushPress\? You’re all set\./.test(plProf.card) && plProf.chips.indexOf('Team Downtown') >= 0 && plProf.addRow === 'Add-ons1 requested', JSON.stringify(plProf).slice(0, 500));
+
+  // (3) The Add-ons page, from the Profile row on a phone: Your requests first, then the gym's add-ons.
+  await p21.click('.list-row[href="#/addons"]');
+  await p21.waitForSelector('.addon-reqs');
+  const plPage = await p21.evaluate(() => {
+    const ext = document.querySelector('.addon a[target="_blank"]');
+    return {
+      tab: (document.querySelector('.tabbar .tab.is-on') || {}).textContent || '', back: !!document.querySelector('a.phone-only[href="#/profile"]'), title: document.querySelector('.page-title').textContent,
+      secs: Array.from(document.querySelectorAll('.addon-sec')).map((h) => h.textContent), mine: Array.from(document.querySelectorAll('.addon-reqs .list-row')).map((r) => r.textContent),
+      asks: Array.from(document.querySelectorAll('[data-act="addon-ask"]')).map((b) => b.dataset.key + ':' + b.textContent), done: Array.from(document.querySelectorAll('.addon-done')).map((d) => d.dataset.done + ':' + d.textContent),
+      link: ext ? { href: ext.getAttribute('href'), rel: ext.getAttribute('rel'), text: ext.textContent, icon: !!ext.querySelector('svg[aria-hidden="true"]') } : null,
+      leak: /nutrition\.coach@|frontdesk\.downtown@/.test(document.documentElement.innerHTML),
+    };
+  });
+  check('Add-ons page from the Profile (phone): the Profile tab lit, a "Profile" back link, "Your requests" first: requested Dec 20, the answer by email, cancel by emailing the gym',
+    /Profile/.test(plPage.tab) && plPage.back && plPage.title === 'Add-ons' && plPage.secs.join('|') === 'Your requests|Extras at Downtown' && plPage.mine.length === 1 &&
+    plPage.mine[0] === '1-on-1 nutrition coaching · $125 for 6 weeksRequested Dec 20 · You’ll hear back by email. To cancel, email hello.downtown@example.com.', JSON.stringify({ tab: plPage.tab, back: plPage.back, title: plPage.title, secs: plPage.secs, mine: plPage.mine }).slice(0, 600));
+  check('Add-ons page: request cards with their button (named for screen readers), the requested one says so; the massage opens its booking page in a new tab (external icon, "opens in a new tab"); no provider address on the page',
+    plPage.asks.join('|') === 'recovery-pass:Request it: Recovery pass (sauna + cold plunge), all 6 weeks|open-gym:Request it: Extra open-gym sessions' && plPage.done.join('|') === 'nutrition-coaching:Requested Dec 20' &&
+    plPage.link && plPage.link.href === 'https://dev-massage.example.com/book' && plPage.link.rel === 'noopener' && plPage.link.text === 'Book a massage: Massage, 30 minutes (opens in a new tab)' && plPage.link.icon && !plPage.leak, JSON.stringify({ asks: plPage.asks, done: plPage.done, link: plPage.link, leak: plPage.leak }).slice(0, 700));
+  await p21.click('[data-act="addon-ask"][data-key="recovery-pass"]');
+  const ask = await p21.evaluate(() => ({ text: (document.querySelector('.addon-confirm') || {}).textContent || '', focused: !!document.activeElement && document.activeElement.dataset.act === 'addon-send' && document.activeElement.dataset.key === 'recovery-pass' }));
+  check('Request it: "Send a request for …? $99. You’ll hear back by email at … Nothing is charged in the app." on the card, focus on Send request',
+    ask.text === 'Send a request for Recovery pass (sauna + cold plunge), all 6 weeks? $99. You’ll hear back by email at dana.paylink@example.com. Nothing is charged in the app.Send requestCancel' && ask.focused, JSON.stringify(ask));
+  await p21.screenshot({ path: path.join(OUT, 'paylink-05-addons-confirm.png'), fullPage: true });
+  await p21.click('[data-act="addon-cancel"]');
+  const backOut = await p21.evaluate(() => ({ open: !!document.querySelector('.addon-confirm'), focused: !!document.activeElement && document.activeElement.dataset.act === 'addon-ask' && document.activeElement.dataset.key === 'recovery-pass' }));
+  check('Cancel closes it with focus back on its button, and nothing is sent', !backOut.open && backOut.focused && (await reqTab('dana.paylink@example.com')).length === 1, JSON.stringify(backOut));
+  await p21.click('[data-act="addon-ask"][data-key="recovery-pass"]');
+  await p21.click('[data-act="addon-send"][data-key="recovery-pass"]');
+  await p21.waitForSelector('.addon-done[data-done="recovery-pass"]');
+  const sent = await p21.evaluate(() => ({ toast: (document.querySelector('.toast') || {}).textContent || '', done: document.querySelector('.addon-done[data-done="recovery-pass"]').textContent, focused: !!document.activeElement && document.activeElement.dataset.done === 'recovery-pass', mine: document.querySelectorAll('.addon-reqs .list-row').length }));
+  check('Send request: "Request sent", the card says Requested Dec 20 (focus on it), Your requests has both, and the sheet has the row',
+    sent.toast === 'Request sent' && sent.done === 'Requested Dec 20' && sent.focused && sent.mine === 2 && (await reqTab('dana.paylink@example.com')).length === 2, JSON.stringify(sent));
+  await p21.screenshot({ path: path.join(OUT, 'paylink-06-addons-requested.png'), fullPage: true });
+
+  // (4) The one-team Leaderboard and the Ask box at a gym with no coaches.
+  await p21.click('.tabbar a[href="#/leaderboard"]');
+  await p21.waitForSelector('.lb-you');
+  const lb = await p21.evaluate(() => ({ line: document.querySelector('.lb-you-name > span').textContent, place: !!document.querySelector('.lb-place'), one: (document.querySelector('.lb-oneteam') || {}).textContent || '', standings: /Team standings/.test(document.querySelector('.main').textContent) }));
+  check('Leaderboard at a one-team gym: "Team Downtown · everyone at Koda Downtown", no team place, and in place of Team standings: "Everyone at Koda Downtown is one team."',
+    lb.line === 'Team Downtown · everyone at Koda Downtown' && !lb.place && /^Everyone at Koda Downtown is one team\. See how it stacks up under All gyms\.See all gyms$/.test(lb.one) && !lb.standings, JSON.stringify(lb));
+  await p21.screenshot({ path: path.join(OUT, 'paylink-07-leaderboard-one-team.png'), fullPage: true });
+  await p21.click('.lb-oneteam [data-act="board-scope"]');
+  await p21.waitForSelector('.lb-gyms');
+  const scoped = await p21.evaluate(() => ({ on: (document.querySelector('.lb-scope .is-on') || {}).textContent, focused: !!document.activeElement && document.activeElement.dataset.scope === 'all' }));
+  check('…its button switches to All gyms (focus on the All gyms toggle)', scoped.on === 'All gyms' && scoped.focused, JSON.stringify(scoped));
+  await p21.evaluate(() => { location.hash = '#/faqs'; });
+  await p21.waitForSelector('.ask-card');
+  const askWhere = await p21.textContent('.ask-card p');
+  check('Ask a question at a gym with no coaches: "It goes straight to the Koda Downtown coaches by email."', /^It goes straight to the Koda Downtown coaches by email\. They’ll reply to dana\.paylink@example\.com\.$/.test(askWhere), askWhere);
+  // Kevin's PushPress double-pay guard: someone paying by PushPress isn't re-priced by a move.
+  await p21.goto(asUrl('dana.paylink@example.com', '#/edit/gym'));
+  await p21.waitForSelector('.gym-paid-note');
+  const guard = await p21.textContent('.gym-paid-note');
+  await p21.click('[data-act="pick-gym"][data-id="norman"]');
+  check('gym picker, a PushPress payer: "Already paid in Koda Downtown’s PushPress? You’re all set: we’ll sort it out." and no new price for Norman',
+    guard.trim() === 'Already paid in Koda Downtown’s PushPress? You’re all set: we’ll sort it out.' && !(await p21.$('.gym-price-note')), guard);
+  await c21.close();
+
+  // (5) Desktop: the Add-ons item in the sidebar, lit on its page.
+  const c22 = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  const p22 = watch(await c22.newPage());
+  await p22.goto(asUrl('dana.paylink@example.com', '#/addons'));
+  await p22.waitForSelector('.addon-reqs');
+  const deskAdd = await p22.evaluate(() => ({ items: Array.from(document.querySelectorAll('.sidebar .nav-item span:not(.od-badge)')).map((s) => s.textContent.trim()), on: (document.querySelector('.sidebar .nav-item.is-on') || {}).textContent }));
+  check('desktop sidebar: an Add-ons item before Profile at a gym with add-ons, lit on its page', deskAdd.items.join(',') === 'Today,Leaderboard,Nutrition,Koda Cookbook,Videos,FAQs,Add-ons,Profile' && /Add-ons/.test(deskAdd.on || ''), JSON.stringify(deskAdd));
+  await p22.screenshot({ path: path.join(OUT, 'paylink-08-desktop-addons.png'), fullPage: true });
+  // An add-on taken off since the page loaded: the request is refused, its card goes, and focus
+  // lands on the page's title through both repaints (the refusal, then the fresh data).
+  const ghostMe = async (route) => {
+    if (!/"action":"me"/.test(route.request().postData() || '')) return route.fallback();
+    const res = await route.fetch();
+    const data = await res.json();
+    data.me.config.gyms.filter((g) => g.id === 'downtown')[0].addOns.push({ key: 'ghost-pass', name: 'Ghost pass', price: '$10', who: 'Everyone', link: '', button: 'Request it', summary: 'Gone soon.', details: [], kind: 'request' });
+    return route.fulfill({ response: res, json: data });
+  };
+  await p22.route('**/api', ghostMe);
+  await p22.goto(asUrl('dana.paylink@example.com', '#/addons'));
+  await p22.waitForSelector('[data-act="addon-ask"][data-key="ghost-pass"]');
+  await p22.click('[data-act="addon-ask"][data-key="ghost-pass"]');
+  await p22.unroute('**/api', ghostMe);
+  await p22.click('[data-act="addon-send"][data-key="ghost-pass"]');
+  await p22.waitForSelector('.toast.is-error');
+  await p22.waitForFunction(() => !document.querySelector('[data-key="ghost-pass"]'));
+  await wait(300);
+  const gone = await p22.evaluate(() => ({ toast: (document.querySelector('.toast') || {}).textContent || '', focus: document.activeElement && (document.activeElement.id || document.activeElement.tagName), cards: document.querySelectorAll('.addon-list .card').length }));
+  check('an add-on taken off since the page loaded: "That add-on isn’t offered any more.", its card gone after the fresh data, and focus on the Add-ons title (not lost to the page)',
+    gone.toast === 'That add-on isn’t offered any more.' && gone.focus === 'addonsTitle' && gone.cards === 4 && (await reqTab('dana.paylink@example.com')).length === 2, JSON.stringify(gone));
+  await c22.close();
+
+  // (6) A remote spot at Norman (a Pay Link, no Pay Note, no add-ons): nothing to pick, "$99 by
+  // PushPress", "Pay $99 in PushPress". The page here was loaded with an add-on Norman has since
+  // taken off: the sign-up is refused (code addons), and the page reloads the gym's add-ons.
+  const c23 = await phone();
+  const p23 = watch(await c23.newPage());
+  const ghost = async (route) => {
+    if (!/"action":"config"/.test(route.request().postData() || '')) return route.fallback();
+    const res = await route.fetch();
+    const data = await res.json();
+    data.config.gyms.filter((g) => g.id === 'norman')[0].addOns = [{ key: 'ghost-pass', name: 'Ghost pass', price: '$10', who: 'Everyone', link: '', button: 'Request it', summary: 'Gone soon.', details: [], kind: 'request' }];
+    return route.fulfill({ response: res, json: data });
+  };
+  await p23.route('**/api', ghost);
+  await p23.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=norman#/'));
+  await p23.waitForSelector('[data-type="remote"]');
+  await p23.click('[data-type="remote"]');
+  await gymStep(p23, 'norman');
+  await p23.waitForSelector('.pushpress-box');
+  const rStep = await p23.evaluate(() => ({ text: document.querySelector('.flow-body').textContent, methods: document.querySelectorAll('[data-act="pay"]').length, links: document.querySelectorAll('.flow-body a[href]').length, next: document.querySelector('[data-act="next"]').disabled }));
+  check('pay-link gym, remote: no ways to pay to pick, the same PushPress box with the remote $99, no link out, no "confirmed once we see your payment"',
+    rStep.methods === 0 && rStep.links === 0 && !rStep.next && /Pay in PushPressKoda Norman takes the \$99 in its PushPress\. You’ll get the button as soon as you create your account\. Already paid there\? You’re all set\.$/.test(rStep.text) && !/confirmed once we see your payment/.test(rStep.text), JSON.stringify(rStep).slice(0, 400));
+  await p23.screenshot({ path: path.join(OUT, 'paylink-09-remote-price.png'), fullPage: true });
+  await p23.click('[data-act="next"]');
+  await joinDetails(p23, 'Remy', 'remy.paylink@example.com');
+  await p23.waitForSelector('[data-act="addon-toggle"][data-key="ghost-pass"]');
+  await p23.click('[data-act="addon-toggle"][data-key="ghost-pass"]');
+  await p23.click('[data-act="next"]');
+  await p23.waitForSelector('.review-sec');
+  const rRev = await reviewRows(p23);
+  check('Review (remote): "$99 by PushPress"', rRev.rows['Joining as'] === 'Remote participant$99 by PushPress' && /Ghost pass/.test(rRev.rows['Add-ons'] || ''), JSON.stringify(rRev.rows));
+  await p23.unroute('**/api', ghost);
+  await p23.click('[data-act="next"]');
+  await p23.waitForSelector('.form-error');
+  await p23.waitForFunction(() => /#\/join\/review$/.test(location.hash) && !document.querySelector('.review-row [data-step="addons"]'));
+  const plRefused = await p23.evaluate(() => ({ error: document.querySelector('.form-error').textContent, hash: location.hash, draft: JSON.parse(localStorage.getItem('res27.draft') || '{}').addOns, count: document.querySelector('.flow-count').textContent, signedIn: !!localStorage.getItem('res27.token') }));
+  check('an add-on taken off since the page loaded: the sign-up is refused ("The add-ons at Norman just changed…"), the gym’s add-ons reload, the pick is dropped, back on Review (Norman has no Add-ons step now)',
+    /^The add-ons at Norman just changed\. Take another look, then tap Create my account again\.$/.test(plRefused.error) && JSON.stringify(plRefused.draft) === '[]' && plRefused.count === '7 of 7' && !plRefused.signedIn, JSON.stringify(plRefused));
+  await p23.click('[data-act="next"]');
+  await p23.waitForSelector('#sheet', { timeout: 15000 });
+  const rWelcome = await p23.evaluate(() => { const s = document.getElementById('sheet'), a = s.querySelector('.pushpress-step a[data-pushpress]'); return { text: s.textContent, href: a && a.getAttribute('href'), label: a && a.textContent, note: !!s.querySelector('.pay-note'), addons: !!s.querySelector('.addons-sent') }; });
+  const remyRow = await row('remy.paylink@example.com');
+  check('…then it goes through: the welcome’s "Pay $99 in PushPress" (no Pay Note at Norman), Type Remote, Payment PushPress, Price 99, no add-on rows',
+    /One more step: pay your \$99 in Koda Norman’s PushPress\./.test(rWelcome.text) && rWelcome.href === 'https://dev-norman.pushpress.com/landing/resolutions-2027' && rWelcome.label === 'Pay $99 in PushPress (opens in a new tab)' && !rWelcome.note && !rWelcome.addons &&
+    remyRow.Type === 'Remote' && remyRow.Payment === 'PushPress' && Number(remyRow.Price) === 99 && (await reqTab('remy.paylink@example.com')).length === 0, JSON.stringify({ welcome: rWelcome, type: remyRow.Type, payment: remyRow.Payment, price: remyRow.Price }).slice(0, 500));
+  await p23.screenshot({ path: path.join(OUT, 'paylink-10-remote-welcome.png'), fullPage: true });
+  await c23.close();
+
+  // (6b) A member's page loaded before Norman's Pay Link went in (no Pay Link and no Member Price
+  // then, so no price step): the sign-up is refused (code reload), and the page reloads the gym
+  // itself and shows its new PushPress price step, with the answers kept.
+  const c24 = await phone();
+  const p24 = watch(await c24.newPage());
+  const staleGym = async (route) => {
+    if (!/"action":"config"/.test(route.request().postData() || '')) return route.fallback();
+    const res = await route.fetch();
+    const data = await res.json();
+    Object.assign(data.config.gyms.filter((g) => g.id === 'norman')[0], { payLink: '', payNote: '', memberPrice: 0 });
+    return route.fulfill({ response: res, json: data });
+  };
+  await p24.route('**/api', staleGym);
+  await p24.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=norman#/'));
+  await p24.waitForSelector('[data-type="member"]');
+  await p24.click('[data-type="member"]');
+  await gymStep(p24, 'norman');
+  await joinDetails(p24, 'Noel', 'noel.paylink@example.com');
+  await p24.waitForSelector('.review-sec');
+  await p24.unroute('**/api', staleGym);
+  await p24.click('[data-act="next"]');
+  await p24.waitForFunction(() => /#\/join\/payment$/.test(location.hash) && !!document.querySelector('.pushpress-box'));
+  const staleStep = await p24.evaluate(() => ({ error: (document.querySelector('.form-error') || {}).textContent || '', box: document.querySelector('.pushpress-box').textContent, count: document.querySelector('.flow-count').textContent, draft: JSON.parse(localStorage.getItem('res27.draft') || '{}').first, signedIn: !!localStorage.getItem('res27.token') }));
+  check('a page from before the gym’s Pay Link went in: the sign-up is refused, the page reloads the gym itself (no "Reload the page") and shows the new price step: "Koda Norman takes the $99 in its PushPress", answers kept',
+    staleStep.error === 'How Norman takes payment just changed. Take another look, then tap Create my account again.' && /^Pay in PushPressKoda Norman takes the \$99 in its PushPress\./.test(staleStep.box) &&
+    staleStep.count === '2 of 7' && staleStep.draft === 'Noel' && !staleStep.signedIn, JSON.stringify(staleStep));
+  await p24.click('[data-act="next"]');
+  await p24.waitForSelector('.review-sec');
+  const noelRev = await reviewRows(p24);
+  check('…Continue goes straight back to Review: "$99 · pay in Koda Norman’s PushPress" (no Pay Note at Norman)', noelRev.rows['Joining as'] === 'Current Koda member$99 · pay in Koda Norman’s PushPress' && !noelRev.rows['Add-ons'], JSON.stringify(noelRev.rows));
+  await p24.click('[data-act="next"]');
+  await p24.waitForSelector('#sheet', { timeout: 15000 });
+  const noelRow = await row('noel.paylink@example.com');
+  check('…and then it goes through: Type Member, Payment PushPress, Price 99', noelRow.Type === 'Member' && noelRow.Payment === 'PushPress' && Number(noelRow.Price) === 99, JSON.stringify({ type: noelRow.Type, payment: noelRow.Payment, price: noelRow.Price }));
+  await c24.close();
+
+  // (7) A remote spot at Downtown doesn't see its Members-only add-on; a member moving to Downtown
+  // from Iron View is told its price there and that they're on Team Downtown.
+  const rae = await api({ action: 'register', gym: 'downtown', memberType: 'remote', payment: 'pushpress', price: 99, first: 'Rae', last: 'Paylink', email: 'rae.paylink@example.com', password: 'koda2027', shirt: 'tee', size: 'M', setup: GYM_SETUP });
+  await signUp('ironview', 'Milo', 'milo.paylink@example.com', 'Thunder');
+  const c25 = await phone();
+  const p25 = watch(await c25.newPage());
+  await p25.goto(asUrl('rae.paylink@example.com', '#/addons'));
+  await p25.waitForSelector('.addon-list');
+  const raeKeys = await p25.evaluate(() => Array.from(document.querySelectorAll('.addon-list .card')).map((c) => { const b = c.querySelector('[data-act="addon-ask"]'); return b ? b.dataset.key : c.querySelector('.addon-name').textContent; }));
+  check('a remote spot at Downtown: the Members-only add-on (extra open-gym sessions) isn’t offered', rae.ok && raeKeys.indexOf('open-gym') < 0 && raeKeys.indexOf('recovery-pass') >= 0 && raeKeys.indexOf('nutrition-coaching') >= 0 && raeKeys.length === 3, JSON.stringify(raeKeys));
+  await p25.goto(asUrl('milo.paylink@example.com', '#/edit/gym'));
+  await p25.waitForSelector('.gym-tile');
+  await p25.click('[data-act="pick-gym"][data-id="downtown"]');
+  const moveNote = await p25.textContent('.gym-price-note');
+  check('gym picker, a member moving to a pay-link gym: "At Koda Downtown, Resolutions is $99 for members, paid in its PushPress."', moveNote.trim() === 'At Koda Downtown, Resolutions is $99 for members, paid in its PushPress.', moveNote);
+  await p25.click('[data-act="save-edit"]');
+  await p25.waitForSelector('.toast');
+  const plMoveToast = await p25.textContent('.toast');
+  const milo = await row('milo.paylink@example.com');
+  check('saving the move into a one-team gym: "Your team was Iron View’s, so it’s cleared. You’re on Team Downtown now."; the sheet: Price 99, Payment PushPress, Team blank',
+    plMoveToast === 'Saved. Your gym is Koda Downtown. Your team was Iron View’s, so it’s cleared. You’re on Team Downtown now.' && Number(milo.Price) === 99 && milo.Payment === 'PushPress' && !String(milo.Team || ''), JSON.stringify({ toast: plMoveToast, price: milo.Price, payment: milo.Payment, team: milo.Team }));
+  await c25.close();
+
+  // (8) A gym offering eleven request add-ons (as this page sees Norman's): a sign-up picks up to
+  // ten, the server's limit, and the eleventh says so, rather than the server refusing Create my
+  // account with "just changed" again and again (review, 12/8/2026).
+  const c26 = await phone();
+  const p26 = watch(await c26.newPage());
+  const eleven = async (route) => {
+    if (!/"action":"config"/.test(route.request().postData() || '')) return route.fallback();
+    const res = await route.fetch();
+    const data = await res.json();
+    data.config.gyms.filter((g) => g.id === 'norman')[0].addOns = Array.from({ length: 11 }, (_, i) => ({ key: 'extra-' + i, name: 'Extra ' + i, price: '$' + (10 + i), who: 'Everyone', link: '', button: 'Request it', summary: '', details: [], kind: 'request' }));
+    return route.fulfill({ response: res, json: data });
+  };
+  await p26.route('**/api', eleven);
+  await p26.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=norman#/'));
+  await p26.waitForSelector('[data-type="member"]');
+  await p26.click('[data-type="member"]');
+  await gymStep(p26, 'norman');
+  await p26.waitForSelector('.pushpress-box');
+  await p26.click('[data-act="next"]');
+  await joinDetails(p26, 'Tina', 'tina.paylink@example.com');
+  await p26.waitForSelector('[data-act="addon-toggle"][data-key="extra-10"]');
+  for (let i = 0; i < 11; i++) await p26.click(`[data-act="addon-toggle"][data-key="extra-${i}"]`);
+  const capped = await p26.evaluate(() => ({
+    pressed: Array.from(document.querySelectorAll('[data-act="addon-toggle"][aria-pressed="true"]')).map((b) => b.dataset.key),
+    toast: (document.querySelector('.toast') || {}).textContent || '',
+    focused: !!document.activeElement && document.activeElement.dataset.key === 'extra-10',
+    draft: JSON.parse(localStorage.getItem('res27.draft') || '{}').addOns,
+    next: document.querySelector('[data-act="next"]').textContent,
+  }));
+  check('eleven request add-ons at a gym: ten can be picked; the eleventh stays off with focus on it, and "You can ask for up to 10 add-ons when you sign up. Add more later from Profile › Add-ons."',
+    capped.pressed.length === 10 && capped.pressed.indexOf('extra-10') < 0 && capped.draft.length === 10 && capped.focused && capped.next === 'Continue' &&
+    capped.toast === 'You can ask for up to 10 add-ons when you sign up. Add more later from Profile › Add-ons.', JSON.stringify(capped));
+  await p26.click('[data-act="addon-toggle"][data-key="extra-0"]');
+  await p26.click('[data-act="addon-toggle"][data-key="extra-10"]');
+  const swapped = await p26.evaluate(() => JSON.parse(localStorage.getItem('res27.draft') || '{}').addOns);
+  check('…taking one off makes room for another', swapped.length === 10 && swapped.indexOf('extra-0') < 0 && swapped.indexOf('extra-10') >= 0, JSON.stringify(swapped));
+  await p26.unroute('**/api', eleven);
+  await c26.close();
   await browser.close();
 
   check('no page errors', errors.length === 0, errors.slice(0, 5).join(' | '));

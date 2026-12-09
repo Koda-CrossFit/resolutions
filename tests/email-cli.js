@@ -2,7 +2,8 @@
 
 /**
  * dev/live.js's six-gym and daily-email commands (gyms, set-gym, email-preview, email-send,
- * email-triggers) and the dev server's /dev/run-daily and /dev/email-off, run for real against the
+ * email-triggers), its add-on commands (addons-load, addons, addons-resend, addons-test: 1.10.0)
+ * and the dev server's /dev/run-daily and /dev/email-off, run for real against the
  * LOCAL dev server (never the live backend; every live.js run is preloaded with local-only-guard.js).
  *   node dev/server.js   (port 8790), then:   node tests/email-cli.js   (it resets that server)
  *   Another port: BASE=http://localhost:8796 node tests/email-cli.js
@@ -10,6 +11,7 @@
 
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const BASE = process.env.BASE || 'http://localhost:8790';
@@ -59,9 +61,12 @@ const join = (email, gym, extra) => api(Object.assign({ action: 'register', gym,
     /Downtown \(downtown\)[^\n]*NO ADDRESS/.test(r.out) && /pays by Venmo @kevin-schuetz-5, Zelle kodaironview@gmail\.com, card \(NO LINK YET: email card payers a secure link\)/.test(r.out) &&
     /\$99 remote · pays by card \(NO LINK YET: email card payers a secure link\) · members pay nothing in the app · coaches: none/.test(r.out) && !/NOTHING YET/.test(r.out) && !/spouses/.test(r.out) && /Daily email: off · provider mailapp/.test(r.out), r.out);
   // Member price + spouse discount (1.9.0, Kevin 12/5/2026: "Zen Planner, like 2026"): one Gyms-tab cell at a time.
+  // (1.10.0) Member Billing first: a Member Price needs a way to pay (a Pay Link or Member Billing).
+  r = cli(['gym-set', 'ironview', 'Member Price', '99']);
+  check('gym-set refuses a Member Price before the gym has a Pay Link or Member Billing (exit 1)', r.code === 1 && /Set the gym’s Pay Link \(or Member Billing\) first/.test(r.out), r.out);
+  cli(['gym-set', 'ironview', 'member billing', 'Zen Planner']);
   r = cli(['gym-set', 'ironview', 'Member Price', '99']);
   check('gym-set sets one Gyms-tab cell and says what it was', r.code === 0 && /ironview · Member Price: \(blank\) → 99/.test(r.out), r.out);
-  cli(['gym-set', 'ironview', 'member billing', 'Zen Planner']);
   cli(['gym-set', 'ironview', 'Spouse Discount', '50%']);
   r = cli(['gyms']);
   check('…and gyms shows Iron View’s member price, where it’s charged and the spouse discount (the other gyms unchanged)',
@@ -237,6 +242,77 @@ const join = (email, gym, extra) => api(Object.assign({ action: 'register', gym,
   check('a hand send in the afternoon where nothing went out: the day is open again, and it says to send it by hand (not "the next run before noon")', r.code === 0 && /Sent 0, failed 3 \(okc, 2027-01-15\)\. None of it went out, so the day is open again: send it by hand: node dev\/live\.js email-send okc --date=2027-01-15 --yes/.test(r.out) && !/next run before noon/.test(r.out), r.out);
   cli(['email-triggers', 'off']);
   await get('/dev/resend?off=1');
+
+  // Pay links, one-team gyms and add-ons (1.10.0, Kevin 12/8/2026). The add-ons file holds the
+  // providers' addresses, so live.js never prints anything from it, and the backend only says where
+  // requests go in words.
+  await get('/dev/reset');
+  await api({ action: 'adminSetup', key: KEY, settings: { welcome_email: false } });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'res27-addons-'));
+  const PROVIDER = 'nutrition.coach@example.com';
+  const addOnsFile = path.join(dir, 'addons.json');
+  fs.writeFileSync(addOnsFile, JSON.stringify({ rows: [
+    { gym: 'All', key: 'recovery-pass', addOn: 'Recovery pass', price: '$99' },
+    { gym: 'downtown', key: 'nutrition', addOn: 'Nutrition coaching', price: '$125 for 6 weeks', notify: PROVIDER },
+    { gym: 'downtown', key: 'massage', addOn: 'Massage', price: '$45', link: 'https://massage.example.com/book' },
+  ] }, null, 2));
+  const badFile = path.join(dir, 'bad.json');
+  fs.writeFileSync(badFile, '{\n  "rows": [\n    { "gym": "okc", "notify": "' + PROVIDER + '" x }\n  ]\n}\n');
+  r = cli(['addons-load', badFile]);
+  check('addons-load: a file that isn’t JSON says which line, and nothing from the file (exit 1)', r.code === 1 && /bad\.json is not valid JSON \(line 3\)\. Nothing was sent\./.test(r.out) && !r.out.includes(PROVIDER), r.out);
+  r = cli(['addons-load', addOnsFile, '--dry']);
+  check('addons-load --dry: each gym’s list and what changes, where requests go in words; nothing is written',
+    r.code === 0 && /Would load 3 row\(s\)/.test(r.out) && /downtown: 3 add-ons · added recovery-pass, nutrition, massage/.test(r.out) && /- Nutrition coaching · request, emailed to its Notify Email · everyone {2}\[nutrition\]/.test(r.out) &&
+    /okc: 1 add-on · added recovery-pass/.test(r.out) && !r.out.includes(PROVIDER) && (await rows('Add-ons')).length === 0, r.out);
+  r = cli(['addons-load', addOnsFile]);
+  check('addons-load writes the tab', r.code === 0 && /Loaded 3 row\(s\)/.test(r.out) && (await rows('Add-ons')).length === 3 && !r.out.includes(PROVIDER), r.out);
+  await join('dee@example.com', 'downtown', { addOns: ['nutrition', 'recovery-pass'] });
+  r = cli(['addons']);
+  check('addons: each gym’s add-ons, where requests go (in words) and how many so far',
+    r.code === 0 && /Downtown \(downtown\): 3 add-ons\n {6}- Recovery pass · \$99 · request, emailed to Settings’ contact_email [^\n]* · everyone · 1 request {2}\[recovery-pass\]/.test(r.out) &&
+    /- Nutrition coaching · \$125 for 6 weeks · request, emailed to its Notify Email · everyone · 1 request/.test(r.out) && /- Massage · \$45 · link \(opens its page; nothing is recorded\)/.test(r.out) &&
+    /Iron View \(ironview\): 1 add-on\n {6}- Recovery pass · \$99 · request, emailed to the gym’s Contact Email/.test(r.out) && !r.out.includes(PROVIDER), r.out);
+  // Nowhere to send one: no Notify Email, no Contact Email at OKC, and contact_email cleared.
+  cli(['setting', 'contact_email', '--clear']);
+  await join('eli@example.com', 'okc', { addOns: ['recovery-pass'] });
+  r = cli(['addons-resend']);
+  check('addons-resend lists the requests whose email didn’t go, with the code --yes needs',
+    r.code === 0 && /1 add-on request\(s\) whose email didn’t go:\n {2}- eli Cli <eli@example\.com> · okc · Recovery pass · NOT SENT \(no address\) · to NOWHERE/.test(r.out) && /Nothing sent\. To send exactly these: node dev\/live\.js addons-resend --yes=[0-9a-f]{6}/.test(r.out), r.out);
+  const resendCode = (/--yes=([0-9a-f]{6})/.exec(r.out) || [])[1];
+  cli(['gym-set', 'okc', 'Contact Email', 'hello.okc@example.com']);
+  r = cli(['addons-resend', '--yes=abcdef']);
+  check('…a code that isn’t the list’s sends nothing (exit 1)', r.code === 1 && /The list changed since you looked/.test(r.out), r.out);
+  await get('/dev/emails?clear=1');
+  r = cli(['addons-resend', '--yes=' + resendCode]);
+  mail = await get('/dev/emails?clear=1');
+  check('…and --yes=<code> sends exactly that list, to where it goes now',
+    r.code === 0 && /Sent 1, in 1 email group\(s\)\./.test(r.out) && mail.length === 1 && mail[0].to === 'hello.okc@example.com' && mail[0].subject === '[OKC] Add-on request: Recovery pass · eli Cli' && (await rows('Add-on Requests')).every((x) => x.Emailed === 'Sent'), r.out);
+  r = cli(['addons-test', 'downtown', 'nutrition']);
+  mail = await get('/dev/emails?clear=1');
+  check('addons-test sends one sample marked TEST to where that add-on’s requests go, and says where in words',
+    r.code === 0 && /Sent a sample request for Nutrition coaching \(downtown\), marked TEST, to its Notify Email\. Nothing was written to the tabs\./.test(r.out) && !r.out.includes(PROVIDER) && mail.length === 1 && mail[0].to === PROVIDER && /^\[TEST\] \[Downtown\] Add-on request: Nutrition coaching · Sample Person$/.test(mail[0].subject), r.out);
+  r = cli(['addons-test', 'downtown', 'massage']);
+  check('…but not for a link add-on (exit 1)', r.code === 1 && /That one is a link add-on/.test(r.out), r.out);
+  // A Pay Link: copied out of Gmail it's a Google redirect, stored as the link inside it.
+  r = cli(['gym-set', 'downtown', 'Pay Link', 'https://www.google.com/url?q=https%3A%2F%2Fdev-downtown.pushpress.com%2Flanding%2Fres27&sa=D']);
+  check('gym-set Pay Link stores the link inside a Google redirect, and says so', r.code === 0 && /downtown · Pay Link: \(blank\) → https:\/\/dev-downtown\.pushpress\.com\/landing\/res27\n/.test(r.out) && /That was a Google redirect link/.test(r.out), r.out);
+  r = cli(['gym-set', 'downtown', 'Pay Link', 'https://example.com/pay']);
+  check('…and refuses a link that isn’t a PushPress one (exit 1)', r.code === 1 && /Pay Link needs the gym’s PushPress checkout link/.test(r.out), r.out);
+  cli(['gym-set', 'downtown', 'Pay Note', 'PushPress adds sales tax.']);
+  cli(['gym-set', 'downtown', 'One Team', 'yes']);
+  r = cli(['gym-set', 'downtown', 'Member Price', '99']);
+  check('…after which Member Price goes in', r.code === 0 && /downtown · Member Price: \(blank\) → 99/.test(r.out), r.out);
+  await get('/dev/gym?gym=norman&col=' + encodeURIComponent('Pay Link') + '&value=' + encodeURIComponent('http://koda-norman.pushpress.com/x'));
+  r = cli(['gyms']);
+  check('gyms: a gym with a Pay Link pays by PushPress (its host and note), members in PushPress, one team, its add-ons; a Pay Link typed wrong is flagged',
+    r.code === 0 && /Downtown \(downtown\)[^\n]*\n[^\n]*pays by PushPress \(dev-downtown\.pushpress\.com\) with the note "PushPress adds sales tax\." · \$99 members \(paid in PushPress\)[^\n]* · one team · 3 add-ons \(2 requested\)\n/.test(r.out) &&
+    /Norman \(norman\)[^\n]*\n[^\n]*pays by card \(NO LINK YET[^\n]*\n {6}! Its Pay Link isn’t a clean https:\/\/ pushpress\.com link/.test(r.out), r.out);
+  await join('rob@example.com', 'downtown', { memberType: 'remote', payment: 'pushpress', price: 99 });
+  r = cli(['set-gym', 'rob@example.com', 'okc']);
+  check('set-gym away from a PushPress gym before Paid is marked: not re-priced, and says why', r.code === 0 && /Not re-priced: they pay by PushPress at downtown and aren’t marked paid/.test(r.out) && /"pushPressHold": true/.test(r.out), r.out);
+  r = cli(['gym-set', 'downtown', 'Pay Link', '--clear']);
+  check('gym-set: clearing the Pay Link a Member Price relies on warns', r.code === 0 && /Warning: Downtown still has a Member Price, but now no Pay Link or Member Billing/.test(r.out), r.out);
+  fs.rmSync(dir, { recursive: true, force: true });
 
   if (fs.existsSync(PREVIEWS)) for (const f of fs.readdirSync(PREVIEWS)) if (!made.has(f)) fs.unlinkSync(path.join(PREVIEWS, f));
   await get('/dev/time?clear=1');

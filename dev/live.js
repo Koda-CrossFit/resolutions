@@ -41,6 +41,18 @@
  *                                                      own email, or the gym's common one: for a test send)
  *   node dev/live.js email-triggers [on|off]          (the hourly trigger: each gym's goes on the first run
  *                                                      past email_hour in its own time zone)
+ * Pay links, one-team gyms and add-ons (1.10.0, 12/8/2026):
+ *   node dev/live.js addons-load <file.json> [--dry]  (the whole Add-ons tab from the file's "rows":
+ *                                                      content/private/addons-2027.json, the one place
+ *                                                      they're kept; --dry shows what would change)
+ *   node dev/live.js addons                           (each gym's add-ons: price, link or request, who,
+ *                                                      where requests are emailed, how many so far)
+ *   node dev/live.js addons-resend [--yes=<code>]     (add-on emails that didn't go: lists them with a
+ *                                                      code; --yes=<code> sends exactly that list)
+ *   node dev/live.js addons-test <gym> <key>          (one sample request marked TEST, to wherever that
+ *                                                      add-on's requests go)
+ * Where requests go is only ever printed as words (its Notify Email, the gym's Contact Email...):
+ * the backend never sends the addresses of the people who run add-ons.
  * Exits 1 when the backend says no (ok: false), so a failed step stops anything chained after it.
  * Tests point it at a local dev server with RES27_URL=http://localhost:8790/api and RES27_ADMIN_KEY.
  */
@@ -159,7 +171,71 @@ const COMMANDS = {
   'email-preview': { words: [1, 2], flags: ['--date'] },
   'email-send': { words: [1, 1], flags: ['--yes', '--date', '--force', '--to'] },
   'email-triggers': { words: [0, 1], flags: [] },
+  'addons-load': { words: [1, 1], flags: ['--dry'] },
+  addons: { words: [0, 0], flags: [] },
+  'addons-resend': { words: [0, 0], flags: ['--yes'] },
+  'addons-test': { words: [2, 2], flags: [] },
 };
+
+// Where an add-on's requests are emailed, as the backend says it (never the address).
+const NOTIFY_WORDS = {
+  set: 'its Notify Email',
+  'gym contact': 'the gym’s Contact Email (it has no Notify Email)',
+  'settings contact': 'Settings’ contact_email (no Notify Email, and the gym has no Contact Email)',
+  invalid: 'the gym’s contact: its Notify Email ISN’T VALID (fix it in the add-ons file)',
+  none: 'NOWHERE: no Notify Email, gym Contact Email or contact_email',
+};
+const notifyWords = (word) => NOTIFY_WORDS[word] || word || '?';
+
+/**
+ * The line a JSON mistake is on. JSON.parse's own message can quote the text around it, which in
+ * the add-ons file could be someone's address, so only the line number is ever printed.
+ */
+function jsonErrorLine(text, e) {
+  const said = /\(line (\d+) column \d+\)/.exec(String(e && e.message));
+  if (said) return Number(said[1]);
+  const lines = text.split('\n');
+  if (/Unexpected end of JSON input/.test(String(e && e.message))) return lines.length;
+  // "Unexpected token" says no position: read more and more lines until the mistake is in them
+  // (before that, the text only runs out early: a line can't end inside a JSON string or word).
+  for (let n = 1; n <= lines.length; n++) {
+    const part = lines.slice(0, n).join('\n');
+    try {
+      JSON.parse(part);
+    } catch (err) {
+      const at = /at position (\d+)/.exec(err.message);
+      if (/Unexpected end of JSON input/.test(err.message) || (at && Number(at[1]) >= part.length)) continue;
+      return n;
+    }
+  }
+  return 0;
+}
+
+/** The add-ons file's rows. Nothing from the file is printed: it holds the providers' addresses. */
+function readAddOnsFile(file) {
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+  } catch (e) {
+    throw new Error('Can’t read ' + file + ' (' + (e.code || 'error') + ')');
+  }
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (e) {
+    const line = jsonErrorLine(text, e);
+    throw new Error(file + ' is not valid JSON' + (line ? ' (line ' + line + ')' : '') + '. Nothing was sent.');
+  }
+  if (!data || !Array.isArray(data.rows)) throw new Error(file + ' needs a "rows" list, like { "rows": [ { "gym": "okc", "addOn": "Recovery pass" } ] }. Nothing was sent.');
+  return data.rows;
+}
+
+/** One gym's add-ons as addons-load and addons print them. */
+function printAddOn(x) {
+  const how = x.kind === 'link' ? 'link (opens its page; nothing is recorded)' : 'request, emailed to ' + notifyWords(x.notify);
+  const count = x.requests === undefined || x.kind === 'link' ? '' : ' · ' + x.requests + ' request' + (x.requests === 1 ? '' : 's');
+  console.log('      - ' + x.name + (x.price !== undefined ? ' · ' + (x.price || 'no price') : '') + ' · ' + how + ' · ' + (x.who === 'Members' ? 'members only' : 'everyone') + count + '  [' + x.key + ']');
+}
 
 // Since 11/23/2026 each gym has these on the Gyms tab; the Settings values only started Iron View's row.
 const MOVED_TO_GYMS = { venmo: 'Venmo', zelle: 'Zelle', card_url: 'Card URL', coaches: 'Coaches', coach_emails: 'Coach Emails' };
@@ -179,14 +255,28 @@ function previewFile(gym, date, email) {
  * until the gym's Card URL is in, its card payers are told we'll email them a secure link.
  */
 function printGym(g, counts) {
-  const pay = [g.venmo ? 'Venmo ' + g.venmo : '', g.zelle ? 'Zelle ' + g.zelle : '', g.cardUrl ? 'card (checkout link)' : 'card (NO LINK YET: email card payers a secure link)'].filter(Boolean);
   const c = counts || {};
+  // (1.10.0) A gym with a Pay Link takes the $99 in its own PushPress, members and remote alike, and
+  // nothing else (Kevin, 12/8/2026).
+  let host = '';
+  try {
+    host = g.payLink ? new globalThis.URL(g.payLink).host : '';
+  } catch (e) {
+    host = '?';
+  }
+  const pay = g.payLink
+    ? ['PushPress (' + host + ')' + (g.payNote ? ' with the note "' + g.payNote + '"' : '')]
+    : [g.venmo ? 'Venmo ' + g.venmo : '', g.zelle ? 'Zelle ' + g.zelle : '', g.cardUrl ? 'card (checkout link)' : 'card (NO LINK YET: email card payers a secure link)'].filter(Boolean);
   console.log('  ' + g.short + ' (' + g.id + ') · ' + g.name + ' · ' + (g.city || '?') + (g.address ? ' · ' + g.address : ' · NO ADDRESS'));
   // (1.9.0) Members: the gym's Member Price on the card on file in its Member Billing system, or nothing.
-  const members = g.memberPrice ? '$' + g.memberPrice + ' members (charged in ' + (g.memberBilling || 'the gym account') + ')' : 'members pay nothing in the app';
+  const members = g.memberPrice ? '$' + g.memberPrice + ' members (' + (g.payLink ? 'paid in PushPress' : 'charged in ' + (g.memberBilling || 'the gym account')) + ')' : 'members pay nothing in the app';
+  const addOns = Array.isArray(g.addOns) ? ' · ' + (g.addOns.length ? g.addOns.length + ' add-on' + (g.addOns.length === 1 ? '' : 's') : 'no add-ons') + (c.requests ? ' (' + c.requests + ' requested)' : '') : '';
   console.log('      ' + (c.people || 0) + ' people' + (c.test ? ' + ' + c.test + ' test' : '') + ' · daily email on ' + (c.dailyOn || 0) + ', off ' + (c.dailyOff || 0) + (c.badEmail ? ', ' + c.badEmail + ' skipped (address not valid)' : '') +
     ' · $' + g.remotePrice + ' remote · pays by ' + pay.join(', ') + ' · ' + members + (g.spouseDiscount ? ' · spouses ' + g.spouseDiscount + '% off' : '') +
-    ' · coaches: ' + (g.coaches.length ? g.coaches.join(', ') : 'none (no ranking step)') + ' · questions to ' + (g.contactEmail || '?'));
+    ' · coaches: ' + (g.coaches.length ? g.coaches.join(', ') : 'none (no ranking step)') + ' · questions to ' + (g.contactEmail || '?') + (g.oneTeam ? ' · one team' : '') + addOns);
+  // A Pay Link typed on the sheet that isn't a clean https:// pushpress.com link isn't used: the gym
+  // still pays the old ways until it's fixed.
+  if (c.payLink === 'invalid') console.log('      ! Its Pay Link isn’t a clean https:// pushpress.com link, so it isn’t used (people there pay the old ways): node dev/live.js gym-set ' + g.id + ' "Pay Link" <the gym’s PushPress link>');
 }
 
 (async () => {
@@ -202,7 +292,7 @@ function printGym(g, counts) {
     const [name, value] = arg.split(/=(.*)/s);
     if (spec.flags.indexOf(name) < 0) throw new Error(cmd + ' doesn’t take ' + name + (spec.flags.length ? ' (it takes ' + spec.flags.join(', ') + ')' : ''));
     // A switch is on by being there: --overwrite=false would read as "on", so a value is refused.
-    if (['--overwrite', '--force', '--clear'].indexOf(name) >= 0 && value !== undefined) throw new Error(name + ' takes no value: leave it out for "no"');
+    if (['--overwrite', '--force', '--clear', '--dry'].indexOf(name) >= 0 && value !== undefined) throw new Error(name + ' takes no value: leave it out for "no"');
     if (name === '--welcome' && !/^(true|false)$/i.test(value || '')) throw new Error('--welcome needs =true or =false');
     // email-send's --yes is a plain switch (sending can't be undone either way, so there's no list code).
     if (name === '--yes' && cmd === 'email-send' && value !== undefined) throw new Error('--yes takes no value here: email-send <gym> --yes');
@@ -221,9 +311,10 @@ function printGym(g, counts) {
   if (cmd === 'setup') {
     // The deploy step before the front end: an older backend still live (update-deployment pointed
     // at the wrong version) would say ok here without adding the new columns (1.9.0: Price, Spouse,
-    // and the Gyms tab's Member Price, Member Billing and Spouse Discount), and the page would then
-    // go out against it.
-    await needVersion(1, 9, 'setup for this front end (member price and spouse discount)');
+    // and the Gyms tab's Member Price, Member Billing and Spouse Discount; 1.10.0: the Gyms tab's
+    // Pay Link, Pay Note and One Team, Participants' Add-ons, and the Add-ons and Add-on Requests
+    // tabs), and the page would then go out against it.
+    await needVersion(1, 10, 'setup for this front end (pay links, one-team gyms and add-ons)');
     const settings = flags['--welcome'] !== undefined ? { welcome_email: /^true$/i.test(flags['--welcome']) } : undefined;
     out = await post({ action: 'adminSetup', key, settings });
   } else if (cmd === 'setting') {
@@ -342,7 +433,9 @@ function printGym(g, counts) {
     } else {
       const st = await post({ action: 'adminSetType', key, email: keepEmail, participantType: 'Member', clearPractice: true });
       if (!st.ok || st.type !== 'Member') throw new Error('Could not set ' + keepEmail + ' to Member (' + (st.error || JSON.stringify(st)) + '). Nothing was deleted.');
-      console.log('Kept ' + keepEmail + ': ' + st.was + ' → Member' + (st.cleared ? ', cleared ' + st.cleared.days + ' practice day(s) and ' + st.cleared.checkins + ' Check-ins row(s)' : '') + '.');
+      // (1.10.0) Their practice add-on requests go too (said only when there were some).
+      const cleared = st.cleared ? [st.cleared.days + ' practice day(s)', st.cleared.checkins + ' Check-ins row(s)'].concat(st.cleared.addOns ? [st.cleared.addOns + ' test add-on request(s)'] : []) : [];
+      console.log('Kept ' + keepEmail + ': ' + st.was + ' → Member' + (cleared.length ? ', cleared ' + cleared.slice(0, -1).join(', ') + ' and ' + cleared[cleared.length - 1] : '') + '.');
       const purge = await post({ action: 'adminPurgeTests', key, keep: [keepEmail], ids: list.people.map((p) => p.id) });
       if (!purge.ok) throw new Error('The purge refused: ' + purge.error + ' (' + keepEmail + ' is a Member now; run end-beta again to see the list).');
       if (purge.people.length !== list.people.length) throw new Error('Deleted ' + purge.people.length + ' of ' + list.people.length + ': run end-beta again to see who is left.');
@@ -395,6 +488,8 @@ function printGym(g, counts) {
     // Their Team and Coach were for the old gym, so the move clears them: Kevin sets the new ones.
     const left = [out.teamCleared ? 'Team ' + out.teamCleared : '', out.coachCleared ? 'Coach ' + out.coachCleared : ''].filter(Boolean);
     if (out.ok && left.length) console.log('Cleared ' + left.join(' and ') + ' (they were for the old gym): set the new ones on Participants.');
+    // (1.10.0) The double-pay guard: they may have paid at the old gym's PushPress already.
+    if (out.ok && out.pushPressHold) console.log('Not re-priced: they pay by PushPress at ' + out.was + ' and aren’t marked paid, so they may have paid there already. Their Notes say so and the summary’s priceCheck lists them: check before charging, then mark Paid (or set-gym them again to put them on the new gym’s price).');
   } else if (cmd === 'gym-set') {
     // One cell of a gym's row on the Gyms tab, as if typed there (1.9.0): e.g.
     //   node dev/live.js gym-set ironview "Member Price" 99
@@ -404,6 +499,9 @@ function printGym(g, counts) {
     if (c !== undefined && flags['--clear']) throw new Error('gym-set takes a value or --clear, not both');
     out = await post({ action: 'adminGymSet', key, gym: a, column: b, value: flags['--clear'] ? '' : c });
     if (out.ok) console.log(out.gym + ' · ' + out.column + ': ' + (out.was || '(blank)') + ' → ' + (out.value || '(blank)'));
+    // (1.10.0) A link copied out of Gmail or a Doc is a Google redirect: the link inside it is stored.
+    if (out.ok && out.unwrapped) console.log('That was a Google redirect link (copied from an email or a Doc), so the link inside it was stored.');
+    if (out.ok && out.warning) console.log('Warning: ' + out.warning);
   } else if (cmd === 'email-preview') {
     await needVersion(1, 8, 'email-preview');
     const r = await post({ action: 'adminEmailPreview', key, gym: a, email: b, date: flags['--date'] });
@@ -482,6 +580,65 @@ function printGym(g, counts) {
     if (a !== undefined && a !== 'on' && a !== 'off') throw new Error('email-triggers takes on, off, or nothing (to list them)');
     out = await post({ action: 'adminEmailTriggers', key, on: a === 'on' ? true : a === 'off' ? false : undefined });
     if (out.ok && out.on) console.log('The daily email runs every hour: each gym’s goes on the first run past ' + out.hour + ':00 in its own time zone (' + (out.zones || []).join(', ') + ').');
+  } else if (cmd === 'addons-load') {
+    // (1.10.0) The whole Add-ons tab from the file (content/private/addons-2027.json, git-ignored:
+    // it holds the providers' addresses). Every row is checked before anything is written.
+    await needVersion(1, 10, 'addons-load');
+    const rows = readAddOnsFile(a);
+    const dry = !!flags['--dry'];
+    out = await post({ action: 'adminAddOns', key, rows, dryRun: dry });
+    if (out.ok) {
+      console.log((dry ? 'Would load ' : 'Loaded ') + out.rows + ' row(s). Each gym’s add-ons' + (dry ? ' after it' : ' now') + ':');
+      Object.keys(out.byGym).forEach((id) => {
+        const g = out.byGym[id];
+        const changes = [['added', g.added], ['removed', g.removed], ['changed', g.changed], ['hidden', g.hidden]].filter((x) => x[1].length).map((x) => x[0] + ' ' + x[1].join(', '));
+        console.log('  ' + id + ': ' + (g.count ? g.count + ' add-on' + (g.count === 1 ? '' : 's') : 'none') + (changes.length ? ' · ' + changes.join(' · ') : ' · no change'));
+        g.list.forEach(printAddOn);
+      });
+      out = { ok: true, dryRun: dry || undefined, rows: out.rows, byGym: Object.fromEntries(Object.keys(out.byGym).map((id) => [id, out.byGym[id].count])) };
+      if (dry) out.note = 'Nothing written. To load it: node dev/live.js addons-load ' + a;
+    } else if (out.errors) {
+      console.log('Nothing was written. Fix these rows in ' + a + ' (row 1 is the first in "rows"):');
+      out.errors.forEach((e) => console.log('  ! ' + e));
+      out = { ok: false, code: out.code, error: out.errors.length + ' row problem(s); nothing written' };
+    }
+  } else if (cmd === 'addons') {
+    await needVersion(1, 10, 'addons');
+    out = await post({ action: 'adminAddOnList', key });
+    if (out.ok) {
+      console.log('Add-ons by gym (as people there see them):');
+      out.gyms.forEach((g) => {
+        console.log('  ' + g.short + ' (' + g.id + '): ' + (g.addOns.length ? g.addOns.length + ' add-on' + (g.addOns.length === 1 ? '' : 's') : 'none'));
+        g.addOns.forEach(printAddOn);
+        g.hidden.forEach((h) => console.log('      (not shown) ' + h.name + ': ' + h.why + '  [' + h.key + ']'));
+      });
+      if (out.problems.length) {
+        console.log('Rows on the Add-ons tab the app can’t use (load the file again to replace hand edits):');
+        out.problems.forEach((p) => console.log('  ! ' + p));
+      }
+      out = { ok: true, addOns: out.gyms.reduce((n, g) => n + g.addOns.length, 0), requests: out.gyms.reduce((n, g) => n + g.addOns.reduce((m, x) => m + (x.requests || 0), 0), 0), problems: out.problems.length };
+    }
+  } else if (cmd === 'addons-resend') {
+    // Like purge-tests: the list first, with a code; --yes=<code> sends exactly that list (if a
+    // request came in or went out in between, nothing is sent). Kevin's send skips the hourly limit.
+    await needVersion(1, 10, 'addons-resend');
+    const list = await post({ action: 'adminAddOnResend', key, dryRun: true });
+    if (!list.ok) throw new Error('listing the add-on emails that didn’t go failed: ' + list.error);
+    const items = list.requests.map((r) => ({ id: r.key }));
+    if (flags['--yes']) confirmCode(flags['--yes'], items, 'node dev/live.js addons-resend');
+    console.log((flags['--yes'] ? 'Sending ' : '') + list.requests.length + ' add-on request(s) whose email didn’t go:');
+    if (!list.requests.length) console.log('  (none)');
+    list.requests.forEach((r) => console.log('  - ' + r.name + ' <' + r.email + '> · ' + r.gym + ' · ' + r.addOn + ' · ' + r.emailed + ' · to ' + notifyWords(r.to)));
+    if (!flags['--yes']) {
+      out = { ok: true, dryRun: true, count: list.requests.length, note: list.requests.length ? 'Nothing sent. To send exactly these: node dev/live.js addons-resend --yes=' + listCode(items) : 'Nothing to send.' };
+    } else {
+      out = await post({ action: 'adminAddOnResend', key, keys: list.requests.map((r) => r.key) });
+      if (out.ok) console.log('Sent ' + out.sent + (out.notSent ? ', not sent ' + out.notSent + ' (the Log tab says why)' : '') + ', in ' + out.people + ' email group(s).');
+    }
+  } else if (cmd === 'addons-test') {
+    await needVersion(1, 10, 'addons-test');
+    out = await post({ action: 'adminAddOnTest', key, gym: a, addOn: b });
+    if (out.ok) console.log((out.sent ? 'Sent' : 'Couldn’t send') + ' a sample request for ' + out.name + ' (' + out.gym + '), marked TEST, to ' + notifyWords(out.to) + (out.failed ? ': ' + out.failed + ' not sent (the Log tab says why)' : '') + '. Nothing was written to the tabs.');
   }
   console.log(JSON.stringify(out, null, 1));
   if (out && out.ok === false) process.exitCode = 1;

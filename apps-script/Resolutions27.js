@@ -32,6 +32,16 @@
  * whose cells don't match their gym and type (a Gym or Type typed by hand), so nobody is charged
  * the wrong amount.
  *
+ * Pay links, one-team gyms and add-ons (1.10.0, Kevin 12/8/2026): a gym with a Pay Link (its own
+ * PushPress checkout, Gyms tab) takes the $99 there, from members and remote people alike, and
+ * nothing else (Payment "PushPress"; Kevin charges nobody there in Zen Planner, and the summary's
+ * payLinkUnpaid lists who hasn't been marked paid). A gym with One Team on is one team: everyone
+ * there without a typed Team is on "Team <gym>" in the app and the standings (the Team cell is
+ * never written). Add-ons are each gym's optional extras (sauna, nutrition coaching...), loaded onto
+ * the Add-ons tab from content/private/addons-2027.json with node dev/live.js addons-load: people
+ * ask for one at sign-up or from Profile, the request goes on the Add-on Requests tab and is
+ * emailed to whoever runs it there (Notify Email, which never leaves the server).
+ *
  * Data lives in its own spreadsheet, "Koda Resolutions 2027" (id in the script property
  * RES27_SHEET_ID), made by the adminSetup request. Columns are found by header name.
  *
@@ -48,7 +58,7 @@
  * everywhere") bumps Token Version, which ends every older token.
  */
 
-var RES27_VERSION = '1.9.1 (2026-12-08)';
+var RES27_VERSION = '1.10.0 (2026-12-08)';
 var RES27_TZ = 'America/Denver';
 var RES27_SHEET_PROP = 'RES27_SHEET_ID';
 var RES27_SECRET_PROP = 'RES27_SECRET';
@@ -72,6 +82,15 @@ var RES27_EMAIL_HINTS_PER_HOUR = 120;
 // account doesn't, so without it the time an answer took told them apart. (Both do the hashing.)
 var RES27_EVEN_ANSWER_MS = 2000;
 var RES27_MAIL_RESERVE = 25; // welcome/notify emails leave this many sends for the other Koda pages
+// Add-on requests (1.10.0): emails to the people who run the add-ons, per hour for the whole app
+// (sign-ups and requestAddOn together), so a rush can't use up the shared email allowance. Past it
+// a request is still saved, with Emailed "HELD (hourly limit)" (node dev/live.js addons-resend).
+var RES27_ADDON_MAIL_PER_HOUR = 30;
+var RES27_ADDON_PER_HOUR = 5; // requests from one person per hour
+var RES27_ADDON_PER_DAY = 20; // Add-on Requests rows for one person in the last 24 hours
+var RES27_ADDON_PICKS = 10; // add-ons one sign-up can ask for
+var RES27_ADDON_NOTIFY_MAX = 5; // addresses in one Notify Email cell
+var RES27_ADDON_SENDING_MS = 120000; // a request with no Emailed yet, this new, is still being sent (requestAddOn)
 
 var RES27_GOALS = { performance: 'Performance', muscle: 'Muscle Gain', fatloss: 'Fat Loss', health: 'General Health' };
 var RES27_PLANS = {
@@ -85,7 +104,8 @@ var RES27_PLANS = {
 var RES27_TRACK_KEYS = ['nutrition', 'workout', 'sleep', 'protein', 'hydration', 'finishers', 'skill', 'mobility', 'recovery', 'other'];
 var RES27_SHIRTS = { tee: 'T-Shirt', tank: 'Ladies Tank' };
 var RES27_SIZES = { tee: ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'], tank: ['XS', 'S', 'M', 'L', 'XL', '2XL'] };
-var RES27_PAYMENTS = { venmo: 'Venmo', zelle: 'Zelle', card: 'Credit Card' };
+// pushpress (1.10.0, Kevin 12/8/2026): the only way to pay at a gym with a Pay Link, members included.
+var RES27_PAYMENTS = { venmo: 'Venmo', zelle: 'Zelle', card: 'Credit Card', pushpress: 'PushPress' };
 // What Payment says for a remote sign-up made at a gym with no way to pay (the first six-gym build,
 // 11/23/2026, before every gym offered a card): the app tells those people "We'll email you how to
 // pay", as it does for any Payment it can't show. New sign-ups never get it: since Kevin's "put a
@@ -139,18 +159,21 @@ var RES27_TABS = {
     // Price (1.9.0, 12/5/2026): what they owe in dollars (blank: nothing); Spouse: the spouse they
     // named for the spouse discount. Payment is how: Venmo, Zelle or Credit Card for a remote spot,
     // the gym's Member Billing (Zen Planner at Iron View) for a member. Paid stays blank until Kevin
-    // marks it (TRUE, Yes, Paid, x); "n/a" when nothing is owed.
-    headers: ['ID', 'Signed Up', 'First Name', 'Last Name', 'Email', 'Type', 'Gym', 'Payment', 'Paid', 'Price', 'Spouse', 'Shirt', 'Size', 'Goal',
+    // marks it (TRUE, Yes, Paid, x); "n/a" when nothing is owed. At a gym with a Pay Link (1.10.0)
+    // Payment is PushPress for members and remote people alike.
+    // Add-ons (1.10.0): a read-only copy of the person's requests on the Add-on Requests tab, which
+    // the app rewrites whenever they change ("Recovery pass ($99); Nutrition coaching ($125)").
+    headers: ['ID', 'Signed Up', 'First Name', 'Last Name', 'Email', 'Type', 'Gym', 'Payment', 'Paid', 'Price', 'Spouse', 'Add-ons', 'Shirt', 'Size', 'Goal',
       'Nutrition Plan', 'Plan Details', 'Daily Checklist', 'Coach Ranking', 'Coach', 'Team', 'Status', 'Points', 'Days Logged',
       'Last Seen', 'Welcome Email', 'Daily Email', 'Notes'],
     // A column added to a sheet that already has rows goes at the end, except these, which go next
     // to the column named (where Kevin looks for them).
-    after: { 'Gym': 'Type', 'Daily Email': 'Welcome Email', 'Price': 'Paid', 'Spouse': 'Price' },
+    after: { 'Gym': 'Type', 'Daily Email': 'Welcome Email', 'Price': 'Paid', 'Spouse': 'Price', 'Add-ons': 'Spouse' },
     dates: ['Signed Up', 'Last Seen'],
     numbers: ['Days Logged'],
     decimals: ['Points'],
     money: ['Price'],
-    widths: { 'ID': 80, 'First Name': 110, 'Last Name': 120, 'Email': 210, 'Gym': 90, 'Price': 80, 'Spouse': 140, 'Daily Checklist': 320, 'Plan Details': 200, 'Coach Ranking': 180, 'Welcome Email': 140, 'Daily Email': 100, 'Notes': 200 },
+    widths: { 'ID': 80, 'First Name': 110, 'Last Name': 120, 'Email': 210, 'Gym': 90, 'Price': 80, 'Spouse': 140, 'Add-ons': 260, 'Daily Checklist': 320, 'Plan Details': 200, 'Coach Ranking': 180, 'Welcome Email': 140, 'Daily Email': 100, 'Notes': 200 },
     hidden: [],
   },
   appdata: {
@@ -218,15 +241,47 @@ var RES27_TABS = {
   // through the app. Spouse Discount: percent off for a participant's spouse, member or remote
   // (Iron View: 50%); blank = no spouse option. Plain text, so a typed "50%" stays 50 (a number
   // cell would turn it into 0.5, which is read as 50% too).
+  // Pay Link (1.10.0, Kevin 12/8/2026: "each gym's PushPress link is how people there pay the
+  // $99"): the gym's own PushPress checkout (https, a pushpress.com address). With it, PushPress is
+  // the only way to pay there, for members (its Member Price) and remote people (its Remote Price);
+  // Venmo, Zelle, Card URL and Member Billing are left alone but not used. Anything that isn't a
+  // clean PushPress link is ignored (the gym pays as before) and the summary says "invalid". Pay
+  // Note: one short line shown under every PushPress button (Downtown's sales tax). One Team: TRUE
+  // makes everyone at the gym one team, "Team <short name>" (a typed Team still wins).
   gyms: {
     name: 'Gyms',
-    headers: ['Gym', 'Name', 'City', 'Address', 'Time Zone', 'Contact Email', 'Coaches', 'Coach Emails', 'Venmo', 'Zelle', 'Card URL', 'Remote Price',
-      'Member Price', 'Member Billing', 'Spouse Discount', 'Notes'],
-    after: { 'Member Price': 'Remote Price', 'Member Billing': 'Member Price', 'Spouse Discount': 'Member Billing' },
+    headers: ['Gym', 'Name', 'City', 'Address', 'Time Zone', 'Contact Email', 'Coaches', 'Coach Emails', 'One Team', 'Venmo', 'Zelle', 'Card URL',
+      'Pay Link', 'Pay Note', 'Remote Price', 'Member Price', 'Member Billing', 'Spouse Discount', 'Notes'],
+    after: { 'One Team': 'Coach Emails', 'Pay Link': 'Card URL', 'Pay Note': 'Pay Link', 'Member Price': 'Remote Price', 'Member Billing': 'Member Price', 'Spouse Discount': 'Member Billing' },
     dates: [],
     numbers: ['Remote Price', 'Member Price'],
-    widths: { 'Gym': 90, 'Name': 150, 'City': 140, 'Address': 280, 'Time Zone': 140, 'Contact Email': 210, 'Coaches': 220, 'Coach Emails': 320, 'Venmo': 150, 'Zelle': 190, 'Card URL': 240, 'Member Billing': 140, 'Spouse Discount': 120, 'Notes': 240 },
+    widths: { 'Gym': 90, 'Name': 150, 'City': 140, 'Address': 280, 'Time Zone': 140, 'Contact Email': 210, 'Coaches': 220, 'Coach Emails': 320, 'One Team': 90, 'Venmo': 150, 'Zelle': 190, 'Card URL': 240, 'Pay Link': 260, 'Pay Note': 260, 'Member Billing': 140, 'Spouse Discount': 120, 'Notes': 240 },
     hidden: [],
+  },
+  // Add-ons (1.10.0, Kevin 12/8/2026): each gym's optional extras, one row each, in the order the
+  // app shows them. Gym: an id or name, or All (every gym; a gym's own row with the same Key takes
+  // its place there). Key: what the app and the requests know it by (blank: made from the name).
+  // A row with a Link opens that page; one without is a request, emailed to its Notify Email (or
+  // the gym's Contact Email, or Settings' contact_email), which never leaves the server. Who:
+  // Everyone or Members. Show: blank or TRUE shows it. Loaded from content/private/addons-2027.json
+  // by node dev/live.js addons-load, which replaces the whole tab.
+  addons: {
+    name: 'Add-ons',
+    headers: ['Gym', 'Key', 'Add-on', 'Price', 'Who', 'Link', 'Button', 'Summary', 'Details', 'Notify Email', 'Show', 'Notes'],
+    dates: [],
+    numbers: [],
+    widths: { 'Gym': 90, 'Key': 170, 'Add-on': 240, 'Price': 150, 'Who': 90, 'Link': 240, 'Button': 140, 'Summary': 320, 'Details': 360, 'Notify Email': 230, 'Show': 70, 'Notes': 220 },
+    hidden: [],
+  },
+  // One row per request (1.10.0). Key (hidden): ID|gym|add-on key. Billed and Notes are Kevin's and
+  // the gym's (the app never writes them after the row is made); Billed "Cancelled" cancels it.
+  addonrequests: {
+    name: 'Add-on Requests',
+    headers: ['When', 'Key', 'ID', 'Name', 'Email', 'Gym', 'Type', 'Add-on', 'Price', 'Sent To', 'Emailed', 'Billed', 'Notes'],
+    dates: ['When'],
+    numbers: [],
+    widths: { 'Key': 160, 'ID': 80, 'Name': 150, 'Email': 210, 'Gym': 90, 'Add-on': 240, 'Price': 150, 'Sent To': 230, 'Emailed': 150, 'Billed': 100, 'Notes': 220 },
+    hidden: ['Key'],
   },
   questions: {
     name: 'Questions',
@@ -335,6 +390,7 @@ function res27Route_(d) {
     signoutAll: res27SignOutAll_,
     leaderboard: res27Leaderboard_,
     ask: res27Ask_,
+    requestAddOn: res27RequestAddOn_,
   };
   var admin = {
     adminSetup: res27AdminSetup_,
@@ -344,6 +400,10 @@ function res27Route_(d) {
     adminPurgeTests: res27AdminPurgeTests_,
     adminSetGym: res27AdminSetGym_,
     adminGymSet: res27AdminGymSet_,
+    adminAddOns: res27AdminAddOns_,
+    adminAddOnList: res27AdminAddOnList_,
+    adminAddOnResend: res27AdminAddOnResend_,
+    adminAddOnTest: res27AdminAddOnTest_,
     adminEmailPreview: res27AdminEmailPreview_,
     adminEmailSend: res27AdminEmailSend_,
     adminEmailTriggers: res27AdminEmailTriggers_,
@@ -493,6 +553,62 @@ function res27LookupEmail_(value) {
 function res27SafeCell_(value) {
   if (typeof value === 'string' && /^[=+\-@]/.test(value)) return "'" + value;
   return value;
+}
+
+/** Whether a link is a Google redirect wrapper (https://www.google.com/url?q=<the link>&...), as links copied out of Gmail or a Doc often are. */
+function res27IsGoogleRedirect_(value) {
+  return /^https?:\/\/(?:www\.)?google\.[a-z]{2,3}(?:\.[a-z]{2})?\/url\?/i.test(String(value || '').trim());
+}
+
+/**
+ * The link inside a Google redirect: its first q= or url= that is a web link, or ''. (An old search
+ * result has a blank q= before its url=.)
+ */
+function res27RedirectInner_(url) {
+  var inner = '';
+  url.slice(url.indexOf('?') + 1).split('&').some(function (part) {
+    var m = /^(?:q|url)=(.+)$/.exec(part);
+    if (!m) return false;
+    try {
+      inner = decodeURIComponent(m[1]).trim();
+    } catch (e) {
+      inner = '';
+    }
+    return /^https?:\/\//i.test(inner);
+  });
+  return /^https?:\/\//i.test(inner) ? inner : '';
+}
+
+/**
+ * A link that becomes a button (a gym's Card URL or Pay Link, an add-on's Link), cleaned the one
+ * way everywhere so the app, the emails and the summary agree (1.10.0 design review, 12/8/2026):
+ * trimmed; a Google redirect unwrapped to the link inside it; then only https://, no spaces or
+ * quote marks, no name@ before the host (https://pay.example.com@evil.example opens evil.example)
+ * and a real host name. '' for anything else, so a typo can only remove a button, never point it
+ * somewhere odd. (The page's own check, httpsOnly in assets/app.js, drops a link with an apostrophe:
+ * one the server kept left that gym's sign-ups reloading in a loop. Review, 12/8/2026.)
+ */
+function res27CleanLink_(value) {
+  var url = String(value === null || value === undefined ? '' : value).trim().replace(/^'(?=[=+\-@])/, '');
+  // Up to three wraps deep (a link copied out of Gmail into a Doc, then out again); one still
+  // wrapped after that is refused, so it's stored clean or not at all.
+  for (var depth = 0; depth < 3 && res27IsGoogleRedirect_(url); depth++) url = res27RedirectInner_(url);
+  if (!url || url.length > 2000 || res27IsGoogleRedirect_(url) || !/^https:\/\//i.test(url) || /[\s<>"'\\]/.test(url)) return '';
+  var authority = url.slice(8).split(/[\/?#]/)[0];
+  if (!authority || authority.indexOf('@') >= 0) return '';
+  var host = authority.replace(/:\d{1,5}$/, '').toLowerCase();
+  return /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(host) ? url : '';
+}
+
+/** The host of a link res27CleanLink_ took (dev-downtown.pushpress.com), lower-cased. */
+function res27LinkHost_(url) {
+  return String(url || '').slice(8).split(/[\/?#]/)[0].replace(/:\d{1,5}$/, '').toLowerCase();
+}
+
+/** A gym's Pay Link (1.10.0): a clean https link (res27CleanLink_) to its PushPress (a host ending in .pushpress.com), else ''. */
+function res27PayLink_(value) {
+  var url = res27CleanLink_(value);
+  return url && /\.pushpress\.com$/.test(res27LinkHost_(url)) ? url : '';
 }
 
 function res27ParseJson_(text, fallback) {
@@ -910,6 +1026,23 @@ function res27CardUrlFor_(gym, price) {
   return gym.cardUrl && (!due || due === gym.remotePrice) ? gym.cardUrl : '';
 }
 
+/**
+ * The gym's Pay Link for someone of `type` who owes `price` (1.10.0 design review): only when that's
+ * the gym's own price for the type (Member Price, Remote Price), since the PushPress plan charges
+ * its own fixed amount, as res27CardUrlFor_ does for a card checkout. Anyone else (a spouse's
+ * $49.50) hears the gym will send them a PushPress link for what they owe. '' when there's none.
+ */
+function res27PayLinkFor_(gym, type, price) {
+  var due = res27Price_(price);
+  var full = type === 'Remote' ? gym.remotePrice : type === 'Member' ? gym.memberPrice : 0;
+  return gym.payLink && due && due === full ? gym.payLink : '';
+}
+
+/** Whether a Payment cell says PushPress (any case). */
+function res27IsPushPress_(payment) {
+  return String(payment || '').trim().toLowerCase() === RES27_PAYMENTS.pushpress.toLowerCase();
+}
+
 // The time zones a gym's row can name. Since the daily email runs every hour and goes out once it's
 // past email_hour in the gym's own zone, a zone Apps Script quietly read as GMT (a typo like
 // "America/Austin" may not throw there) would send each day's email the evening before. So only
@@ -945,9 +1078,13 @@ function res27GymSeed_(g, cfg) {
     'Contact Email': from('contact_email'),
     'Coaches': from('coaches'),
     'Coach Emails': from('coach_emails'),
+    // Kevin turns these on per gym (1.10.0): node dev/live.js gym-set, or typed on the tab.
+    'One Team': '',
     'Venmo': from('venmo'),
     'Zelle': from('zelle'),
     'Card URL': from('card_url'),
+    'Pay Link': '',
+    'Pay Note': '',
     'Remote Price': from('remote_price'),
     // Typed in by each gym (Iron View's with node dev/live.js gym-set, 12/5/2026).
     'Member Price': '',
@@ -994,7 +1131,9 @@ function res27GymRows_() {
  * there, and a blank Card URL means the card (offered at every gym) has no checkout link yet, so
  * card payers there are emailed a secure link. A blank Remote Price or Contact Email is the one in
  * Settings; a blank Name, City or Time Zone is the gym's own from RES27_GYMS. coachEmails stays on
- * the server.
+ * the server. Card URL and Pay Link only as clean https links (res27CleanLink_, 1.10.0): anything
+ * else is no link. payLinkState says what the Pay Link cell holds for the summary: 'set', 'invalid'
+ * (typed, but not a clean PushPress link, so ignored) or ''.
  */
 function res27Gyms_() {
   if (RES27_REQ_.gyms) return RES27_REQ_.gyms;
@@ -1007,6 +1146,7 @@ function res27Gyms_() {
       var v = r[h];
       return v === null || v === undefined ? '' : String(v).trim();
     };
+    var payLink = res27PayLink_(cell('Pay Link'));
     var gym = {
       id: g.id,
       short: g.short,
@@ -1019,7 +1159,11 @@ function res27Gyms_() {
       coachEmails: cell('Coach Emails'),
       venmo: cell('Venmo'),
       zelle: cell('Zelle'),
-      cardUrl: cell('Card URL'),
+      cardUrl: res27CleanLink_(cell('Card URL')),
+      payLink: payLink,
+      payLinkState: payLink ? 'set' : cell('Pay Link') ? 'invalid' : '',
+      payNote: res27CleanText_(cell('Pay Note'), 100),
+      oneTeam: res27Truthy_(cell('One Team')),
       remotePrice: res27Price_(cell('Remote Price')) || res27Price_(cfg.remote_price) || 99,
       // No fallback to Settings or another gym: blank is "members pay nothing in the app" and "no
       // spouse option" (1.9.0, 12/5/2026).
@@ -1046,8 +1190,10 @@ function res27Gym_(id) {
  * them, then a card at every gym. Kevin, 11/23/2026: "put a placeholder for the card link, we'll add
  * one later". With the gym's Card URL, card payers get a "Pay $99 by card" button; until then
  * they're told we'll email them a secure link, as Iron View's card payers were before it had one.
+ * A gym with a Pay Link (1.10.0, Kevin 12/8/2026) takes only its PushPress.
  */
 function res27GymPayments_(gym) {
+  if (gym.payLink) return ['pushpress'];
   var out = [];
   if (gym.venmo) out.push('venmo');
   if (gym.zelle) out.push('zelle');
@@ -1088,8 +1234,13 @@ function res27VenmoPayUrl_(gym, note, amount) {
     '&amount=' + encodeURIComponent(due % 1 ? due.toFixed(2) : String(due)) + '&note=' + encodeURIComponent(note || 'Koda Resolutions 2027');
 }
 
-/** What the app may know about a gym (never its coaches' email addresses). */
+/**
+ * What the app may know about a gym (never its coaches' email addresses, nor who its add-ons'
+ * requests are emailed to). At a gym with a Pay Link its PushPress is the only way to pay (1.10.0,
+ * Kevin 12/8/2026), so its Venmo, Zelle and Card URL stay off the page there.
+ */
 function res27PublicGym_(g) {
+  var link = !!g.payLink;
   return {
     id: g.id,
     name: g.name,
@@ -1097,14 +1248,18 @@ function res27PublicGym_(g) {
     city: g.city,
     address: g.address,
     coaches: g.coaches.slice(),
-    venmo: g.venmo,
-    zelle: g.zelle,
-    cardUrl: g.cardUrl,
+    venmo: link ? '' : g.venmo,
+    zelle: link ? '' : g.zelle,
+    cardUrl: link ? '' : g.cardUrl,
     remotePrice: g.remotePrice,
     contactEmail: g.contactEmail,
     memberPrice: g.memberPrice,
     memberBilling: g.memberBilling,
     spouseDiscount: g.spouseDiscount,
+    payLink: g.payLink,
+    payNote: g.payNote,
+    oneTeam: g.oneTeam,
+    addOns: res27GymAddOns_(g.id).map(res27PublicAddOn_),
   };
 }
 
@@ -1112,7 +1267,12 @@ function res27PublicConfig_(cfg) {
   var program = res27Program_(cfg, null, null);
   var beta = res27BetaOpen_(cfg);
   var gyms = res27Gyms_();
-  var iv = gyms.byId[RES27_DEFAULT_GYM];
+  var publicGyms = gyms.list.map(function (g) {
+    return res27PublicGym_(g);
+  });
+  var iv = publicGyms.filter(function (g) {
+    return g.id === RES27_DEFAULT_GYM;
+  })[0];
   return {
     programName: String(cfg.program_name || 'Koda Resolutions 2027'),
     startDate: program.start,
@@ -1121,7 +1281,7 @@ function res27PublicConfig_(cfg) {
     registrationOpen: res27Truthy_(cfg.registration_open),
     // Each gym's own details. The six keys after it are Iron View's, as before there were gyms, so
     // a page cached from before 11/23/2026 still works.
-    gyms: gyms.list.map(res27PublicGym_),
+    gyms: publicGyms,
     remotePrice: iv.remotePrice,
     venmo: iv.venmo,
     zelle: iv.zelle,
@@ -1482,9 +1642,24 @@ function res27Person_(row, app) {
     gym: res27GymId_(row['Gym']) || RES27_DEFAULT_GYM,
     gymCell: row['Gym'] === null || row['Gym'] === undefined ? '' : String(row['Gym']).trim(),
     dailyEmail: res27DailyOn_(row['Daily Email']),
+    // (1.10.0) Read for the PushPress move note (RES27_PUSHPRESS_MOVED); never sent to the app.
+    notes: String(row['Notes'] === null || row['Notes'] === undefined ? '' : row['Notes']),
     setup: setup,
     history: history,
   };
+}
+
+/**
+ * The team someone is on in the app and the standings (1.10.0, Kevin 12/8/2026: "Downtown, OKC,
+ * Norman, Native are one team each"): their Team cell, else, at a gym with One Team on, the gym's
+ * short name ("OKC"). Only where Team is read for showing or grouping (the side panel, the
+ * leaderboard, the Check-ins and Questions copies); p.team itself stays the cell, so a gym move
+ * never reports clearing a team nobody typed, and the Team cell is never written.
+ */
+function res27TeamOf_(p) {
+  if (String(p.team || '').trim()) return p.team;
+  var gym = res27Gym_(p.gym);
+  return gym.oneTeam ? gym.short : '';
 }
 
 /**
@@ -1568,7 +1743,7 @@ function res27PublicPerson_(p) {
     shirt: p.shirt,
     size: p.size,
     coach: p.coach,
-    team: p.team,
+    team: res27TeamOf_(p),
     gym: p.gym,
     dailyEmail: p.dailyEmail !== false,
     setup: {
@@ -2064,7 +2239,8 @@ function res27Bootstrap_(person, clientToday) {
   for (var n = 1; n <= program.length; n++) days.push(res27DayPublic_(n, program, content, cfg, person.gym));
   var checklists = res27EditableChecklists_(person, program, content, cfg);
   return {
-    person: Object.assign(res27PublicPerson_(person), { askToCoach: !!res27CoachEmail_(gym.coachEmails, person.coach) }),
+    // addOns (1.10.0): their add-on requests, newest first: [{ key, gym, name, price, at }].
+    person: Object.assign(res27PublicPerson_(person), { askToCoach: !!res27CoachEmail_(gym.coachEmails, person.coach), addOns: res27MyAddOns_(person) }),
     program: program,
     config: res27PublicConfig_(cfg),
     days: days,
@@ -2073,7 +2249,8 @@ function res27Bootstrap_(person, clientToday) {
     preview: program.phase === 'before' ? res27Checklist_(person, { title: '', bonus: '' }) : null,
     finishers: res27FinishersFor_(program, person.gym),
     totals: res27Totals_(person.history, program),
-    payUrl: person.type === 'Remote' ? res27VenmoPayUrl_(gym, 'Koda Resolutions 2027 - ' + person.first + ' ' + person.last, person.price) : '',
+    // (Never at a gym with a Pay Link: its PushPress is the only way to pay there, 1.10.0.)
+    payUrl: person.type === 'Remote' && !gym.payLink ? res27VenmoPayUrl_(gym, 'Koda Resolutions 2027 - ' + person.first + ' ' + person.last, person.price) : '',
     serverTime: res27Now_(),
   };
 }
@@ -2154,6 +2331,13 @@ function res27Register_(d) {
   // sign-up picks one, and none is written as "Email them how to pay" (RES27_PAY_LATER) any more.
   var offered = res27GymPayments_(gym);
   var pay = type === 'Remote' ? String(d.payment || '') : '';
+  // A gym with a Pay Link takes the $99 only in its PushPress (1.10.0, Kevin 12/8/2026), and today's
+  // page says so by sending payment 'pushpress' there, members and remote alike. Anything else is a
+  // page loaded before the gym's Pay Link went in (or came out again): it reloads, rather than sign
+  // someone up to pay a way the gym no longer takes.
+  var reload = 'Sign-up changed since this page loaded. Reload the page, then sign up again (your answers are saved).';
+  if (gym.payLink ? d.payment !== 'pushpress' : d.payment === 'pushpress') res27Fail_(reload, 'reload');
+  if (gym.payLink) pay = 'pushpress';
   if (type === 'Remote' && offered.indexOf(pay) < 0) res27Fail_('Choose how you’d like to pay.');
   var first = res27CleanText_(d.first, 40);
   var last = res27CleanText_(d.last, 40);
@@ -2200,13 +2384,19 @@ function res27Register_(d) {
     res27Fail_('The price changed since this page loaded: it’s ' + res27Money_(price) + '. Check it, then tap Create my account again.', 'price');
   }
   if (!beta && type === 'Member' && price && (d.price === undefined || d.price === null)) {
-    res27Fail_('Sign-up changed since this page loaded. Reload the page, then sign up again (your answers are saved).', 'reload');
+    res27Fail_(reload, 'reload');
   }
-  var payment = !price ? '' : type === 'Remote' ? payLabel : res27MemberBilling_(gym);
+  // At a gym with a Pay Link it's PushPress, member or remote (1.10.0): Member Billing isn't used there.
+  var payment = !price ? '' : gym.payLink ? RES27_PAYMENTS.pushpress : type === 'Remote' ? payLabel : res27MemberBilling_(gym);
+  // Add-ons picked on the sign-up's Add-ons step (1.10.0): the request add-ons still offered at this
+  // gym to this type (a link add-on's key is dropped: nothing is recorded for those).
+  var picks = res27AddOnPicks_(d.addOns, gym, type);
 
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   var id;
+  var requests = [];
+  var notSaved = [];
   try {
     RES27_REQ_.headers = {};
     var now = new Date(res27Now_());
@@ -2270,18 +2460,54 @@ function res27Register_(d) {
     Object.keys(cols).forEach(function (k) {
       row[k] = cols[k];
     });
-    res27AppendRow_('participants', row);
+    var personRow = res27AppendRow_('participants', row);
+    // Their add-on requests, right after their row and under the same lock (1.10.0): the rows in one
+    // write, then their Add-ons cell. Rows that can't be saved are logged and the sign-up still goes
+    // through; the reply says which weren't saved (addOnsNotSaved). (An Add-ons cell that can't be
+    // written isn't one of those: res27AddRequests_ logs it, and the rows still count.)
+    if (picks.length) {
+      try {
+        requests = res27AddRequests_({ id: id, first: first, last: last, email: email, type: beta ? 'Test' : type, row: personRow }, gym, picks);
+      } catch (e) {
+        notSaved = picks.map(function (item) {
+          return item.key;
+        });
+        try {
+          res27Log_(email, 'Add-ons not saved', notSaved.join(', ') + ' · ' + String((e && e.message) || e).slice(0, 300));
+        } catch (ignore) {}
+      }
+    }
     SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
   }
   try {
-    var owes = price ? ' · ' + res27Money_(price) + (type === 'Remote' ? ' by ' + payLabel : ' (' + payment + ')') + (spouseName ? ' · spouse discount (spouse: ' + spouseName + ')' : '') : '';
-    res27Log_(email, 'Signed up', (beta ? 'Beta test (chose ' + chose + ')' : type + owes) + ' · ' + RES27_GOALS[setup.goal] + ' · ' + gym.short);
+    var owes = price ? ' · ' + res27Money_(price) + (type === 'Remote' || gym.payLink ? ' by ' + payment : ' (' + payment + ')') + (spouseName ? ' · spouse discount (spouse: ' + spouseName + ')' : '') : '';
+    var extras = requests.length ? ' · add-ons: ' + requests.map(function (r) {
+      return r.item.name;
+    }).join(', ') : '';
+    res27Log_(email, 'Signed up', (beta ? 'Beta test (chose ' + chose + ')' : type + owes) + ' · ' + RES27_GOALS[setup.goal] + ' · ' + gym.short + extras);
   } catch (e) {}
+  // The people who run the add-ons hear first, then the welcome email goes (it lists the requests).
+  var statuses = {};
+  var fresh = requests.filter(function (r) {
+    return r.added;
+  });
+  if (fresh.length) {
+    try {
+      statuses = res27SendRequests_(cfg, { id: id, first: first, last: last, email: email, type: beta ? 'Test' : type }, gym, fresh);
+    } catch (e) {
+      try {
+        console.error('res27 add-on emails: ' + e);
+      } catch (ignore) {}
+    }
+  }
   var emailed = false;
   try {
-    emailed = res27SendWelcome_(cfg, { id: id, first: first, last: last, email: email, type: beta ? 'Test' : type, beta: !!beta, pay: pay, price: price, spouse: price ? spouseName : '', gym: gymId, setup: setup, shirt: RES27_SHIRTS[shirt], size: size });
+    emailed = res27SendWelcome_(cfg, { id: id, first: first, last: last, email: email, type: beta ? 'Test' : type, beta: !!beta, pay: pay, payment: payment, price: price, spouse: price ? spouseName : '', gym: gymId, setup: setup, shirt: RES27_SHIRTS[shirt], size: size,
+      addOns: requests.map(function (r) {
+        return { name: r.item.name, price: r.item.price };
+      }) });
   } catch (e) {
     try {
       console.error('res27 welcome email: ' + e);
@@ -2290,7 +2516,19 @@ function res27Register_(d) {
   RES27_REQ_ = {};
   var person = res27LoadPerson_(id);
   var account = res27FindRow_('accounts', 'ID', id);
-  return { ok: true, token: res27IssueToken_(id, Number(account && account['Token Version']) || 1), emailed: emailed, me: res27Bootstrap_(person, d.today) };
+  return {
+    ok: true,
+    token: res27IssueToken_(id, Number(account && account['Token Version']) || 1),
+    emailed: emailed,
+    me: res27Bootstrap_(person, d.today),
+    // (1.10.0) Each add-on request saved with the sign-up and what happened to its email:
+    // status 'sent', 'held' (the hour's add-on emails are used up: it goes later), 'not_sent' or
+    // 'test' (a Test account's: nobody is emailed). addOnsNotSaved: keys that couldn't be saved.
+    addOnRequests: requests.map(function (r) {
+      return { key: r.item.key, name: r.item.name, price: r.item.price, status: statuses[r.key] || res27RequestStatus_(r.emailed) };
+    }),
+    addOnsNotSaved: notSaved,
+  };
 }
 
 var RES27_BAD_PASSWORD_MSG = 'That password doesn’t match. Try again, or reset it.';
@@ -2581,7 +2819,7 @@ function res27WriteCheckin_(person, date, n, day, entry, stamp) {
     'Key': key,
     'ID': person.id,
     'Name': person.first + ' ' + person.last,
-    'Team': person.team,
+    'Team': res27TeamOf_(person), // a one-team gym's name when the cell is blank (1.10.0)
     'Gym': res27GymDef_(person.gym).short,
     'Date': date,
     'Day': n,
@@ -2671,6 +2909,7 @@ function res27UpdateSetup_(d, auth) {
   var old = { shirt: me.shirt, size: me.size, gym: me.gym, daily: me.dailyEmail, team: me.team, coach: me.coach };
   var gymChanged = false;
   var owesText = '';
+  var held = false;
   try {
     RES27_REQ_.headers = {};
     var person = res27LoadPerson_(auth.id);
@@ -2697,12 +2936,18 @@ function res27UpdateSetup_(d, auth) {
       // Kevin's Team and Coach were for the old gym.
       if (String(old.team).trim()) update['Team'] = '';
       if (String(old.coach).trim()) update['Coach'] = '';
-      // What they owe follows the new gym's prices, unless Kevin has already marked it (1.9.0).
-      var repriced = res27RepriceCells_(person, gym);
-      Object.keys(repriced).forEach(function (k) {
-        update[k] = repriced[k];
-      });
-      owesText = res27OwesText_(repriced, gym);
+      // What they owe follows the new gym's prices, unless Kevin has already marked it (1.9.0), or
+      // they may have paid in the old gym's PushPress already (1.10.0: left as it is, with a note).
+      held = res27PushPressHold_(person, gym.id);
+      if (held) {
+        update['Notes'] = res27MovedNote_(person);
+      } else {
+        var repriced = res27RepriceCells_(person, gym);
+        Object.keys(repriced).forEach(function (k) {
+          update[k] = repriced[k];
+        });
+        owesText = res27OwesText_(repriced, gym);
+      }
     }
     if (daily !== null) update['Daily Email'] = daily;
     if (shirt !== null) {
@@ -2755,7 +3000,7 @@ function res27UpdateSetup_(d, auth) {
     var who = me.email;
     if (setup) res27Log_(who, 'Changed setup', res27ChecklistText_(setup));
     if (shirtChanged) res27Log_(who, 'Changed shirt', (RES27_SHIRTS[old.shirt] || '?') + ' ' + old.size + ' → ' + RES27_SHIRTS[shirt] + ' ' + size);
-    if (gymChanged) res27Log_(who, 'Changed gym', res27GymMoveText_(old.gym, gym, cleared, owesText));
+    if (gymChanged) res27Log_(who, 'Changed gym', res27GymMoveText_(old.gym, gym, cleared, owesText, held));
     if (daily !== null && (daily === 'On') !== old.daily) res27Log_(who, 'Daily email', (old.daily ? 'On' : 'Off') + ' → ' + daily + ' (Profile)');
   } catch (e) {}
   RES27_REQ_ = {};
@@ -2775,6 +3020,10 @@ function res27UpdateSetup_(d, auth) {
  * refund or a transfer is his call. A member who becomes remote has no way to pay picked yet
  * (Payment blank: the app says we'll email them how). type: the new Type (default: the row's).
  * {} for Test, and when the cells already say this.
+ * At a gym with a Pay Link (1.10.0, design review 12/8/2026, decided by the gym's Pay Link, not the
+ * Payment cell) anyone who owes pays in its PushPress, member or remote. A remote spot with PushPress
+ * at a gym without one has no way to pay picked yet (blank), like a member who becomes remote. (A
+ * move away from a PushPress gym that may already be paid isn't re-priced at all: res27PushPressHold_.)
  */
 function res27RepriceCells_(person, gym, type) {
   type = type || person.type;
@@ -2782,8 +3031,9 @@ function res27RepriceCells_(person, gym, type) {
   if (state === 'paid' || state === 'settled' || (type !== 'Member' && type !== 'Remote')) return {};
   var price = res27PriceFor_(gym, type, !!person.spouse);
   var want = { 'Price': price || '' };
-  if (type === 'Member') want['Payment'] = price ? res27MemberBilling_(gym) : '';
-  else if (person.type !== 'Remote') want['Payment'] = '';
+  if (gym.payLink) want['Payment'] = price ? RES27_PAYMENTS.pushpress : '';
+  else if (type === 'Member') want['Payment'] = price ? res27MemberBilling_(gym) : '';
+  else if (person.type !== 'Remote' || res27IsPushPress_(person.payment)) want['Payment'] = '';
   if (!price) want['Paid'] = 'n/a';
   else if (state === 'none') want['Paid'] = '';
   var now = {
@@ -2802,19 +3052,63 @@ function res27GymLocked_(cfg, gym) {
   return res27GymNow_(gym).date >= (res27ParseDateKey_(cfg.start_date) || '2027-01-11');
 }
 
-/** The Log line for a gym move: "Iron View → OKC · coach ranking cleared · Team Thunder and Coach Sam cleared". */
-function res27GymMoveText_(fromId, gym, cleared, owes) {
+/**
+ * The Log line for a gym move: "Iron View → OKC · coach ranking cleared · Team Thunder and Coach Sam
+ * cleared". held: the PushPress double-pay guard left their money cells as they were (1.10.0).
+ */
+function res27GymMoveText_(fromId, gym, cleared, owes, held) {
   var c = cleared || {};
   var people = [c.team ? 'Team ' + c.team : '', c.coach ? 'Coach ' + c.coach : ''].filter(Boolean);
   return res27GymDef_(fromId).short + ' → ' + gym.short + (c.by ? ' (by ' + c.by + ')' : '') + (c.ranking ? ' · coach ranking cleared' : '') +
-    (people.length ? ' · ' + people.join(' and ') + ' cleared' : '') + (owes ? ' · now owes ' + owes : '');
+    (people.length ? ' · ' + people.join(' and ') + ' cleared' : '') + (owes ? ' · now owes ' + owes : '') +
+    (held ? ' · not re-priced: they pay by PushPress and aren’t marked paid (check before charging)' : '');
 }
 
-/** "$99 (Zen Planner)", "$49.50" or "nothing": what a move's new cells (res27RepriceCells_) say they owe. '' when they don't say. */
+/**
+ * "$99 (Zen Planner)", "$99 (PushPress)", "$49.50" or "nothing": what a move's new cells
+ * (res27RepriceCells_) say they owe. At a gym with a Pay Link it's the row's Payment (PushPress),
+ * never Member Billing (1.10.0). '' when they don't say.
+ */
 function res27OwesText_(cells, gym) {
   if (!Object.prototype.hasOwnProperty.call(cells, 'Price')) return '';
   if (!cells['Price']) return 'nothing';
-  return res27Money_(cells['Price']) + (cells['Payment'] ? ' (' + res27MemberBilling_(gym) + ')' : '');
+  return res27Money_(cells['Price']) + (cells['Payment'] ? ' (' + (gym.payLink ? cells['Payment'] : res27MemberBilling_(gym)) + ')' : '');
+}
+
+// The double-pay guard (1.10.0 design review, 12/8/2026): someone who pays by PushPress and isn't
+// marked paid may already have paid the gym they're leaving, so a move doesn't re-price them. This
+// goes on their Notes, and the summary's priceCheck lists them until Kevin marks Paid (or comp) or
+// takes the note off.
+var RES27_PUSHPRESS_MOVED = '(paid by PushPress?): check before charging';
+
+/** Whether a move to gym toId leaves this person's Price, Payment and Paid as they are: Payment PushPress, not marked paid or settled. */
+function res27PushPressHold_(person, toId) {
+  if (!person || person.gym === toId || !res27IsPushPress_(person.payment)) return false;
+  var state = res27PaidState_(person.paid, person.price);
+  return state !== 'paid' && state !== 'settled';
+}
+
+/**
+ * Their Notes with "Moved from Downtown (paid by PushPress?): check before charging" added. A later
+ * move is held too (their Payment still says PushPress), but leaving a gym without a Pay Link adds
+ * nothing when a note already names the gym whose PushPress they may have paid (review, 12/8/2026:
+ * "Moved from Iron View" sent Kevin to a PushPress Iron View doesn't have).
+ */
+function res27MovedNote_(person) {
+  var notes = String(person.notes || '').trim();
+  if (!res27Gym_(person.gym).payLink && res27MovedNotes_(person).length) return notes;
+  return ((notes ? notes + ' · ' : '') + 'Moved from ' + res27GymDef_(person.gym).short + ' ' + RES27_PUSHPRESS_MOVED).slice(0, 2000);
+}
+
+/** The PushPress move notes on someone's Notes while they aren't marked paid or settled (the summary's priceCheck lists them). */
+function res27MovedNotes_(p) {
+  var state = res27PaidState_(p.paid, p.price);
+  if (state === 'paid' || state === 'settled') return [];
+  return String(p.notes || '').split(' · ').map(function (part) {
+    return part.trim();
+  }).filter(function (part) {
+    return part.indexOf(RES27_PUSHPRESS_MOVED) >= 0;
+  });
 }
 
 /** obj without the columns the tab doesn't have yet (a column setup adds can't make a save fail before setup runs). */
@@ -2942,7 +3236,7 @@ function res27Ask_(d, auth) {
     : p.first + '’s email address on file (' + p.email + ') isn’t one we can send to, so replies go to ' + gym.name + ', not to ' + p.first + '.';
   var html = res27EmailFrame_(cfg, 'A question from ' + name,
     '<div style="background:#F0F2F5;border-radius:12px;padding:14px 16px;margin:0 0 16px;font-size:15px;color:#0F1925">' + res27Html_(q).replace(/\n/g, '<br>') + '</div>' +
-    '<p style="margin:0 0 6px"><b>' + res27Html_(name) + '</b> · ' + res27Html_(p.email) + (p.team ? ' · Team ' + res27Html_(p.team) : '') + ' · ' + res27Html_(gym.name) + ' · ' + res27Html_(when) + '</p>' +
+    '<p style="margin:0 0 6px"><b>' + res27Html_(name) + '</b> · ' + res27Html_(p.email) + (res27TeamOf_(p) ? ' · Team ' + res27Html_(res27TeamOf_(p)) : '') + ' · ' + res27Html_(gym.name) + ' · ' + res27Html_(when) + '</p>' +
     (note ? '<p style="margin:0 0 6px;color:#5F6B7A">' + res27Html_(note) + '</p>' : '') +
     '<p style="margin:12px 0 0;color:#5F6B7A">' + res27Html_(replyLine) + '</p>', gym);
   var text = q + '\n\n- ' + name + ' (' + p.email + ')' + (note ? '\n' + note : '') + '\n' + replyLine;
@@ -2950,12 +3244,999 @@ function res27Ask_(d, auth) {
   var sent = to ? res27Mail_(cfg, to, subject, html, text, RES27_MAIL_RESERVE, replyTo || gym.contactEmail) : false;
   var kept = true;
   try {
-    res27AppendRow_('questions', { 'When': new Date(res27Now_()), 'ID': p.id, 'Name': name, 'Email': p.email, 'Team': p.team, 'Coach': coach, 'Sent To': to, 'Question': q, 'Emailed': sent ? 'Sent' : 'NOT SENT' });
+    res27AppendRow_('questions', { 'When': new Date(res27Now_()), 'ID': p.id, 'Name': name, 'Email': p.email, 'Team': res27TeamOf_(p), 'Coach': coach, 'Sent To': to, 'Question': q, 'Emailed': sent ? 'Sent' : 'NOT SENT' });
   } catch (e) {
     kept = false;
   }
   if (!sent && !kept) res27Fail_('That didn’t go through. Please try again in a minute, or email ' + gym.contactEmail + '.', 'server');
   return { ok: true, sent: sent, to: coachEmail ? 'coach' : 'gym', coach: coachEmail && sent ? coach : '' };
+}
+
+/* ================================================================ add-ons ==== */
+
+/**
+ * A Key as the app knows an add-on: lower case a–z, 0–9 and dashes, up to 60 characters
+ * ("Sauna + cold plunge" → sauna-cold-plunge).
+ */
+function res27Slug_(value) {
+  return String(value === null || value === undefined ? '' : value).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').slice(0, 60).replace(/-+$/, '');
+}
+
+/** The Add-ons tab's rows, [] before setup adds the tab. */
+function res27AddOnRows_() {
+  return res27Book_().getSheetByName(RES27_TABS.addons.name) ? res27AllRows_('addons') : [];
+}
+
+/**
+ * The Add-ons tab read into each gym's list (1.10.0): { items, byGym: { okc: [item index, ...] },
+ * hidden: { okc: [index, ...] }, problems: [...] }. Never throws: a row it can't use is left out
+ * and listed in problems (the summary's addOnProblems, live.js addons), which name the row and
+ * the column, never what's in it (a Notify Email stays on the server).
+ * Each cell loses a leading apostrophe before = + - @ (the one that keeps it text). Who: Members,
+ * Everyone or blank; anything else hides the row (fail closed). Show: blank or TRUE shows it,
+ * anything else hides it. A Link that isn't a clean https link hides the row (it never becomes a
+ * request). A gym's list is the rows for that gym or All in sheet order; a gym's own row with an
+ * All row's Key takes its place there (before Show, so Show FALSE on it hides the All row for that
+ * gym); a second row with the same Key for the same gym is skipped.
+ * An item: { key, gym ('all' or an id), name, price, who ('Everyone'|'Members'), link, button,
+ * summary, details: [lines], kind ('link'|'request'), notify: [addresses], notifyState ('set',
+ * 'invalid' or ''), show, why (what hides it), row }.
+ */
+function res27ParseAddOns_(rows) {
+  var items = [];
+  var problems = [];
+  var columns = ['Gym', 'Key', 'Add-on', 'Price', 'Who', 'Link', 'Button', 'Summary', 'Details', 'Notify Email', 'Show'];
+  rows.forEach(function (r) {
+    var cell = function (h) {
+      var v = r[h];
+      if (v === true || v === false) return v ? 'TRUE' : 'FALSE';
+      return v === null || v === undefined || res27IsDate_(v) ? '' : String(v).trim().replace(/^'(?=[=+\-@])/, '');
+    };
+    if (!columns.some(function (h) { return cell(h); })) return; // a blank row
+    var where = 'Add-ons row ' + r._row + ': ';
+    var gymText = cell('Gym');
+    var gym = /^all$/i.test(gymText) ? 'all' : res27GymId_(gymText);
+    if (!gym) return problems.push(where + 'Gym isn’t a gym (use a gym’s id or name, or All), so it’s skipped');
+    var name = res27CleanText_(cell('Add-on'), 60);
+    if (!name) return problems.push(where + 'no Add-on name, so it’s skipped');
+    var key = res27Slug_(cell('Key')) || res27Slug_(name);
+    if (!key) return problems.push(where + 'no Key (and no letters or digits in the name to make one), so it’s skipped');
+    var item = {
+      key: key, gym: gym, name: name, price: res27CleanText_(cell('Price'), 60), who: 'Everyone', link: '', button: '',
+      summary: res27CleanText_(cell('Summary'), 160), details: [], kind: 'request', notify: [], notifyState: '', show: true, why: '', row: r._row,
+    };
+    var who = cell('Who');
+    if (/^members?\b/i.test(who)) item.who = 'Members';
+    else if (who && !/^everyone$/i.test(who)) item.why = 'Who isn’t Everyone or Members';
+    if (cell('Link')) {
+      item.kind = 'link';
+      item.link = res27CleanLink_(cell('Link'));
+      if (!item.link) item.why = item.why || 'Link isn’t a clean https:// link';
+    }
+    item.button = res27CleanText_(cell('Button'), 40) || (item.kind === 'link' ? 'Learn more' : 'Request it');
+    item.details = cell('Details').slice(0, 1200).split(/\r?\n/).map(function (line) {
+      return res27CleanText_(line, 1200).replace(/^[-•*]+\s*/, '');
+    }).filter(Boolean).slice(0, 8);
+    var notify = cell('Notify Email');
+    if (notify && item.kind === 'request') {
+      var parts = notify.split(/[\s,;]+/).filter(Boolean);
+      var clean = parts.map(res27CleanEmail_);
+      if (!parts.length || parts.length > RES27_ADDON_NOTIFY_MAX || clean.some(function (e) { return !e; })) {
+        item.notifyState = 'invalid';
+        problems.push(where + 'Notify Email isn’t one or more valid addresses, so its requests go to the gym’s contact');
+      } else {
+        item.notify = clean.filter(function (e, i) { return clean.indexOf(e) === i; });
+        item.notifyState = 'set';
+      }
+    }
+    var show = cell('Show');
+    if (show && !res27Truthy_(show)) item.show = false;
+    if (item.why) problems.push(where + item.why + ', so it’s hidden');
+    items.push(item);
+  });
+  var byGym = {};
+  var hidden = {};
+  var dups = {};
+  RES27_GYMS.forEach(function (g) {
+    var slots = [];
+    var at = {};
+    items.forEach(function (item, i) {
+      if (item.gym !== 'all' && item.gym !== g.id) return;
+      if (!Object.prototype.hasOwnProperty.call(at, item.key)) {
+        at[item.key] = slots.length;
+        slots.push(i);
+        return;
+      }
+      var there = items[slots[at[item.key]]];
+      if (there.gym === 'all' && item.gym !== 'all') slots[at[item.key]] = i; // the gym's own row takes the All row's place
+      else if (!(there.gym !== 'all' && item.gym === 'all')) dups[item.row] = there.row; // the same Key twice: the later is skipped
+    });
+    byGym[g.id] = slots.filter(function (i) {
+      return items[i].show && !items[i].why;
+    });
+    hidden[g.id] = slots.filter(function (i) {
+      return !(items[i].show && !items[i].why);
+    });
+  });
+  Object.keys(dups).forEach(function (row) {
+    problems.push('Add-ons row ' + row + ': the same Key as row ' + dups[row] + ' for the same gym, so it’s skipped');
+  });
+  return { items: items, byGym: byGym, hidden: hidden, problems: problems };
+}
+
+/** res27ParseAddOns_ of the Add-ons tab, cached a minute like the Gyms tab ('res27:addons'; adminAddOns and setup clear it). */
+function res27AddOnData_() {
+  if (RES27_REQ_.addOns) return RES27_REQ_.addOns;
+  var cache = CacheService.getScriptCache();
+  var hit = cache.get('res27:addons');
+  var out = hit ? JSON.parse(hit) : null;
+  if (!out) {
+    out = res27ParseAddOns_(res27AddOnRows_());
+    try {
+      cache.put('res27:addons', JSON.stringify(out), 60);
+    } catch (e) {
+      /* too big to cache: read each time */
+    }
+  }
+  RES27_REQ_.addOns = out;
+  return out;
+}
+
+/** A gym's add-ons people can see, in order (none before setup adds the tab). */
+function res27GymAddOns_(gymId) {
+  var data = res27AddOnData_();
+  return (data.byGym[gymId] || []).map(function (i) {
+    return data.items[i];
+  });
+}
+
+/** One of a gym's add-ons people can see, by key, or null. */
+function res27FindAddOn_(gymId, key) {
+  return res27GymAddOns_(gymId).filter(function (item) {
+    return item.key === key;
+  })[0] || null;
+}
+
+/** An add-on as the app sees it (never who it's emailed to). */
+function res27PublicAddOn_(item) {
+  return { key: item.key, name: item.name, price: item.price, who: item.who, link: item.link, button: item.button, summary: item.summary, details: item.details.slice(), kind: item.kind };
+}
+
+/**
+ * Where an add-on's requests are emailed (1.10.0): its Notify Email(s); else the gym's Contact Email;
+ * else Settings' contact_email (fallback: true, so the email and Sent To say so). An invalid Notify
+ * Email falls back the same way. { to: [addresses], via: 'set'|'gym contact'|'settings contact'|'', fallback }.
+ */
+function res27AddOnRoute_(cfg, gym, item) {
+  if (item.notify && item.notify.length) return { to: item.notify.slice(), via: 'set', fallback: false };
+  var row = res27GymRows_()[gym.id] || {};
+  var gymContact = res27CleanEmail_(row['Contact Email']);
+  if (gymContact) return { to: [gymContact], via: 'gym contact', fallback: true };
+  var contact = res27CleanEmail_(cfg.contact_email);
+  return contact ? { to: [contact], via: 'settings contact', fallback: true } : { to: [], via: '', fallback: true };
+}
+
+/**
+ * Where an add-on's requests go, as admin replies and live.js say it: 'set' (its own Notify Email),
+ * 'gym contact', 'settings contact', 'invalid' (a Notify Email that isn't valid, so the gym's
+ * contact gets them) or 'none' (no address anywhere). Never the address. '' for a link add-on.
+ */
+function res27NotifyWord_(cfg, gym, item) {
+  if (item.kind !== 'request') return '';
+  return item.notifyState === 'invalid' ? 'invalid' : res27AddOnRoute_(cfg, gym, item).via || 'none';
+}
+
+/** A cell as text: trimmed, without the apostrophe res27SafeCell_ puts before = + - @ (a plain-text cell may keep it). */
+function res27CellText_(v) {
+  return v === null || v === undefined || res27IsDate_(v) ? '' : String(v).trim().replace(/^'(?=[=+\-@])/, '');
+}
+
+/**
+ * The add-ons a sign-up asked for (register's addOns: keys from the Add-ons step), checked before
+ * the lock: request add-ons still offered at this gym to this type, deduplicated, at most
+ * RES27_ADDON_PICKS (a link add-on's key is dropped: nothing is recorded for those). Anything else
+ * means the page's list is out of date: code 'addons', and the page loads the gym's add-ons again.
+ */
+function res27AddOnPicks_(raw, gym, type) {
+  if (raw === undefined || raw === null) return [];
+  var changed = 'The add-ons at ' + gym.short + ' just changed. Take another look, then tap Create my account again.';
+  if (!Array.isArray(raw) || raw.length > 50) res27Fail_(changed, 'addons');
+  var seen = {};
+  var out = [];
+  raw.forEach(function (k) {
+    if (typeof k !== 'string' || !k.trim() || k.length > 60) res27Fail_(changed, 'addons');
+    var key = k.trim().toLowerCase();
+    if (seen[key]) return;
+    seen[key] = true;
+    var item = res27FindAddOn_(gym.id, key);
+    if (!item || (item.who === 'Members' && type === 'Remote')) res27Fail_(changed, 'addons');
+    if (item.kind === 'request') out.push(item);
+  });
+  if (out.length > RES27_ADDON_PICKS) res27Fail_(changed, 'addons');
+  return out;
+}
+
+/** The Add-on Requests tab's rows, read once per request (1.10.0); [] before setup adds the tab. */
+function res27RequestRows_() {
+  if (RES27_REQ_.requestRows) return RES27_REQ_.requestRows;
+  var rows = res27Book_().getSheetByName(RES27_TABS.addonrequests.name) ? res27AllRows_('addonrequests') : [];
+  RES27_REQ_.requestRows = rows;
+  return rows;
+}
+
+/** Billed "Cancelled" (any case; Canceled too): Kevin or the gym called the request off. */
+function res27RequestCancelled_(r) {
+  return /^cancell?ed$/i.test(String(r['Billed'] === null || r['Billed'] === undefined ? '' : r['Billed']).trim());
+}
+
+/** A request row a Test account made (never emailed, never in the summary's lists). */
+function res27RequestIsTest_(r) {
+  return String(r['Type'] === null || r['Type'] === undefined ? '' : r['Type']).trim() === 'Test';
+}
+
+/** A person's request rows: only where both ID and Email match, so a column sorted on its own can't show or count someone else's. */
+function res27PersonRequests_(id, email) {
+  var want = String(email || '').trim().toLowerCase();
+  return res27RequestRows_().filter(function (r) {
+    return String(r['ID']).trim() === id && String(r['Email']).trim().toLowerCase() === want;
+  });
+}
+
+/** 'sent', 'held', 'test' or 'not_sent', from a request row's Emailed cell. */
+function res27RequestStatus_(emailed) {
+  var t = String(emailed === null || emailed === undefined ? '' : emailed).trim();
+  if (t === 'Sent') return 'sent';
+  if (/^test/i.test(t)) return 'test';
+  if (/^held/i.test(t)) return 'held';
+  return 'not_sent';
+}
+
+/** The Participants Add-ons cell: "Recovery pass ($99); Nutrition coaching ($125 for 6 weeks)", from rows that aren't cancelled or Test. */
+function res27MirrorText_(rows) {
+  return rows.filter(function (r) {
+    return !res27RequestCancelled_(r) && !res27RequestIsTest_(r);
+  }).map(function (r) {
+    var name = res27CellText_(r['Add-on']);
+    var price = res27CellText_(r['Price']);
+    return name + (name && price ? ' (' + price + ')' : '');
+  }).filter(Boolean).join('; ').slice(0, 2000);
+}
+
+/** Rewrites someone's Add-ons cell on Participants from the tab, inside the caller's lock (nothing before setup adds the column). Returns the text. */
+function res27WriteMirror_(rowNumber, id, email) {
+  RES27_REQ_.requestRows = null;
+  var text = res27MirrorText_(res27PersonRequests_(id, email));
+  var cells = res27OnlyHave_('participants', { 'Add-ons': text });
+  if (Object.keys(cells).length && rowNumber) {
+    res27AssertRow_('participants', rowNumber, 'ID', id);
+    res27UpdateRow_('participants', rowNumber, cells);
+  }
+  return text;
+}
+
+/** Adds rows to the end of a tab in one write, making room first (a sign-up's add-on requests). Returns the first row's number. */
+function res27AppendRows_(tabKey, objs) {
+  var sheet = res27Sheet_(tabKey);
+  var headers = res27Headers_(tabKey);
+  var values = objs.map(function (obj) {
+    return headers.map(function (h) {
+      return h && Object.prototype.hasOwnProperty.call(obj, h) ? res27SafeCell_(obj[h]) : '';
+    });
+  });
+  var start = sheet.getLastRow() + 1;
+  var last = start + values.length - 1;
+  if (last > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), last - sheet.getMaxRows());
+  sheet.getRange(start, 1, values.length, headers.length).setValues(values);
+  RES27_REQ_.requestRows = null;
+  return start;
+}
+
+/**
+ * Puts new add-on requests on the Add-on Requests tab in one write and rewrites the person's
+ * Add-ons cell, inside the caller's script lock (1.10.0). who: { id, first, last, email, type, row
+ * (their Participants row) }. One they already have (not cancelled) isn't added again: a sign-up
+ * that died between its writes and is finished later, or a second tap. Returns, per item,
+ * { item, key (the row's Key), added, emailed (that row's Emailed) }.
+ */
+function res27AddRequests_(who, gym, items) {
+  var test = who.type === 'Test';
+  var mine = res27PersonRequests_(who.id, who.email);
+  var now = new Date(res27Now_());
+  var out = [];
+  var rows = [];
+  items.forEach(function (item) {
+    var key = who.id + '|' + gym.id + '|' + item.key;
+    var had = res27OpenRequest_(mine, key, test);
+    if (had) return out.push({ item: item, key: key, added: false, emailed: String(had['Emailed'] || '') });
+    var row = {
+      'When': now, 'Key': key, 'ID': who.id, 'Name': (who.first + ' ' + who.last).trim(), 'Email': who.email, 'Gym': gym.short, 'Type': who.type,
+      'Add-on': item.name, 'Price': item.price, 'Sent To': '', 'Emailed': test ? 'Test: not sent' : '',
+    };
+    rows.push(row);
+    out.push({ item: item, key: key, added: true, emailed: row['Emailed'] });
+  });
+  if (rows.length) {
+    res27AppendRows_('addonrequests', rows);
+    // Sent now, so a write that fails counts as not saved here, never as the Add-ons cell below.
+    SpreadsheetApp.flush();
+  }
+  // The Add-ons cell is only a copy of the tab. One that can't be written (Participants sorted by
+  // hand, a passing Sheets error) is logged, and the saved requests still count and still go out
+  // (review, 12/8/2026: the sign-up said they weren't saved and nobody was emailed). The cell
+  // catches up the next time their requests change.
+  try {
+    res27WriteMirror_(who.row, who.id, who.email);
+    SpreadsheetApp.flush();
+  } catch (e) {
+    try {
+      res27Log_(who.email, 'Add-ons cell not written', String((e && e.message) || e).slice(0, 300));
+    } catch (ignore) {}
+  }
+  return out;
+}
+
+/**
+ * Their request with this Key that still counts, or null: not cancelled, and not a Test row unless
+ * they're a Test account themselves (a beta tester's own practice requests count for them).
+ */
+function res27OpenRequest_(mine, key, test) {
+  return mine.filter(function (r) {
+    return String(r['Key']).trim() === key && !res27RequestCancelled_(r) && (test || !res27RequestIsTest_(r));
+  }).pop() || null;
+}
+
+/** "A", "A and B", "A, B and C". */
+function res27JoinNames_(names) {
+  return names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+}
+
+/**
+ * The email to whoever runs some add-ons (1.10.0, Kevin 12/8/2026: "Email + list on sheet"): who
+ * asked, for what, and that Reply reaches them (Reply-To is the person). entries: [{ item, key }],
+ * all going to this address; fallback: the names that came here only because they have no Notify
+ * Email. sample: addons-test's made-up request, marked TEST.
+ */
+function res27RequestEmail_(cfg, who, gym, entries, fallback, sample) {
+  var name = (who.first + ' ' + who.last).trim();
+  var n = entries.length;
+  var subject = (sample ? '[TEST] ' : '') + '[' + gym.short + '] ' + (n === 1 ? 'Add-on request: ' + entries[0].item.name : 'Add-on requests (' + n + ')') + ' · ' + name;
+  var lines = entries.map(function (e) {
+    return e.item.name + (e.item.price ? ' — ' + e.item.price : '');
+  });
+  var reply = res27CleanEmail_(who.email);
+  var intro = name + (who.email ? ' (' + who.email + ')' : '') + ' at ' + gym.name + ' (' + (who.type === 'Remote' ? 'Remote' : 'Member') + ') asked for:';
+  var replyLine = (reply || sample ? 'Reply to this email to reach them.' : 'Their email address on file isn’t one a reply can reach, so look it up on Participants.') + ' Please confirm with ' + who.first + ' before billing or booking.';
+  var fallbackLine = fallback.length ? res27JoinNames_(fallback) + (fallback.length === 1 ? ' has' : ' have') + ' no Notify Email yet, so this came to you. It’s also listed on the Add-on Requests tab.' : '';
+  var sampleLine = sample ? 'This is a test from node dev/live.js addons-test: nobody asked for anything.' : '';
+  var html = res27EmailFrame_(cfg, (sample ? 'TEST: ' : '') + (n === 1 ? 'Add-on request' : 'Add-on requests'),
+    (sampleLine ? '<p style="margin:0 0 14px;color:#B42318"><b>' + res27Html_(sampleLine) + '</b></p>' : '') +
+    '<p style="margin:0 0 12px">' + res27Html_(intro) + '</p>' +
+    '<div style="background:#F0F2F5;border-radius:12px;padding:14px 16px;margin:0 0 16px;font-size:15px;color:#0F1925">' + lines.map(res27Html_).join('<br>') + '</div>' +
+    '<p style="margin:0">' + res27Html_(replyLine) + '</p>' +
+    (fallbackLine ? '<p style="margin:12px 0 0;color:#5F6B7A">' + res27Html_(fallbackLine) + '</p>' : ''), gym);
+  var text = (sampleLine ? sampleLine + '\n\n' : '') + intro + '\n' + lines.map(function (l) {
+    return '- ' + l;
+  }).join('\n') + '\n\n' + replyLine + (fallbackLine ? '\n' + fallbackLine : '');
+  return { subject: subject, html: html, text: text, replyTo: reply || gym.contactEmail };
+}
+
+/**
+ * Emails a person's new add-on requests (1.10.0): one email per address, holding all of this
+ * person's requests that go to it, then each row's Emailed and Sent To say what happened ('Sent',
+ * 'HELD (hourly limit)', 'NOT SENT (see Log)'). A Test account's are never emailed. Past
+ * RES27_ADDON_MAIL_PER_HOUR in the hour (the whole app) a request waits: node dev/live.js
+ * addons-resend sends it. opts.admin (Kevin's addons-resend) skips that limit. entries: [{ item, key }].
+ * Returns { key: 'sent'|'held'|'not_sent'|'test' }.
+ */
+function res27SendRequests_(cfg, who, gym, entries, opts) {
+  opts = opts || {};
+  var status = {};
+  if (who.type === 'Test') {
+    entries.forEach(function (e) {
+      status[e.key] = 'test';
+    });
+    return status;
+  }
+  var routes = {};
+  var groups = {};
+  var order = [];
+  entries.forEach(function (e) {
+    routes[e.key] = res27AddOnRoute_(cfg, gym, e.item);
+    routes[e.key].to.forEach(function (to) {
+      if (!groups[to]) {
+        groups[to] = [];
+        order.push(to);
+      }
+      groups[to].push(e);
+    });
+  });
+  var hourKey = 'res27:aomail:' + res27HourKey_();
+  var result = {};
+  order.forEach(function (to) {
+    if (!opts.admin && res27Count_(hourKey) >= RES27_ADDON_MAIL_PER_HOUR) {
+      result[to] = 'held';
+      try {
+        if (res27Bump_('res27:aoheld:' + res27HourKey_(), 3700) === 1) {
+          res27Log_('(add-ons)', 'Add-on emails held', 'More than ' + RES27_ADDON_MAIL_PER_HOUR + ' add-on emails this hour: the rest are saved with Emailed "HELD (hourly limit)". Send them with node dev/live.js addons-resend.');
+        }
+      } catch (ignore) {}
+      return;
+    }
+    if (!opts.admin) res27Bump_(hourKey, 3700);
+    var fallback = groups[to].filter(function (e) {
+      return routes[e.key].fallback;
+    }).map(function (e) {
+      return e.item.name;
+    });
+    var mail = res27RequestEmail_(cfg, who, gym, groups[to], fallback, false);
+    result[to] = res27Mail_(cfg, to, mail.subject, mail.html, mail.text, RES27_MAIL_RESERVE, mail.replyTo, res27FromName_(gym)) ? 'sent' : 'failed';
+  });
+  RES27_REQ_.requestRows = null;
+  var mine = res27PersonRequests_(who.id, who.email);
+  entries.forEach(function (e) {
+    var route = routes[e.key];
+    var got = route.to.map(function (to) {
+      return result[to];
+    });
+    var s = !route.to.length || got.indexOf('failed') >= 0 ? 'not_sent' : got.indexOf('held') >= 0 ? 'held' : 'sent';
+    status[e.key] = s;
+    var row = res27OpenRequest_(mine, e.key, false);
+    if (!row) return;
+    try {
+      res27AssertRow_('addonrequests', row._row, 'Key', e.key);
+      res27UpdateRow_('addonrequests', row._row, {
+        'Sent To': route.to.join(', ') + (route.fallback && route.to.length ? ' (fallback)' : ''),
+        'Emailed': s === 'sent' ? 'Sent' : s === 'held' ? 'HELD (hourly limit)' : route.to.length ? 'NOT SENT (see Log)' : 'NOT SENT (no address)',
+      });
+    } catch (err) {
+      /* the tab was just rearranged: the row keeps its old Emailed, and the summary lists it */
+    }
+  });
+  return status;
+}
+
+/** A person's requests for the app, newest first: [{ key, gym, name, price, at: 'yyyy-mm-dd' }] (cancelled ones left out). */
+function res27MyAddOns_(person) {
+  var rows;
+  try {
+    rows = res27PersonRequests_(person.id, person.email);
+  } catch (e) {
+    return [];
+  }
+  var test = person.type === 'Test';
+  return rows.filter(function (r) {
+    return !res27RequestCancelled_(r) && (test || !res27RequestIsTest_(r));
+  }).map(function (r) {
+    var parts = String(r['Key']).trim().split('|');
+    var when = r['When'];
+    return {
+      key: parts[2] || res27Slug_(r['Add-on']),
+      gym: parts[1] || res27GymId_(r['Gym']) || '',
+      name: res27CellText_(r['Add-on']),
+      price: res27CellText_(r['Price']),
+      at: res27IsDate_(when) ? Utilities.formatDate(when, RES27_TZ, 'yyyy-MM-dd') : '',
+      t: res27Time_(when),
+      row: r._row,
+    };
+  }).sort(function (a, b) {
+    return b.t - a.t || b.row - a.row;
+  }).map(function (a) {
+    return { key: a.key, gym: a.gym, name: a.name, price: a.price, at: a.at };
+  });
+}
+
+/**
+ * requestAddOn { token, addOn } (1.10.0): asks for one of the person's gym's request add-ons from the
+ * app. Under the script lock: the person read again, a request they already have (not cancelled)
+ * found, else the row added and their Add-ons cell rewritten. Then, after the lock, the email to
+ * whoever runs it. Already asked and emailed: ok with already: true, nothing new. Already asked but
+ * its email didn't go (failed, or held by the hourly limit): the email is tried again, unless that
+ * request is still being sent (no Emailed yet, under RES27_ADDON_SENDING_MS old: a second tap, or
+ * the sign-up's own emails), which answers already: true, status 'held'. At most
+ * RES27_ADDON_PER_HOUR an hour and RES27_ADDON_PER_DAY new rows a day per person (code 'slow'). A
+ * Test account's requests are saved but never emailed (status 'test', test: true).
+ * Reply: { ok, status: 'sent'|'held'|'not_sent'|'test', request: { key, gym, name, price, at },
+ * addOns: (all their requests, as on the person), already?, test? }.
+ */
+function res27RequestAddOn_(d, auth) {
+  var cfg = res27Settings_();
+  var book = res27Book_();
+  if (!book.getSheetByName(RES27_TABS.addons.name) || !book.getSheetByName(RES27_TABS.addonrequests.name)) {
+    res27Fail_('Add-ons aren’t ready yet. Please try again in a few minutes.', 'not_ready');
+  }
+  var key = typeof d.addOn === 'string' ? d.addOn.trim().toLowerCase() : '';
+  var gone = 'That add-on isn’t offered any more.';
+  if (!key || key.length > 60) res27Fail_(gone, 'addons');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  var person;
+  var gym;
+  var entry;
+  var had = null;
+  var status = '';
+  try {
+    RES27_REQ_.headers = {};
+    RES27_REQ_.requestRows = null;
+    person = res27LoadPerson_(auth.id);
+    if (!person) res27Fail_('Please sign in again.', 'auth');
+    gym = res27Gym_(person.gym);
+    if (/removed/i.test(person.status)) res27Fail_('This account is no longer active. Questions? Email ' + gym.contactEmail + '.', 'inactive');
+    var item = res27FindAddOn_(person.gym, key);
+    if (!item || item.kind !== 'request' || (item.who === 'Members' && person.type === 'Remote')) res27Fail_(gone, 'addons');
+    var mine = res27PersonRequests_(person.id, person.email);
+    entry = { item: item, key: person.id + '|' + gym.id + '|' + item.key };
+    had = res27OpenRequest_(mine, entry.key, person.type === 'Test');
+    if (had) {
+      status = res27RequestStatus_(had['Emailed']);
+      if (status === 'not_sent' && !res27CellText_(had['Emailed']) && res27Now_() - res27Time_(had['When']) < RES27_ADDON_SENDING_MS) status = 'sending';
+    }
+    if (!had || status === 'not_sent' || status === 'held') {
+      var slow = 'That’s a lot of requests at once. Please try again later, or email ' + gym.contactEmail + '.';
+      var hourKey = 'res27:ao:' + person.id + ':' + res27HourKey_();
+      var dayAgo = res27Now_() - 86400000;
+      if (res27Count_(hourKey) >= RES27_ADDON_PER_HOUR) res27Fail_(slow, 'slow');
+      if (!had && mine.filter(function (r) {
+        return res27Time_(r['When']) > dayAgo;
+      }).length >= RES27_ADDON_PER_DAY) res27Fail_(slow, 'slow');
+      res27Bump_(hourKey, 3700);
+      if (!had) res27AddRequests_({ id: person.id, first: person.first, last: person.last, email: person.email, type: person.type, row: person.row }, gym, [item]);
+    }
+    SpreadsheetApp.flush();
+  } finally {
+    lock.releaseLock();
+  }
+  var out = { ok: true };
+  if (had && /^(sent|test|sending)$/.test(status)) {
+    out.already = true;
+    if (status === 'sending') status = 'held';
+  } else if (person.type === 'Test') {
+    status = 'test';
+  } else {
+    try {
+      status = res27SendRequests_(cfg, person, gym, [entry])[entry.key] || 'not_sent';
+    } catch (e) {
+      status = 'not_sent';
+    }
+  }
+  if (!had) {
+    try {
+      res27Log_(person.email, 'Asked for an add-on', gym.short + ' · ' + entry.item.name + (entry.item.price ? ' (' + entry.item.price + ')' : '') + (person.type === 'Test' ? ' · Test account: not emailed' : ''));
+    } catch (e) {}
+  }
+  RES27_REQ_.requestRows = null;
+  var mineNow = res27MyAddOns_(person);
+  out.status = status;
+  out.request = mineNow.filter(function (a) {
+    return a.key === entry.item.key && a.gym === gym.id;
+  })[0] || null;
+  out.addOns = mineNow;
+  if (person.type === 'Test') out.test = true;
+  return out;
+}
+
+/**
+ * The request rows that count (1.10.0): not cancelled, not a Test row, and not someone whose Status
+ * is Removed or who is a Test account now (a row keeps the Type it was made with, and Kevin may move
+ * someone to Test after they asked: review, 12/8/2026, addons-resend emailed the gym about them).
+ * [{ key, id, name, email, gym, addOnKey, addOn, price, type, emailed, row }], in sheet order. The
+ * summary's lists and addons-resend read these.
+ */
+function res27CountedRequests_(everyone) {
+  var skip = {};
+  (everyone || []).forEach(function (p) {
+    if (p && p.id && (/removed/i.test(p.status) || p.type === 'Test')) skip[p.id] = true;
+  });
+  return res27RequestRows_().filter(function (r) {
+    var id = res27CellText_(r['ID']);
+    return id && !res27RequestCancelled_(r) && !res27RequestIsTest_(r) && !skip[id];
+  }).map(function (r) {
+    var key = res27CellText_(r['Key']);
+    var parts = key.split('|');
+    return {
+      key: key,
+      id: res27CellText_(r['ID']),
+      name: res27CellText_(r['Name']),
+      email: res27CellText_(r['Email']).toLowerCase(),
+      gym: res27GymId_(parts[1]) || res27GymId_(r['Gym']) || RES27_DEFAULT_GYM,
+      addOnKey: parts[2] || res27Slug_(r['Add-on']),
+      addOn: res27CellText_(r['Add-on']),
+      price: res27CellText_(r['Price']),
+      type: res27CellText_(r['Type']),
+      emailed: res27CellText_(r['Emailed']),
+      row: r._row,
+    };
+  });
+}
+
+/** "OKC · Recovery pass: Sam Lee, Ann Ruiz": one line per gym and add-on, gyms in their usual order. */
+function res27RequestLines_(requests) {
+  var groups = {};
+  var order = [];
+  requests.forEach(function (r) {
+    var k = r.gym + '|' + r.addOnKey;
+    if (!groups[k]) {
+      groups[k] = { gym: r.gym, addOn: r.addOn, names: [] };
+      order.push(k);
+    }
+    groups[k].names.push(r.name || r.email);
+  });
+  var rank = {};
+  RES27_GYMS.forEach(function (g, i) {
+    rank[g.id] = i;
+  });
+  return order.map(function (k, i) {
+    return { g: groups[k], i: i };
+  }).sort(function (a, b) {
+    return rank[a.g.gym] - rank[b.g.gym] || a.i - b.i;
+  }).map(function (x) {
+    return res27GymDef_(x.g.gym).short + ' · ' + x.g.addOn + ': ' + x.g.names.join(', ');
+  });
+}
+
+/** The requests that count whose email didn't go: failed, held by the hourly limit, or never tried. */
+function res27UnsentRequests_(everyone) {
+  return res27CountedRequests_(everyone).filter(function (r) {
+    return r.emailed !== 'Sent';
+  });
+}
+
+/**
+ * An add-on as it is now at a gym, shown there or not (Show FALSE, a bad Who): what addons-resend
+ * and addons-test route by. One that's gone from the tab is the request row's own name and price,
+ * with no Notify Email, so it goes to the gym's contact. Null only for a key the tab never had,
+ * when `row` isn't given.
+ */
+function res27AnyAddOn_(gymId, key, row) {
+  var data = res27AddOnData_();
+  var found = null;
+  [].concat(data.byGym[gymId] || [], data.hidden[gymId] || []).forEach(function (i) {
+    if (!found && data.items[i].key === key) found = data.items[i];
+  });
+  if (found || !row) return found;
+  return { key: key, gym: gymId, name: res27CellText_(row['Add-on']) || key, price: res27CellText_(row['Price']), who: 'Everyone', link: '', button: '', summary: '', details: [], kind: 'request', notify: [], notifyState: '', show: false, why: '', row: 0 };
+}
+
+/* ---------------------------------------------------------------- add-ons: admin ---- */
+
+/** What adminAddOns takes for each row, and what each field becomes on the tab. */
+var RES27_ADDON_FIELDS = ['gym', 'key', 'addOn', 'price', 'who', 'link', 'button', 'summary', 'details', 'notify', 'show', 'notes'];
+
+/**
+ * adminAddOns { rows, dryRun? } (1.10.0): replaces the whole Add-ons tab with `rows` (node dev/live.js
+ * addons-load, from content/private/addons-2027.json, the one place they're kept: hand edits on the
+ * tab are replaced at the next load). A row: { gym (id, name or All), key?, addOn, price?, who?
+ * (Everyone or Members), link?, button?, summary?, details? (text, or a list of lines), notify?
+ * (an address or a list, request add-ons only), show? (true/false), notes? }. Every row is checked
+ * first; any problem and nothing is written: { ok: false, code: 'rows', error, errors: ['row 3:
+ * link isn’t a clean https:// link'] } (the row and the field, never what's in it). dryRun: what
+ * each gym's list would be, and what's added, removed or changed against the tab now. Notify
+ * addresses never come back: only where requests would go ('set', 'gym contact', 'settings contact').
+ * Reply: { ok, dryRun?, rows, byGym: { okc: { count, added, removed, changed, hidden, list: [{ key,
+ * name, kind, who, notify }] } } }.
+ */
+function res27AdminAddOns_(d) {
+  if (!res27Book_().getSheetByName(RES27_TABS.addons.name)) res27Fail_('The Add-ons tab isn’t there yet: run node dev/live.js setup first.', 'not_ready');
+  var rows = d.rows;
+  if (!Array.isArray(rows)) res27Fail_('rows needs to be a list of add-ons, like { "rows": [ { "gym": "okc", "addOn": "..." } ] }.', 'rows');
+  if (rows.length > 200) res27Fail_('That’s more than 200 add-ons. Nothing was written.', 'rows');
+  var errors = [];
+  var cells = [];
+  rows.forEach(function (raw, i) {
+    var where = 'row ' + (i + 1) + ': ';
+    var bad = function (why) {
+      errors.push(where + why);
+    };
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return bad('isn’t an add-on ({ "gym": ..., "addOn": ... })');
+    Object.keys(raw).forEach(function (k) {
+      if (RES27_ADDON_FIELDS.indexOf(k) < 0) bad('has a field the tab doesn’t take (' + res27CleanText_(k, 30) + '); use ' + RES27_ADDON_FIELDS.join(', '));
+    });
+    var text = function (field, max) {
+      var v = raw[field];
+      if (v === null || v === undefined) return '';
+      if (typeof v !== 'string' && typeof v !== 'number') {
+        bad(field + ' needs to be text');
+        return '';
+      }
+      var t = res27CleanText_(v, max + 1);
+      if (t.length > max) bad(field + ' is longer than ' + max + ' characters');
+      return t.slice(0, max);
+    };
+    var gymText = text('gym', 60);
+    var gym = /^all$/i.test(gymText) ? 'All' : res27GymId_(gymText);
+    if (!gym) bad(gymText ? 'gym isn’t a gym id or name (or All)' : 'gym is missing (a gym id or name, or All)');
+    var name = text('addOn', 60);
+    if (!name && !errors.some(function (e) { return e.indexOf(where + 'addOn') === 0; })) bad('addOn (the name people see) is missing');
+    var key = text('key', 60);
+    if (key && res27Slug_(key) !== key) bad('key needs lower-case letters, digits and single dashes (like recovery-pass)');
+    key = key || res27Slug_(name);
+    if (name && !key) bad('addOn needs a letter or digit in it to make a key (or give a key)');
+    var price = text('price', 60);
+    var whoText = text('who', 20);
+    var who = !whoText || /^everyone$/i.test(whoText) ? 'Everyone' : /^members?$/i.test(whoText) ? 'Members' : '';
+    if (!who) bad('who needs to be Everyone or Members');
+    var linkText = text('link', 2000);
+    var link = linkText ? res27CleanLink_(linkText) : '';
+    if (linkText && !link) bad('link isn’t a clean https:// link');
+    var button = text('button', 40);
+    var summary = text('summary', 160);
+    var details = '';
+    if (Array.isArray(raw.details)) {
+      if (raw.details.some(function (line) { return typeof line !== 'string'; })) bad('details needs to be text, or a list of lines of text');
+      else details = raw.details.join('\n');
+    } else if (raw.details !== null && raw.details !== undefined) {
+      if (typeof raw.details !== 'string') bad('details needs to be text, or a list of lines of text');
+      else details = raw.details;
+    }
+    details = details.replace(/\r\n?/g, '\n').trim();
+    if (details.length > 1200) bad('details is longer than 1200 characters');
+    var notify = [];
+    var notifyRaw = raw.notify;
+    if (notifyRaw !== null && notifyRaw !== undefined && notifyRaw !== '') {
+      var parts = Array.isArray(notifyRaw) ? notifyRaw : typeof notifyRaw === 'string' ? notifyRaw.split(/[\s,;]+/) : null;
+      parts = parts ? parts.filter(function (p) { return p !== ''; }) : null;
+      var clean = parts && parts.every(function (p) { return typeof p === 'string'; }) ? parts.map(res27CleanEmail_) : null;
+      if (!clean || !clean.length || clean.length > RES27_ADDON_NOTIFY_MAX || clean.some(function (e) { return !e; })) {
+        bad('notify needs one to ' + RES27_ADDON_NOTIFY_MAX + ' valid email addresses');
+      } else if (linkText) {
+        bad('notify is only for request add-ons (this one has a link, so nothing is emailed)');
+      } else {
+        notify = clean.filter(function (e, j) {
+          return clean.indexOf(e) === j;
+        });
+      }
+    }
+    var show = '';
+    if (raw.show === true || raw.show === false) show = raw.show ? 'TRUE' : 'FALSE';
+    else if (raw.show !== null && raw.show !== undefined && raw.show !== '') {
+      if (typeof raw.show === 'string' && /^(true|false|yes|no)$/i.test(raw.show.trim())) show = /^(true|yes)$/i.test(raw.show.trim()) ? 'TRUE' : 'FALSE';
+      else bad('show needs to be true or false');
+    }
+    var notes = text('notes', 500);
+    cells.push({
+      'Gym': gym, 'Key': key, 'Add-on': name, 'Price': price, 'Who': who === 'Members' ? 'Members' : whoText ? 'Everyone' : '', 'Link': link,
+      'Button': button, 'Summary': summary, 'Details': details, 'Notify Email': notify.join(', '), 'Show': show, 'Notes': notes,
+    });
+  });
+  // The same Key twice in one gym's list (two All rows, or two for one gym) can't both be shown.
+  if (!errors.length) {
+    var seen = {};
+    RES27_GYMS.forEach(function (g) {
+      var at = {};
+      cells.forEach(function (c, i) {
+        if (c['Gym'] !== 'All' && c['Gym'] !== g.id) return;
+        if (!Object.prototype.hasOwnProperty.call(at, c['Key'])) return (at[c['Key']] = i);
+        var there = cells[at[c['Key']]];
+        if (there['Gym'] === 'All' && c['Gym'] !== 'All') return (at[c['Key']] = i);
+        if (there['Gym'] !== 'All' && c['Gym'] === 'All') return;
+        var msg = 'row ' + (i + 1) + ': key is the same as row ' + (at[c['Key']] + 1) + '’s for the same gym (give one a different key)';
+        if (!seen[msg]) errors.push(msg);
+        seen[msg] = true;
+      });
+    });
+  }
+  if (errors.length) {
+    return { ok: false, code: 'rows', error: 'Nothing was written: ' + errors.length + ' problem' + (errors.length === 1 ? '' : 's') + '. ' + errors.slice(0, 5).join('; ') + (errors.length > 5 ? '; …' : ''), errors: errors };
+  }
+  var cfg = res27Settings_();
+  var before = res27ParseAddOns_(res27AddOnRows_());
+  var after = res27ParseAddOns_(cells.map(function (c, i) {
+    var r = { _row: i + 2 };
+    Object.keys(c).forEach(function (h) {
+      r[h] = c[h];
+    });
+    return r;
+  }));
+  var byGym = {};
+  var shown = function (data, gymId) {
+    var out = {};
+    (data.byGym[gymId] || []).forEach(function (i) {
+      var item = data.items[i];
+      out[item.key] = JSON.stringify([res27PublicAddOn_(item), item.notify, item.notifyState]);
+    });
+    return out;
+  };
+  RES27_GYMS.forEach(function (g) {
+    var was = shown(before, g.id);
+    var now = shown(after, g.id);
+    var gym = res27Gym_(g.id);
+    byGym[g.id] = {
+      count: Object.keys(now).length,
+      added: Object.keys(now).filter(function (k) {
+        return !Object.prototype.hasOwnProperty.call(was, k);
+      }),
+      removed: Object.keys(was).filter(function (k) {
+        return !Object.prototype.hasOwnProperty.call(now, k);
+      }),
+      changed: Object.keys(now).filter(function (k) {
+        return Object.prototype.hasOwnProperty.call(was, k) && was[k] !== now[k];
+      }),
+      hidden: (after.hidden[g.id] || []).map(function (i) {
+        return after.items[i].key;
+      }),
+      list: (after.byGym[g.id] || []).map(function (i) {
+        var item = after.items[i];
+        return { key: item.key, name: item.name, kind: item.kind, who: item.who, notify: res27NotifyWord_(cfg, gym, item) };
+      }),
+    };
+  });
+  if (d.dryRun === true) return { ok: true, dryRun: true, rows: cells.length, byGym: byGym };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    RES27_REQ_.headers = {};
+    var sheet = res27Sheet_('addons');
+    var headers = res27Headers_('addons');
+    var last = sheet.getLastRow();
+    if (last > 1) sheet.getRange(2, 1, last - 1, Math.max(headers.length, sheet.getLastColumn())).clearContent();
+    if (cells.length) {
+      var values = cells.map(function (c) {
+        return headers.map(function (h) {
+          return h && Object.prototype.hasOwnProperty.call(c, h) ? res27SafeCell_(c[h]) : '';
+        });
+      });
+      var end = values.length + 1;
+      if (end > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), end - sheet.getMaxRows());
+      sheet.getRange(2, 1, values.length, headers.length).setValues(values);
+    }
+    SpreadsheetApp.flush();
+  } finally {
+    lock.releaseLock();
+  }
+  CacheService.getScriptCache().remove('res27:addons');
+  RES27_REQ_.addOns = null;
+  try {
+    res27Log_('(admin)', 'Add-ons loaded', cells.length + ' row' + (cells.length === 1 ? '' : 's') + ' · ' + RES27_GYMS.map(function (g) {
+      return g.short + ' ' + byGym[g.id].count;
+    }).join(', '));
+  } catch (e) {}
+  return { ok: true, rows: cells.length, byGym: byGym };
+}
+
+/**
+ * adminAddOnList {} (1.10.0, node dev/live.js addons): each gym's add-ons as people there see them,
+ * with where requests go (as a word, never the address) and how many real requests each has; the
+ * rows hidden from each gym (Show off, a bad Who or Link: why, in words); and the tab's problems.
+ * Read fresh from the tab, not the minute's cache.
+ */
+function res27AdminAddOnList_(d) {
+  if (!res27Book_().getSheetByName(RES27_TABS.addons.name)) res27Fail_('The Add-ons tab isn’t there yet: run node dev/live.js setup first.', 'not_ready');
+  var cfg = res27Settings_();
+  var data = res27ParseAddOns_(res27AddOnRows_());
+  RES27_REQ_.addOns = data;
+  var counts = {};
+  res27CountedRequests_(res27AllPeople_()).forEach(function (r) {
+    var k = r.gym + '|' + r.addOnKey;
+    counts[k] = (counts[k] || 0) + 1;
+  });
+  return {
+    ok: true,
+    gyms: res27Gyms_().list.map(function (g) {
+      return {
+        id: g.id,
+        short: g.short,
+        name: g.name,
+        addOns: (data.byGym[g.id] || []).map(function (i) {
+          var item = data.items[i];
+          return { key: item.key, name: item.name, price: item.price, kind: item.kind, who: item.who, notify: res27NotifyWord_(cfg, g, item), requests: counts[g.id + '|' + item.key] || 0 };
+        }),
+        hidden: (data.hidden[g.id] || []).map(function (i) {
+          var item = data.items[i];
+          return { key: item.key, name: item.name, why: item.why || 'Show is off' };
+        }),
+      };
+    }),
+    problems: data.problems,
+  };
+}
+
+/**
+ * adminAddOnResend { dryRun?, keys? } (1.10.0, node dev/live.js addons-resend): sends the requests
+ * whose email didn't go (the summary's addOnUnsent: failed, held by the hourly limit, or never
+ * tried) to where each add-on's requests go now, one email per person and address, and marks
+ * Emailed and Sent To. The hourly limit doesn't apply: Kevin is the one sending. dryRun: the list
+ * ({ key, name, email, gym, addOn, emailed, to }: to is 'set', 'gym contact', 'settings contact'
+ * or 'none', never the address). Otherwise keys must be exactly that list's (else code 'changed',
+ * nothing sent). Reply: { ok, sent, notSent, people }.
+ */
+function res27AdminAddOnResend_(d) {
+  if (!res27Book_().getSheetByName(RES27_TABS.addonrequests.name)) res27Fail_('The Add-on Requests tab isn’t there yet: run node dev/live.js setup first.', 'not_ready');
+  var cfg = res27Settings_();
+  var everyone = res27AllPeople_();
+  var rows = res27UnsentRequests_(everyone);
+  var routed = rows.map(function (r) {
+    var gym = res27Gym_(r.gym);
+    var item = res27AnyAddOn_(gym.id, r.addOnKey, { 'Add-on': r.addOn, 'Price': r.price });
+    return { r: r, gym: gym, item: item, route: res27AddOnRoute_(cfg, gym, item) };
+  });
+  var list = routed.map(function (x) {
+    return { key: x.r.key, name: x.r.name, email: x.r.email, gym: x.gym.id, addOn: x.r.addOn, emailed: x.r.emailed || 'not sent yet', to: x.route.via || 'none' };
+  });
+  if (d.dryRun === true) return { ok: true, dryRun: true, requests: list };
+  var want = [].concat(d.keys === undefined || d.keys === null ? [] : d.keys).map(function (k) {
+    return String(k).trim();
+  }).sort();
+  var have = list.map(function (x) {
+    return x.key;
+  }).sort();
+  if (want.join('\n') !== have.join('\n')) {
+    res27Fail_('The requests to send aren’t the ones on the list (' + have.length + ' now, ' + want.length + ' listed). Nothing was sent: list them again.', 'changed');
+  }
+  var people = {};
+  var order = [];
+  var byId = {};
+  everyone.forEach(function (p) {
+    if (p && p.id) byId[p.id] = p;
+  });
+  routed.forEach(function (x) {
+    var k = x.r.id + '|' + x.r.email + '|' + x.gym.id;
+    if (!people[k]) {
+      var p = byId[x.r.id];
+      var names = x.r.name.split(' ');
+      people[k] = {
+        who: {
+          id: x.r.id,
+          first: p ? p.first : names[0] || x.r.name,
+          last: p ? p.last : names.slice(1).join(' '),
+          email: x.r.email,
+          type: x.r.type === 'Remote' ? 'Remote' : 'Member',
+        },
+        gym: x.gym,
+        entries: [],
+      };
+      order.push(k);
+    }
+    people[k].entries.push({ item: x.item, key: x.r.key });
+  });
+  var sent = 0;
+  var notSent = 0;
+  order.forEach(function (k) {
+    var group = people[k];
+    var status = {};
+    try {
+      status = res27SendRequests_(cfg, group.who, group.gym, group.entries, { admin: true });
+    } catch (e) {
+      status = {};
+    }
+    group.entries.forEach(function (e) {
+      if (status[e.key] === 'sent') sent += 1;
+      else notSent += 1;
+    });
+  });
+  try {
+    res27Log_('(admin)', 'Add-on emails resent', sent + ' sent' + (notSent ? ', ' + notSent + ' not sent (see Log)' : '') + ' · ' + order.length + ' ' + (order.length === 1 ? 'person' : 'people'));
+  } catch (e) {}
+  return { ok: true, sent: sent, notSent: notSent, people: order.length };
+}
+
+/**
+ * adminAddOnTest { gym, addOn } (1.10.0, node dev/live.js addons-test): one made-up request for that
+ * add-on, marked TEST, to wherever its requests go now (shown or not), so the people who run it can
+ * see what they'll get. Nothing is written to the tabs. Reply: { ok, gym, addOn, name, to ('set',
+ * 'gym contact' or 'settings contact'), sent, failed }: never the address.
+ */
+function res27AdminAddOnTest_(d) {
+  if (!res27Book_().getSheetByName(RES27_TABS.addons.name)) res27Fail_('The Add-ons tab isn’t there yet: run node dev/live.js setup first.', 'not_ready');
+  var cfg = res27Settings_();
+  var gym = res27AdminGym_(d.gym);
+  var key = typeof d.addOn === 'string' ? d.addOn.trim().toLowerCase() : '';
+  RES27_REQ_.addOns = res27ParseAddOns_(res27AddOnRows_());
+  var item = key ? res27AnyAddOn_(gym.id, key, null) : null;
+  if (!item) res27Fail_('No add-on with that key at ' + gym.short + ': node dev/live.js addons lists them.', 'addons');
+  if (item.kind !== 'request') res27Fail_('That one is a link add-on: nothing is emailed for it.', 'addons');
+  var route = res27AddOnRoute_(cfg, gym, item);
+  if (!route.to.length) res27Fail_('There’s nowhere to send it: no Notify Email, no Contact Email for ' + gym.short + ' and no contact_email in Settings.', 'value');
+  var who = { id: 'TEST', first: 'Sample', last: 'Person', email: '', type: 'Member' };
+  var mail = res27RequestEmail_(cfg, who, gym, [{ item: item, key: 'TEST' }], route.fallback ? [item.name] : [], true);
+  var sent = 0;
+  var failed = 0;
+  route.to.forEach(function (to) {
+    if (res27Mail_(cfg, to, mail.subject, mail.html, mail.text, RES27_MAIL_RESERVE, mail.replyTo, res27FromName_(gym))) sent += 1;
+    else failed += 1;
+  });
+  try {
+    res27Log_('(admin)', 'Add-on test email', gym.short + ' · ' + item.name + ' · to ' + route.via + ' · ' + sent + ' sent' + (failed ? ', ' + failed + ' not sent' : ''));
+  } catch (e) {}
+  return { ok: true, gym: gym.id, addOn: item.key, name: item.name, to: route.via, sent: sent, failed: failed };
 }
 
 /* ================================================================ leaderboard ==== */
@@ -3003,7 +4284,7 @@ function res27Leaderboard_(d, auth) {
     }
   }
   var myGym = auth.person.gym;
-  var myTeam = res27TeamKey_(auth.person.team);
+  var myTeam = res27TeamKey_(res27TeamOf_(auth.person));
   return {
     ok: true,
     board: {
@@ -3062,8 +4343,9 @@ function res27BuildBoard_(test, program) {
     g.people += 1;
     g.points += points;
     g.week += inWeek;
-    var name = res27TeamName_(p.team);
-    var k = res27TeamKey_(p.team);
+    // At a one-team gym everyone without a typed Team is on the gym's team (1.10.0).
+    var name = res27TeamName_(res27TeamOf_(p));
+    var k = res27TeamKey_(res27TeamOf_(p));
     if (!k) return;
     var key = p.gym + ':' + k;
     var t = teams[key] || (teams[key] = { key: key, gym: p.gym, name: name.replace(/^team\s+/i, ''), people: 0, points: 0, week: 0 });
@@ -3211,7 +4493,11 @@ function res27DayText_(key) {
   return Utilities.formatDate(new Date(res27KeyToUtc_(key) + 12 * 3600000), 'UTC', 'EEEE, MMMM d');
 }
 
-/** The welcome email, in the person's gym's colors, with that gym's payment details for a remote spot. */
+/**
+ * The welcome email, in the person's gym's colors, with that gym's payment details for a remote spot
+ * (and, at a gym with a Pay Link, its PushPress button for members too), and the add-ons they asked
+ * for (p.addOns: [{ name, price }]).
+ */
 function res27SendWelcome_(cfg, p) {
   var gym = res27Gym_(p.gym);
   var program = res27Program_(cfg, null, null);
@@ -3226,7 +4512,19 @@ function res27SendWelcome_(cfg, p) {
   var box = function (html) {
     return '<div style="background:#F0F2F5;border-radius:12px;padding:14px 16px;margin:0 0 18px">' + html + '</div>';
   };
-  if (p.type === 'Remote') {
+  if (gym.payLink && p.price && (p.type === 'Remote' || p.type === 'Member')) {
+    // A gym with a Pay Link (1.10.0, Kevin 12/8/2026): members and remote people pay in its
+    // PushPress. The button only for the gym's own price (the plan's fixed amount); with a Pay Note
+    // (Downtown's sales tax) it reads "Pay in PushPress", with the note under it. We can't see
+    // PushPress, so no "we'll mark you paid" here: "Already paid? You're all set."
+    var link = res27PayLinkFor_(gym, p.type, p.price);
+    var label = gym.payNote ? 'Pay in PushPress' : 'Pay ' + price + ' in PushPress';
+    payHtml = box('<b>Your ' + price + (p.type === 'Remote' ? ' remote spot' : ' spot') + ':</b> ' +
+      (link ? 'pay it in ' + res27Html_(gym.name) + '’s PushPress.<br>' + res27MailButton_(gym, link, res27Html_(label), true)
+        : res27Html_(gym.short) + ' will send you a PushPress link for ' + price + '.') +
+      (gym.payNote ? '<br><span style="font-size:13px;color:#5F6B7A">' + res27Html_(gym.payNote) + '</span>' : '') +
+      '<br>Already paid? You’re all set.' + spouseLine);
+  } else if (p.type === 'Remote') {
     // p.pay is always one of the gym's ways to pay (register checks): its Venmo or Zelle, or a card.
     var venmo = res27VenmoPayUrl_(gym, 'Koda Resolutions 2027 - ' + p.first + ' ' + p.last, p.price);
     var how = p.pay === 'venmo' ? 'pay on Venmo to <b>' + res27Html_(gym.venmo) + '</b>' + (venmo ? '<br>' + res27MailButton_(gym, venmo, 'Pay ' + price + ' on Venmo', true) : '')
@@ -3241,6 +4539,16 @@ function res27SendWelcome_(cfg, p) {
     payHtml = box('<b>Your ' + price + ' spot:</b> we’ll charge it to the card on file in your ' + res27Html_(gym.memberBilling || gym.name) +
       ' account, so there’s nothing to pay now.' + spouseLine);
   }
+  // The add-ons they asked for at sign-up (1.10.0): passed on to the gym, which reaches out.
+  var addOns = (p.addOns || []).filter(function (a) {
+    return a && a.name;
+  });
+  var addOnHtml = addOns.length ? box('<b>Add-ons you asked for:</b><br>' + addOns.map(function (a) {
+    return res27Html_(a.name) + (a.price ? ' — ' + res27Html_(a.price) : '');
+  }).join('<br>') + '<br>' + (p.type === 'Test' ? 'This is a test account, so nobody was emailed.' : res27Html_(gym.short) + ' will reach out by email about the details. To cancel, email ' + res27Html_(gym.contactEmail) + '.')) : '';
+  var addOnText = addOns.length ? ' Add-ons you asked for: ' + addOns.map(function (a) {
+    return a.name;
+  }).join(', ') + '.' + (p.type === 'Test' ? '' : ' To cancel, email ' + gym.contactEmail + '.') : '';
   var sent = false;
   if (res27Truthy_(cfg.welcome_email) && beta) {
     var betaEnd = res27AddDays_(beta.start, beta.length - 1);
@@ -3249,17 +4557,17 @@ function res27SendWelcome_(cfg, p) {
       '</b> on the real dates, so you can try ' + (beta.length === 7 ? 'a week' : beta.length === 1 ? 'a day' : beta.length + ' days') + ' of check-ins before the challenge.</p>' +
       '<p style="margin:0 0 14px">Each day, open the app, watch the video and tap Yes or No on your list. ' +
       'A day you miss shows up as <b>Overdue</b>, and you can still fill it in until midnight on ' + res27WeekdayName_(beta.start) + ', when the week’s scores are pulled.</p>' +
-      (betaLink ? '<p style="margin:0 0 18px">' + res27MailButton_(gym, betaLink, 'Open the app') + '</p>' : '') +
+      (betaLink ? '<p style="margin:0 0 18px">' + res27MailButton_(gym, betaLink, 'Open the app') + '</p>' : '') + addOnHtml +
       '<p style="margin:0;color:#5F6B7A">Everything in the beta is practice. Beta accounts are deleted before the real challenge starts ' + startText + ', so you’ll sign up again for that one.</p>';
     sent = res27Mail_(cfg, p.email, 'You’re in the beta: ' + String(cfg.program_name || 'Koda Resolutions 2027'), res27EmailFrame_(cfg, 'Welcome to the beta test', betaBody, gym),
-      'Hi ' + p.first + ', you are in the beta test of the Resolutions app, ' + res27DayText_(beta.start) + ' to ' + res27DayText_(betaEnd) + '. Open the app: ' + betaLink, RES27_MAIL_RESERVE, gym.contactEmail, res27FromName_(gym));
+      'Hi ' + p.first + ', you are in the beta test of the Resolutions app, ' + res27DayText_(beta.start) + ' to ' + res27DayText_(betaEnd) + '. Open the app: ' + betaLink + addOnText, RES27_MAIL_RESERVE, gym.contactEmail, res27FromName_(gym));
   } else if (res27Truthy_(cfg.welcome_email)) {
-    var body = '<p style="margin:0 0 14px">Hi ' + res27Html_(p.first) + ', you’re signed up! Day 1 is <b>' + startText + '</b>.</p>' + payHtml +
+    var body = '<p style="margin:0 0 14px">Hi ' + res27Html_(p.first) + ', you’re signed up! Day 1 is <b>' + startText + '</b>.</p>' + payHtml + addOnHtml +
       '<p style="margin:0 0 14px">Every day you’ll open the app, watch a short video, and check off your own daily list. Your checklist is already built from your answers, and you can change it any time on the Profile tab.</p>' +
       (site ? '<p style="margin:0 0 18px">' + res27MailButton_(gym, site, 'Open the app') + '</p>' : '') +
       '<p style="margin:0;color:#5F6B7A">Tip: open the link on your phone and add it to your home screen, then sign in once there. It remembers you after that.</p>';
     sent = res27Mail_(cfg, p.email, 'You’re in: ' + String(cfg.program_name || 'Koda Resolutions 2027'), res27EmailFrame_(cfg, 'Welcome to the challenge', body, gym),
-      'Hi ' + p.first + ', you are signed up! Day 1 is ' + startText + '. Open the app: ' + site, RES27_MAIL_RESERVE, gym.contactEmail, res27FromName_(gym));
+      'Hi ' + p.first + ', you are signed up! Day 1 is ' + startText + '. Open the app: ' + site + addOnText, RES27_MAIL_RESERVE, gym.contactEmail, res27FromName_(gym));
   }
   try {
     var row = res27FindRow_('participants', 'ID', p.id);
@@ -3269,7 +4577,11 @@ function res27SendWelcome_(cfg, p) {
   if (notify) {
     res27Mail_(cfg, notify, 'New Resolutions sign-up: ' + p.first + ' ' + p.last + ' (' + p.type + ', ' + gym.short + ')',
       res27EmailFrame_(cfg, 'New sign-up', '<p style="margin:0">' + res27Html_(p.first + ' ' + p.last) + ' · ' + res27Html_(p.email) + '<br>' + res27Html_(gym.name) + ' · ' + res27Html_(p.type) +
-        (p.price ? ' · ' + res27Html_(price + (p.type === 'Remote' ? ' by ' + RES27_PAYMENTS[p.pay] : ' (' + res27MemberBilling_(gym) + ')') + (p.spouse ? ', spouse discount (spouse: ' + p.spouse + ')' : '')) : '') +
+        // "$99 by PushPress" at a gym with a Pay Link (1.10.0), members included.
+        (p.price ? ' · ' + res27Html_(price + (gym.payLink ? ' by ' + RES27_PAYMENTS.pushpress : p.type === 'Remote' ? ' by ' + RES27_PAYMENTS[p.pay] : ' (' + res27MemberBilling_(gym) + ')') + (p.spouse ? ', spouse discount (spouse: ' + p.spouse + ')' : '')) : '') +
+        (addOns.length ? '<br>Add-ons: ' + res27Html_(addOns.map(function (a) {
+          return a.name;
+        }).join(', ')) : '') +
         '<br>' + res27Html_(RES27_GOALS[p.setup.goal] || '') +
         ' · ' + res27Html_(p.shirt + ' ' + p.size) + '<br>' + res27Html_(res27ChecklistText_(p.setup)) + '</p>', gym),
       p.first + ' ' + p.last + ' signed up (' + p.type + ', ' + gym.name + ').', RES27_MAIL_RESERVE);
@@ -4486,7 +5798,7 @@ function res27AdminSetup_(d) {
       book.setSpreadsheetTimeZone(RES27_TZ);
     } catch (e) {}
     var newFinishers = !book.getSheetByName(RES27_TABS.finishers.name);
-    ['participants', 'checkins', 'days', 'finishers', 'settings', 'gyms', 'accounts', 'questions', 'log', 'appdata'].forEach(function (k) {
+    ['participants', 'checkins', 'days', 'finishers', 'settings', 'gyms', 'accounts', 'questions', 'log', 'appdata', 'addons', 'addonrequests'].forEach(function (k) {
       res27EnsureTab_(book, k);
     });
     var migrated = res27MigrateAppData_(book);
@@ -4526,13 +5838,13 @@ function res27AdminSetup_(d) {
     res27Secret_();
     if (d.adminKey && String(d.adminKey).length >= 12) props.setProperty(RES27_ADMIN_PROP, String(d.adminKey));
     var bonusFixed = res27MigrateBonusPoints_(book, props);
-    CacheService.getScriptCache().removeAll(['res27:settings', 'res27:days', 'res27:gyms']);
+    CacheService.getScriptCache().removeAll(['res27:settings', 'res27:days', 'res27:gyms', 'res27:addons']);
     // After the settings above, so Iron View's row starts from the values just stored.
     RES27_REQ_ = { book: book };
     var gymsSeeded = res27SeedGyms_();
     var gymsFilled = res27FillBlankGyms_();
     var daysDated = res27RefreshDayDates_(book);
-    CacheService.getScriptCache().removeAll(['res27:settings', 'res27:days', 'res27:gyms']);
+    CacheService.getScriptCache().removeAll(['res27:settings', 'res27:days', 'res27:gyms', 'res27:addons']);
     SpreadsheetApp.flush();
     var seeded = 0;
     if (Array.isArray(d.days) && d.days.length) {
@@ -4780,6 +6092,14 @@ function res27AdminSetType_(d) {
       cleared = res27ClearPractice_(row, type, email);
       update['Points'] = cleared.points;
       update['Days Logged'] = cleared.daysLogged;
+      // (1.10.0) Their Add-ons cell, rebuilt from the requests left (practice ones were just deleted).
+      if (res27Book_().getSheetByName(RES27_TABS.addonrequests.name)) {
+        RES27_REQ_.requestRows = null;
+        var mirror = res27OnlyHave_('participants', { 'Add-ons': res27MirrorText_(res27PersonRequests_(String(row['ID']).trim(), email)) });
+        Object.keys(mirror).forEach(function (k) {
+          update[k] = mirror[k];
+        });
+      }
     }
     res27UpdateRow_('participants', row._row, update);
     SpreadsheetApp.flush();
@@ -4843,13 +6163,22 @@ function res27ClearPractice_(row, type, email) {
   rows.forEach(function (r) {
     res27Sheet_('checkins').deleteRow(r._row);
   });
+  // (1.10.0) Their practice add-on requests (Type Test, on their ID and email), from the bottom up.
+  var practice = res27PersonRequests_(id, email).filter(res27RequestIsTest_).sort(function (a, c) {
+    return c._row - a._row;
+  });
+  practice.forEach(function (r) {
+    res27AssertRow_('addonrequests', r._row, 'Key', String(r['Key']).trim());
+    res27Sheet_('addonrequests').deleteRow(r._row);
+  });
+  RES27_REQ_.requestRows = null;
   var totals = res27Totals_(person.history, program);
-  return { days: dropped.length, checkins: rows.length, points: totals.points, daysLogged: totals.days };
+  return { days: dropped.length, checkins: rows.length, addOns: practice.length, points: totals.points, daysLogged: totals.days };
 }
 
 /**
- * Deletes every participant whose Type is Test, with their account, app data, check-ins and
- * questions (for clearing practice runs and beta testers before launch). With `email`, only that
+ * Deletes every participant whose Type is Test, with their account, app data, check-ins,
+ * questions and add-on requests (for clearing practice runs and beta testers before launch). With `email`, only that
  * Test participant. Guards for the after-beta cleanup (Kevin, 11/11):
  *   dryRun: true   only lists who would go (and any rows that don't line up), deleting nothing.
  *   keep: [emails] never deleted, nor any row carrying their IDs, even if Test (Kevin's own account).
@@ -4965,10 +6294,14 @@ function res27AdminPurgeTests_(d) {
       questions: function (r, id) {
         return lower(r['Email']) === ids[id];
       },
+      // (1.10.0) Their add-on requests: the Key (ID|gym|add-on) and the Email both say so.
+      addonrequests: function (r, id) {
+        return lower(r['Email']) === ids[id] && String(r['Key']).trim().indexOf(id + '|') === 0;
+      },
     };
-    var tabs = ['checkins', 'accounts', 'appdata', 'questions', 'participants'];
+    var tabs = ['checkins', 'accounts', 'appdata', 'questions', 'addonrequests', 'participants'];
     var plan = {};
-    var leftAlone = []; // Questions rows that don't match: a record, never anyone's identity, so kept
+    var leftAlone = []; // Questions and Add-on Requests rows that don't match: records, never anyone's identity, so kept
     tabs.forEach(function (tab) {
       plan[tab] = [];
       if (!res27Book_().getSheetByName(RES27_TABS[tab].name)) return; // a tab setup hasn't added yet
@@ -4977,7 +6310,7 @@ function res27AdminPurgeTests_(d) {
         var id = String(r['ID']).trim();
         if (!has(ids, id)) return;
         if (belongs[tab](r, id)) plan[tab].push(r);
-        else if (tab === 'questions') leftAlone.push('Questions row ' + r._row + ' (ID ' + id + ', ' + lower(r['Email']) + ') kept: its email isn’t ' + ids[id]);
+        else if (tab === 'questions' || tab === 'addonrequests') leftAlone.push(RES27_TABS[tab].name + ' row ' + r._row + ' (ID ' + id + ', ' + lower(r['Email']) + ') kept: ' + (tab === 'questions' || lower(r['Email']) !== ids[id] ? 'its email isn’t ' + ids[id] : 'its Key isn’t that ID’s'));
         else problems.push(RES27_TABS[tab].name + ' row ' + r._row + ' (ID ' + id + (tab === 'accounts' ? ', ' + lower(r['Email']) : '') + ') doesn’t match the rest of its row');
       });
     });
@@ -4998,7 +6331,7 @@ function res27AdminPurgeTests_(d) {
         res27Log_(p.email, 'Deleting test account', [p.name, p.id, p.points + ' pts', p.days + (p.days === 1 ? ' day' : ' days'), paying, p.notes].filter(Boolean).join(' · '));
       } catch (e) {}
     });
-    var removed = { participants: 0, accounts: 0, appdata: 0, checkins: 0, questions: 0 };
+    var removed = { participants: 0, accounts: 0, appdata: 0, checkins: 0, questions: 0, addonrequests: 0 };
     tabs.forEach(function (tab) {
       plan[tab]
         .sort(function (a, c) {
@@ -5057,6 +6390,7 @@ function res27AdminSetGym_(d) {
   var team = '';
   var coach = '';
   var owes = '';
+  var held = false;
   try {
     RES27_REQ_.headers = {};
     if (res27Headers_('participants').indexOf('Gym') < 0) res27Fail_('Participants has no Gym column yet: run node dev/live.js setup first.');
@@ -5091,7 +6425,11 @@ function res27AdminSetGym_(d) {
     }
     // (1.9.0) What they owe follows the gym, unless Paid is already marked. Also at the gym they're
     // already at: set-gym is how Kevin puts a row the summary's priceCheck lists on its gym's terms.
-    var repriced = res27RepriceCells_(person, gym);
+    // (1.10.0) Not on a move away from a PushPress gym they may have paid already: a note instead.
+    held = was !== gym.id && res27PushPressHold_(person, gym.id);
+    var repriced = {};
+    if (held) update['Notes'] = res27MovedNote_(person);
+    else repriced = res27RepriceCells_(person, gym);
     Object.keys(repriced).forEach(function (k) {
       update[k] = repriced[k];
     });
@@ -5105,7 +6443,7 @@ function res27AdminSetGym_(d) {
   }
   if (was !== gym.id || cleared) {
     try {
-      res27Log_(email, 'Changed gym', res27GymMoveText_(was, gym, { by: 'Kevin', ranking: cleared, team: team, coach: coach }, owes));
+      res27Log_(email, 'Changed gym', res27GymMoveText_(was, gym, { by: 'Kevin', ranking: cleared, team: team, coach: coach }, owes, held));
     } catch (e) {}
   } else if (owes) {
     try {
@@ -5114,6 +6452,8 @@ function res27AdminSetGym_(d) {
   }
   var out = { ok: true, email: email, was: was, gym: gym.id, coachRankingCleared: cleared, teamCleared: team, coachCleared: coach };
   if (owes) out.owesNow = owes;
+  // (1.10.0) They pay by PushPress at the gym they left and aren't marked paid: not re-priced.
+  if (held) out.pushPressHold = true;
   return out;
 }
 
@@ -5123,6 +6463,11 @@ function res27AdminSetGym_(d) {
  * Member Billing and Spouse Discount). Any column but Gym itself; a blank value clears the cell.
  * Prices must read as dollars and Spouse Discount as a percent, so a typo can't quietly make a
  * gym free. Logged (without the value for Coach Emails). Returns what the app now sees.
+ * (1.10.0) Pay Link and Card URL go in clean or not at all (res27CleanLink_; a Pay Link must be a
+ * pushpress.com address), a link copied out of Gmail or a Doc (a Google redirect) as the link inside
+ * it (unwrapped: true). One Team takes TRUE, FALSE, yes or no; Pay Note up to 100 characters.
+ * Member Price needs the gym's Pay Link or Member Billing first, and clearing the one a Member
+ * Price relies on comes back with a warning.
  */
 function res27AdminGymSet_(d) {
   var gym = res27AdminGym_(d.gym);
@@ -5142,9 +6487,30 @@ function res27AdminGymSet_(d) {
   if (value && money && !res27Price_(value)) res27Fail_(column + ' needs a dollar amount, like 99.', 'value');
   if (value && column === 'Spouse Discount' && !res27Percent_(value)) res27Fail_('Spouse Discount needs a percent between 0 and 100, like 50%.', 'value');
   if (value && column === 'Time Zone' && !res27ValidTz_(value)) res27Fail_('Time Zone needs one of: ' + RES27_TIME_ZONES.join(', ') + '.', 'value');
+  // (1.10.0) The same check the app makes when it reads the link, so what Kevin sets is what people get.
+  var unwrapped = false;
+  if (value && (column === 'Pay Link' || column === 'Card URL')) {
+    var clean = column === 'Pay Link' ? res27PayLink_(value) : res27CleanLink_(value);
+    if (!clean) {
+      res27Fail_(column === 'Pay Link'
+        ? 'Pay Link needs the gym’s PushPress checkout link: https:// and a pushpress.com address, like https://yourgym.pushpress.com/landing/... Nothing was changed.'
+        : 'Card URL needs a secure checkout link starting https://. Nothing was changed.', 'value');
+    }
+    unwrapped = res27IsGoogleRedirect_(value);
+    value = clean;
+  }
+  if (column === 'One Team') {
+    if (value && !/^(true|false|yes|no)$/i.test(value)) res27Fail_('One Team needs TRUE or FALSE (blank is the same as FALSE).', 'value');
+    value = value ? (/^(true|yes)$/i.test(value) ? 'TRUE' : 'FALSE') : '';
+  }
+  if (column === 'Pay Note') {
+    if (value.length > 100) res27Fail_('Pay Note can be up to 100 characters; that one is ' + value.length + '. Nothing was changed.', 'value');
+    value = res27CleanText_(value, 100);
+  }
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   var was = '';
+  var warning = '';
   try {
     RES27_REQ_.headers = {};
     if (res27Headers_('gyms').indexOf(column) < 0) res27Fail_('The Gyms tab has no ' + column + ' column yet: run node dev/live.js setup first.', 'not_ready');
@@ -5153,6 +6519,18 @@ function res27AdminGymSet_(d) {
     })[0];
     if (!row) res27Fail_('The Gyms tab has no row for ' + gym.name + ': run node dev/live.js setup first.', 'not_ready');
     was = row[column] === null || row[column] === undefined ? '' : String(row[column]).trim();
+    var rowText = function (h) {
+      return row[h] === null || row[h] === undefined ? '' : String(row[h]).trim();
+    };
+    // Kevin, 12/8/2026 (design review): members are never promised a charge on their card on file
+    // by accident. A Member Price needs a way to pay first: the gym's PushPress (Pay Link) or its
+    // own billing (Member Billing, Zen Planner at Iron View).
+    if (column === 'Member Price' && value && !res27PayLink_(rowText('Pay Link')) && !rowText('Member Billing')) {
+      res27Fail_('Set the gym’s Pay Link (or Member Billing) first: ' + gym.short + ' has neither, so members wouldn’t know how they pay. Nothing was changed.', 'value');
+    }
+    if (!value && was && res27Price_(rowText('Member Price')) && (column === 'Pay Link' ? !rowText('Member Billing') : column === 'Member Billing' && !res27PayLink_(rowText('Pay Link')))) {
+      warning = gym.short + ' still has a Member Price, but now no Pay Link or Member Billing, so members there are told it’s charged to their gym account. Set one of them again, or clear Member Price too.';
+    }
     var cell = {};
     cell[column] = value && money ? res27Price_(value) : value;
     res27UpdateRow_('gyms', row._row, cell);
@@ -5166,7 +6544,10 @@ function res27AdminGymSet_(d) {
   try {
     res27Log_('(admin)', 'Gyms tab', gym.short + ' · ' + column + (secret ? ' changed' : ': ' + (was || '(blank)') + ' → ' + (value || '(blank)')));
   } catch (e) {}
-  return { ok: true, gym: gym.id, column: column, was: secret ? '(hidden)' : was, value: secret ? '(hidden)' : value, now: res27PublicGym_(res27Gym_(gym.id)) };
+  var out = { ok: true, gym: gym.id, column: column, was: secret ? '(hidden)' : was, value: secret ? '(hidden)' : value, now: res27PublicGym_(res27Gym_(gym.id)) };
+  if (unwrapped) out.unwrapped = true;
+  if (warning) out.warning = warning;
+  return out;
 }
 
 /** Why someone isn't getting a gym's daily email on a date, in words (for the preview). */
@@ -5455,6 +6836,7 @@ function res27AdminSummary_(d) {
   var people = everyone.filter(function (p) {
     return p && p.id && !/removed/i.test(p.status) && p.type !== 'Test';
   });
+  var requests = res27CountedRequests_(everyone);
   var count = function (list, fn) {
     var out = {};
     list.forEach(function (p) {
@@ -5477,9 +6859,11 @@ function res27AdminSummary_(d) {
     }),
     // Remote spots still owed (Paid blank, FALSE or no: res27PaidState_; comp or a date is settled).
     // n/a with no Price too (a Type typed over a member's row): a remote spot always costs something.
+    // (1.10.0) Not at a gym with a Pay Link: those pay in its PushPress (payLinkUnpaid). Nor anyone
+    // whose Payment is PushPress (moved away from such a gym, maybe paid there): priceCheck has them.
     remoteUnpaid: people.filter(function (p) {
       var state = res27PaidState_(p.paid, p.price);
-      return p.type === 'Remote' && (state === 'owed' || state === 'none');
+      return p.type === 'Remote' && (state === 'owed' || state === 'none') && !res27Gym_(p.gym).payLink && !res27IsPushPress_(p.payment);
     }).map(function (p) {
       var g = res27Gym_(p.gym);
       var spouse = res27SpouseFor_(p, g);
@@ -5488,8 +6872,11 @@ function res27AdminSummary_(d) {
     // (1.9.0) Members to charge on the card on file, per gym system (Zen Planner at Iron View): a
     // Price, Paid still owed, at a gym that charges members (a member typed over to a gym that
     // doesn't is on priceCheck instead). Kevin marks Paid TRUE once it's charged, or comp to waive it.
+    // (1.10.0) Never at a gym with a Pay Link (members there pay in its PushPress: payLinkUnpaid), and
+    // never anyone whose Payment is PushPress (moved away before being marked paid: priceCheck).
     membersToCharge: people.filter(function (p) {
-      return p.type === 'Member' && p.price && res27PaidState_(p.paid, p.price) === 'owed' && res27Gym_(p.gym).memberPrice > 0;
+      var g = res27Gym_(p.gym);
+      return p.type === 'Member' && p.price && res27PaidState_(p.paid, p.price) === 'owed' && g.memberPrice > 0 && !g.payLink && !res27IsPushPress_(p.payment);
     }).map(function (p) {
       var g = res27Gym_(p.gym);
       var spouse = res27SpouseFor_(p, g);
@@ -5500,15 +6887,32 @@ function res27AdminSummary_(d) {
     // set-type re-price), sign-ups from before a gym's Member Price, or a price changed since. Check
     // these before charging anyone: `set-gym <email> <their gym>` puts a row on its gym's terms, or
     // charge it and mark TRUE, or type comp.
+    // (1.10.0) Also anyone moved away from a PushPress gym before they were marked paid (their note
+    // says so): they may have paid there already. Mark Paid, or delete the note, once it's sorted.
     priceCheck: people.filter(function (p) {
-      return Object.keys(res27RepriceCells_(p, res27Gym_(p.gym))).length > 0;
+      return Object.keys(res27RepriceCells_(p, res27Gym_(p.gym))).length > 0 || res27MovedNotes_(p).length > 0;
     }).map(function (p) {
       var g = res27Gym_(p.gym);
       var want = res27PriceFor_(g, p.type, !!p.spouse);
       var has = res27Price_(p.price);
+      var how = g.payLink ? RES27_PAYMENTS.pushpress : p.type === 'Member' ? res27MemberBilling_(g) : '';
       return p.first + ' ' + p.last + ' <' + p.email + '> · ' + g.short + ' ' + p.type + ': the row says ' +
         (has ? res27Money_(has) + (p.payment ? ' (' + p.payment + ')' : '') : 'nothing owed') + '; ' + g.short + ' gives ' +
-        (want ? res27Money_(want) + (p.type === 'Member' ? ' (' + res27MemberBilling_(g) + ')' : '') : 'nothing') + (want && p.spouse && g.spouseDiscount ? ' with the spouse discount' : '');
+        (want ? res27Money_(want) + (how ? ' (' + how + ')' : '') : 'nothing') + (want && p.spouse && g.spouseDiscount ? ' with the spouse discount' : '') +
+        res27MovedNotes_(p).map(function (note) {
+          return ' · ' + note;
+        }).join('');
+    }),
+    // (1.10.0) Everyone at a gym with a Pay Link who still owes, member or remote, whatever their
+    // Payment cell says: they pay in that gym's PushPress, and Kevin or the gym marks Paid once it
+    // shows there. A Payment that isn't PushPress (a row from before the Pay Link) is flagged.
+    payLinkUnpaid: people.filter(function (p) {
+      var state = res27PaidState_(p.paid, p.price);
+      return !!res27Gym_(p.gym).payLink && (p.type === 'Member' ? !!p.price && state === 'owed' : p.type === 'Remote' && (state === 'owed' || state === 'none'));
+    }).map(function (p) {
+      var g = res27Gym_(p.gym);
+      return p.first + ' ' + p.last + ' <' + p.email + '> · ' + g.short + ' · ' + res27Money_(p.price || g.remotePrice) + ' · ' + (p.payment || 'no Payment') +
+        (res27IsPushPress_(p.payment) ? '' : ' (not PushPress: check this row)');
     }),
     shirts: count(people, function (p) {
       return (RES27_SHIRTS[p.shirt] || '?') + ' ' + p.size;
@@ -5543,8 +6947,22 @@ function res27AdminSummary_(d) {
       var bad = real.filter(function (p) {
         return p.dailyEmail && !res27CleanEmail_(p.email);
       }).length;
-      return { id: g.id, short: g.short, name: g.name, people: real.length, test: here.length - real.length, dailyOn: on, dailyOff: real.length - on - bad, badEmail: bad };
+      // (1.10.0) payLink: 'set', 'invalid' (typed but not a clean PushPress link, so not used) or
+      // ''; addOns: how many people there can see; requests: real ones made there.
+      return { id: g.id, short: g.short, name: g.name, people: real.length, test: here.length - real.length, dailyOn: on, dailyOff: real.length - on - bad, badEmail: bad,
+        payLink: g.payLinkState, oneTeam: g.oneTeam, addOns: res27GymAddOns_(g.id).length, requests: requests.filter(function (r) {
+          return r.gym === g.id;
+        }).length };
     }),
+    // (1.10.0) Add-on requests, one line per gym and add-on: "OKC · Recovery pass: Sam Lee, Ann Ruiz"
+    // (not Test, cancelled or Removed). addOnUnsent: the ones whose email didn't go (failed, held
+    // by the hourly limit, or never tried): node dev/live.js addons-resend sends them.
+    // addOnProblems: Add-ons rows the app can't use (row and column, never what's in them).
+    addOnRequests: res27RequestLines_(requests),
+    addOnUnsent: res27UnsentRequests_(everyone).map(function (r) {
+      return r.name + ' <' + r.email + '> · ' + res27GymDef_(r.gym).short + ' · ' + r.addOn + ': ' + (r.emailed || 'not sent yet');
+    }),
+    addOnProblems: res27AddOnData_().problems,
     // Gym cells that aren't a gym (a typo): counted as Iron View until fixed.
     unknownGym: everyone.filter(function (p) {
       return p && p.id && p.gymCell && !res27GymId_(p.gymCell);

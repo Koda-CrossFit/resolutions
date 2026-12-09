@@ -6,7 +6,7 @@
   var C = window.RES27_CONTENT;
   var PROD_API_URL = 'https://script.google.com/macros/s/AKfycbwWjHrhE6k3vVPDXD4qi3VLxZVAXMykAFIKocoUiq0BtXdv2XLy7Oo0GRfrP48fHytnyw/exec';
   var API_URL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '/api' : PROD_API_URL;
-  var APP_VERSION = '1.5.1';
+  var APP_VERSION = '1.6.0';
 
   /* ============================================================ small helpers */
 
@@ -146,7 +146,8 @@
       city: live.city || def.city,
       address: typeof live.address === 'string' ? live.address : def.address || '',
       coaches: Array.isArray(live.coaches) ? live.coaches : [],
-      venmo: live.venmo || '', zelle: live.zelle || '', cardUrl: live.cardUrl || '',
+      // (The card checkout link is https only, like the PushPress and add-on links below: 1.10.0.)
+      venmo: live.venmo || '', zelle: live.zelle || '', cardUrl: httpsOnly(live.cardUrl),
       remotePrice: live.remotePrice || c.remotePrice || 99,
       contactEmail: live.contactEmail || c.contactEmail || '',
       // (12/5/2026) A member's price, charged by the gym on the card on file in its Member Billing
@@ -154,8 +155,51 @@
       memberPrice: Number(live.memberPrice) || 0,
       memberBilling: live.memberBilling || '',
       spouseDiscount: Number(live.spouseDiscount) || 0,
+      // (1.10.0, Kevin 12/8/2026) The gym's PushPress link for the $99, with a short note shown under
+      // it; whether everyone there is one team; its optional add-ons. Safe defaults, and the links
+      // checked again here: a phone may hold a config saved by an older page.
+      payLink: httpsOnly(live.payLink),
+      payNote: String(live.payNote || '').trim().slice(0, 100),
+      oneTeam: live.oneTeam === true,
+      addOns: cleanAddOns(live.addOns),
     };
   }
+  /** A link the page may use: https only, no spaces or quotes ('' otherwise). */
+  function httpsOnly(v) { var s = String(v || '').trim(); return /^https:\/\/[^\s"'<>]+$/i.test(s) ? s : ''; }
+  /**
+   * A gym's add-ons as the page uses them (1.10.0): a request one (sent on to the gym) or a link one
+   * (booked on another site). A link add-on whose link isn't https is left out, never turned into a
+   * request; Who is Everyone unless it says Members.
+   */
+  function cleanAddOns(list) {
+    return (Array.isArray(list) ? list : []).filter(function (a) {
+      return a && typeof a.key === 'string' && /^[a-z0-9-]{1,60}$/.test(a.key) && String(a.name || '').trim();
+    }).map(function (a) {
+      var kind = a.kind === 'link' ? 'link' : 'request';
+      return {
+        key: a.key, name: String(a.name).trim(), price: String(a.price || '').trim(), who: a.who === 'Members' ? 'Members' : 'Everyone',
+        link: kind === 'link' ? httpsOnly(a.link) : '', kind: kind,
+        button: String(a.button || '').trim() || (kind === 'link' ? 'Learn more' : 'Request it'),
+        summary: String(a.summary || '').trim(),
+        details: (Array.isArray(a.details) ? a.details : []).map(function (x) { return String(x || '').trim(); }).filter(Boolean).slice(0, 8),
+      };
+    }).filter(function (a) { return a.kind === 'request' || a.link; });
+  }
+  /** The add-ons someone of this type can see at a gym: Members-only ones are hidden from Remote people. */
+  function addOnsFor(g, type) {
+    var remote = type === 'remote' || type === 'Remote';
+    return g.addOns.filter(function (a) { return !(remote && a.who === 'Members'); });
+  }
+  // The most add-ons one sign-up can ask for: the server's RES27_ADDON_PICKS (it refuses more with
+  // code 'addons', which would send them back to the step again and again: review, 12/8/2026).
+  var ADDON_PICKS = 10;
+  /** A sign-up's picked add-ons that are still offered to them (request ones only: nothing is recorded for a link), at most ADDON_PICKS. */
+  function pickedAddOns(d) {
+    var picked = d.addOns || [];
+    return addOnsFor(gymInfo(d.gym), d.memberType).filter(function (a) { return a.kind === 'request' && picked.indexOf(a.key) >= 0; }).slice(0, ADDON_PICKS);
+  }
+  /** "a", "a and b", "a, b and c". */
+  function andList(items) { return items.length < 2 ? items.join('') : items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1]; }
   /** Dollars as people write them: $99, or $49.50 when there are cents. */
   function money(n) { var v = Math.round((Number(n) || 0) * 100) / 100; return '$' + (v % 1 ? v.toFixed(2) : String(v)); }
   /**
@@ -181,6 +225,20 @@
   // remote price, since a checkout link charges its own fixed amount. A spouse's $49.50 gets a
   // secure link by email instead, as at a gym with no Card URL yet (res27CardUrlFor_ on the server).
   function cardUrlFor(g, due) { return g.cardUrl && (!due || Number(due) === Number(g.remotePrice)) ? g.cardUrl : ''; }
+  // The gym's PushPress link for someone of `type` who owes `due` (1.10.0 design review, 12/8/2026):
+  // only when that's the gym's own price for the type, since the PushPress plan charges its own
+  // amount, as with cardUrlFor (res27PayLinkFor_ on the server). '' otherwise: the gym sends a link.
+  function payLinkFor(g, type, due) {
+    var full = type === 'Remote' || type === 'remote' ? g.remotePrice : type === 'Member' || type === 'member' ? g.memberPrice : 0;
+    return g.payLink && Number(due) > 0 && Number(due) === Number(full) ? g.payLink : '';
+  }
+  /** The PushPress button: "Pay $99 in PushPress", or "Pay in PushPress" when the gym's Pay Note gives the real total (Downtown adds tax). */
+  function pushPressButton(g, due, cls) {
+    return '<a class="' + cls + '" href="' + esc(g.payLink) + '" target="_blank" rel="noopener" data-pushpress>' + icon('external', 'ico-sm') +
+      esc(g.payNote ? 'Pay in PushPress' : 'Pay ' + money(due) + ' in PushPress') + '<span class="sr-only"> (opens in a new tab)</span></a>';
+  }
+  /** The gym's Pay Note in small text, under every PushPress line and button. */
+  function payNoteHtml(g) { return g.payNote ? '<span class="pay-note">' + esc(g.payNote) + '</span>' : ''; }
   // Whether this sign-up takes the spouse discount: picked, offered at the gym, and something to
   // discount (a member where the gym takes nothing from members has no price step, so a choice left
   // over from another gym or a remote draft doesn't count; the server ignores it too).
@@ -191,9 +249,13 @@
    * The ways to pay a gym offers, in the app's order: its own Venmo and Zelle when it has them (never
    * another gym's, Kevin's rule for money), then a card at every gym. Kevin, 11/23/2026: "put a
    * placeholder for the card link, we'll add one later": until a gym's Card URL is in, its card
-   * payers are told we'll email them a secure link (as Iron View's were before it had one).
+   * payers are told we'll email them a secure link (as Iron View's were before it had one). A gym
+   * with a Pay Link takes it only in its PushPress (1.10.0, Kevin 12/8/2026).
    */
-  function payMethods(g) { var out = []; if (g.venmo) out.push('venmo'); if (g.zelle) out.push('zelle'); out.push('card'); return out; }
+  function payMethods(g) {
+    if (g.payLink) return ['pushpress'];
+    var out = []; if (g.venmo) out.push('venmo'); if (g.zelle) out.push('zelle'); out.push('card'); return out;
+  }
   /** A gym's address for a footer, without the ZIP; the city when there's none yet (Downtown). */
   function gymPlace(g) { return String(g.address || '').replace(/,?\s+\d{5}(?:-\d{4})?$/, '') || g.city; }
   /** A gym's two colors as a round chip (decorative: its name is always written next to it). */
@@ -360,6 +422,8 @@
     askBusy: false,
     askError: '',
     askSent: null,
+    addonAsk: '', // the add-on whose "Send a request?" is open on the Add-ons page (its key)
+    addonBusy: false,
   };
   var cached = store.get('res27.me', null);
   if (S.token && cached && cached.token === S.token) { S.me = cached.me; S.loadedDay = cached.loadedDay || ''; }
@@ -378,6 +442,8 @@
       plan: '', planOther: '', macros: { protein: '', carbs: '', fat: '', calories: '', wantHelp: false },
       sleepHours: 7, proteinG: '', bodyweight: '', hydrationOz: '', hydrationMode: 'weight', finishersPerWeek: 2,
       skill: '', mobility: '', other: [''], coaches: [],
+      // The gym's add-ons they picked (1.10.0): keys of request add-ons, sent on with the sign-up.
+      addOns: [],
       // This sign-up was shown the beta ("don't send any money"), so it goes as a beta one: if the
       // beta ends before it's sent, the server says so and the real steps come back (payment too).
       sawBeta: false,
@@ -413,6 +479,7 @@
     // The rest follow the goal (a draft from before 12/7/2026 gets its goal's habits now).
     applyGoalPresets(d);
     d.gym = gymIdOf(d.gym);
+    d.addOns = (Array.isArray(d.addOns) ? d.addOns : []).filter(function (k) { return typeof k === 'string' && /^[a-z0-9-]{1,60}$/.test(k); }).slice(0, ADDON_PICKS);
     delete d.agree;
     return d;
   }
@@ -559,6 +626,7 @@
     S.myGym = '';
     S.dailyBusy = false;
     S.askText = ''; S.askBusy = false; S.askError = ''; S.askSent = null;
+    S.addonAsk = ''; S.addonBusy = false;
     destroyPlayer();
     // Back on the landing page: fresh dates (a beta may have ended while signed in).
     S.configLoaded = false;
@@ -586,7 +654,7 @@
   // "Log yesterday's points" opens in the mail app's browser, which a home-screen copy doesn't share
   // its sign-in with) shows Sign in, then that page (review, 11/24/2026: it showed the landing page
   // and, after signing in, Today).
-  var MEMBER_PAGE = /^(today|day|leaderboard|progress|faqs|cookbook|nutrition|videos|profile|edit)$/;
+  var MEMBER_PAGE = /^(today|day|leaderboard|progress|faqs|cookbook|nutrition|videos|profile|addons|edit)$/;
   /** Where signing in goes: the member page a link asked for, else Today. */
   function takeAfter() { var to = S.after || '#/today'; S.after = ''; return to; }
 
@@ -639,6 +707,8 @@
     else if (r.name === 'nutrition') { tab = 'nutrition'; inner = viewNutrition(r.args[0] || 'mine'); }
     else if (r.name === 'videos') { tab = 'videos'; inner = viewVideos(); }
     else if (r.name === 'profile') { tab = 'profile'; inner = viewProfile(); }
+    // The gym's add-ons (1.10.0): always there, even with none to offer (a request made before a gym move stays listed).
+    else if (r.name === 'addons') { tab = 'addons'; inner = viewAddOns(); }
     else if (r.name === 'day' && r.args[0]) { inner = viewToday(r.args[0]); }
     else { inner = viewToday(null); }
     var dayKey = (tab === 'today') ? (S.renderedDayNext || null) : null;
@@ -654,12 +724,18 @@
     if (tab === 'cookbook') loadCookbook();
   }
 
-  /** Replaces the page. On a re-render of the same page, the field being typed in keeps focus and caret. */
+  /**
+   * Replaces the page. On a re-render of the same page, the field being typed in keeps focus and
+   * caret, and so does a heading given focus after a card went away (an id and tabindex -1: the
+   * Add-ons page's title, Today's checklist heading), through fresh data arriving later too.
+   */
   function paint(html) {
     var a = document.activeElement, keep = null, same = location.hash === S.lastPaintHash;
     if (same && a && app.contains(a) && a.dataset && (a.dataset.field || a.dataset.search !== undefined || a.dataset.cbsearch !== undefined || a.dataset.ask !== undefined)) {
       keep = { sel: a.dataset.field ? '[data-field="' + a.dataset.field + '"]' : a.dataset.cbsearch !== undefined ? '[data-cbsearch]' : a.dataset.ask !== undefined ? '[data-ask]' : '[data-search]' };
       try { keep.start = a.selectionStart; keep.end = a.selectionEnd; } catch (e) {}
+    } else if (same && a && app.contains(a) && a.id && a.getAttribute('tabindex') === '-1') {
+      keep = { sel: '#' + a.id };
     }
     // A repaint of the same page (e.g. fresh data after the phone wakes) keeps open dropdowns (a
     // recipe someone is cooking from, an FAQ answer) and the scroll position.
@@ -695,7 +771,7 @@
   /* ============================================================ shell */
 
   function navItems() {
-    return [
+    var items = [
       ['today', 'Today', 'today', '#/today'],
       ['leaderboard', 'Leaderboard', 'trophy', '#/leaderboard'],
       ['nutrition', 'Nutrition', 'plate', '#/nutrition'],
@@ -704,6 +780,14 @@
       ['faqs', 'FAQs', 'help', '#/faqs', 'side'],
       ['profile', 'Profile', 'user', '#/profile'],
     ];
+    // Add-ons (1.10.0): in the sidebar when their gym has some for them, or they've asked for one (on phones it's under Profile).
+    if (hasAddOnsPage()) items.splice(6, 0, ['addons', 'Add-ons', 'plus', '#/addons', 'side']);
+    return items;
+  }
+  /** Whether the signed-in person's gym offers them add-ons, or they have requests: the sidebar item and the Profile row. */
+  function hasAddOnsPage() {
+    var p = S.me && S.me.person;
+    return !!p && (addOnsFor(gymInfo(p.gym), p.type).length > 0 || (Array.isArray(p.addOns) && p.addOns.length > 0));
   }
 
   /** The app's name, with the gym's short name in a pill next to it (every gym's, 11/23/2026). */
@@ -724,9 +808,9 @@
     var nav = navItems().map(function (n) {
       return '<a class="nav-item' + (active === n[0] ? ' is-on' : '') + '" href="' + n[3] + '"' + (active === n[0] ? ' aria-current="page"' : '') + '>' + icon(n[2]) + '<span>' + n[1] + '</span>' + (n[0] === 'today' ? badge : '') + '</a>';
     }).join('');
-    // The phone tab bar has room for five: sidebar-only items live under Profile (FAQs) or
+    // The phone tab bar has room for five: sidebar-only items live under Profile (FAQs, Add-ons) or
     // Nutrition (the Koda Cookbook) there.
-    var tabActive = active === 'faqs' ? 'profile' : active === 'cookbook' ? 'nutrition' : active;
+    var tabActive = active === 'faqs' || active === 'addons' ? 'profile' : active === 'cookbook' ? 'nutrition' : active;
     var tabs = navItems().filter(function (n) { return n[4] !== 'side'; }).map(function (n) {
       return '<a class="tab' + (tabActive === n[0] ? ' is-on' : '') + '" href="' + n[3] + '"' + (tabActive === n[0] ? ' aria-current="page"' : '') + '><span class="tab-ico">' + icon(n[2]) + (n[0] === 'today' ? badge : '') + '</span>' + n[1] + '</a>';
     }).join('');
@@ -1057,6 +1141,8 @@
     if (needsDetails(d)) steps.push('details');
     // A gym that lists no coaches yet skips ranking them (the server leaves Coach Ranking blank).
     if (!gymIdOf(d.gym) || gymInfo(d.gym).coaches.length) steps.push('coaches');
+    // The gym's add-ons (1.10.0, Kevin 12/8/2026), when it has any for them: Members-only ones aren't a remote spot's.
+    if (gymIdOf(d.gym) && addOnsFor(gymInfo(d.gym), d.memberType).length) steps.push('addons');
     steps.push('review');
     return steps;
   }
@@ -1104,9 +1190,10 @@
     if (!d.memberType) { setTimeout(function () { go('#/'); }, 0); return ''; }
     var steps = joinSteps(d);
     // A member on the price step while the config loaded, at a gym that turned out not to charge
-    // members: on to the step after it (or back to Review), not back to the gym step.
-    if (step === 'payment' && steps.indexOf(step) < 0 && gymIdOf(d.gym)) {
-      var onTo = S.returnToReview ? 'review' : steps[steps.indexOf('gym') + 1];
+    // members: on to the step after it (or back to Review), not back to the gym step. The same for
+    // the Add-ons step at a gym whose add-ons are gone since the page loaded: on to Review.
+    if ((step === 'payment' || step === 'addons') && steps.indexOf(step) < 0 && gymIdOf(d.gym)) {
+      var onTo = S.returnToReview || step === 'addons' ? 'review' : steps[steps.indexOf('gym') + 1];
       setTimeout(function () { location.replace('#/join/' + onTo); }, 0);
       return '';
     }
@@ -1130,6 +1217,7 @@
     else if (step === 'track') body = stepTrack(d);
     else if (step === 'details') body = stepDetails(d);
     else if (step === 'coaches') { body = stepCoaches(d); nextLabel = d.coaches.length ? 'Continue' : 'Skip — no preference'; }
+    else if (step === 'addons') { body = stepAddOns(d); nextLabel = pickedAddOns(d).length ? 'Continue' : 'Skip — no add-ons'; }
     else if (step === 'review') { body = stepReview(d); nextLabel = 'Create my account'; S.returnToReview = false; }
     // (Plain Continue when it will show the habits first: a new goal changed them, or one needs an answer.)
     if (S.returnToReview && step !== 'review' && !habitsFirst(step, d)) nextLabel = 'Back to review';
@@ -1174,6 +1262,16 @@
     var beta = !!betaInfo();
     if (beta) d.sawBeta = true;
     var g = gymInfo(d.gym), weeks = Math.round(c.lengthDays / 7);
+    // A gym with a Pay Link (1.10.0, Kevin 12/8/2026): members and remote people alike pay in its
+    // PushPress, once their account is made (no link out of the sign-up halfway through: design
+    // review, 12/8/2026). Nothing to pick here: the price, the spouse discount, and where it's paid.
+    if (g.payLink) {
+      var ppType = member ? 'member' : 'remote';
+      return '<h1>' + (member ? 'Current Koda Member' : 'Remote Participant') + '</h1><p class="lead">' +
+        (member ? '' : 'The full program from anywhere: daily coaching videos, your own checklist, nutrition guides, a Koda coach and a team. ') +
+        '<b style="color:var(--text)">' + esc(money(member ? g.memberPrice : g.remotePrice)) + '</b> for all ' + weeks + ' weeks' + (member ? ', including your challenge shirt or tank.' : '.') + '</p>' +
+        spouseChoice(d, g) + pushPressBox(g, ppType, priceFor(g, ppType, d.spouse), beta);
+    }
     // A member at a gym that charges members (Kevin, 12/5/2026: "Zen Planner, like 2026"): the price,
     // the spouse discount, and where it's charged. Nothing is paid here.
     if (member) {
@@ -1227,6 +1325,20 @@
       choose +
       (beta || cardLater ? '' : '<p class="muted" style="font-size:13.5px;margin-top:16px">Your spot is confirmed once we see your payment. You can keep signing up now.</p>');
   }
+  /**
+   * Where the money goes at a gym with a Pay Link (1.10.0 design review, 12/8/2026): its PushPress,
+   * after the account is made (its button comes on the welcome screen, then Today and the Profile).
+   * Someone owing another amount than the gym's (a spouse's) hears the gym will send them a link.
+   */
+  function pushPressBox(g, type, due, beta) {
+    var button = !!payLinkFor(g, type, due);
+    return '<div class="pay-detail pushpress-box" style="margin-top:16px"><div class="kicker">' + (beta ? 'Beta test: nothing to pay' : 'Pay in PushPress') + '</div>' +
+      '<p class="muted" style="margin:6px 0 0;font-size:14px">' + (beta
+        ? 'In the real challenge, you’d pay ' + esc(money(due)) + ' in ' + esc(g.name) + '’s PushPress.'
+        : esc(g.name) + ' takes the <b style="color:var(--text)">' + esc(money(due)) + '</b> in its PushPress. ' +
+          (button ? 'You’ll get the button as soon as you create your account.' : esc(g.short) + ' will send you a PushPress link for it once you create your account.') +
+          ' Already paid there? You’re all set.') + '</p>' + payNoteHtml(g) + '</div>';
+  }
 
   /**
    * The sign-up's first step (11/23/2026), and the Profile's gym picker: six tiles with each gym's
@@ -1240,18 +1352,26 @@
     // A remote participant who moves is then asked to pay the new gym: one who already paid the old
     // one (before Kevin marked it) shouldn't pay twice (review, 11/23/2026).
     var person = editing && S.me && S.me.person;
-    var paidNote = person && person.type === 'Remote' && !person.paid
+    // Someone paying by PushPress (1.10.0 design review, 12/8/2026: anyone whose Payment says so,
+    // member or remote) may have paid their gym already: a move doesn't re-price them, and Kevin
+    // checks before anyone is charged.
+    var pushPress = !!person && person.payment === 'PushPress';
+    var paidNote = pushPress
+      ? '<div class="note gym-paid-note" style="margin-bottom:14px">' + icon('info', 'ico-sm') + ' <b>Already paid in ' + esc(gymInfo(person.gym).name) + '’s PushPress?</b> You’re all set: we’ll sort it out.</div>'
+      : person && person.type === 'Remote' && !person.paid
       ? '<div class="note gym-paid-note" style="margin-bottom:14px">' + icon('info', 'ico-sm') + ' <b>Already paid?</b> You’re all set: we’ll move your payment over.</div>' : '';
     // (12/5/2026) Before they save a move: what they'd owe at the gym picked, which the server writes
     // on the move unless they've been marked paid (the same sum as res27RepriceCells_).
     var priceNote = '';
-    var reprices = person && (person.payState ? person.payState === 'owed' || person.payState === 'none' : person.paid !== true);
+    var reprices = person && !pushPress && (person.payState ? person.payState === 'owed' || person.payState === 'none' : person.paid !== true);
     if (person && mine && mine !== person.gym && reprices && (person.type === 'Member' || person.type === 'Remote')) {
       // (A member the server sends paid null for owes nothing where they are, whatever the row's Price.)
       var ng = gymInfo(mine), now = priceFor(ng, person.type, !!person.spouse && ng.spouseDiscount > 0);
       var before = person.type === 'Member' && (person.paid === null || person.paid === undefined) ? 0 : owed(person, gymInfo(person.gym));
-      if (person.type === 'Member' && now) priceNote = 'At ' + ng.name + ', Resolutions is ' + money(now) + ' for members, charged to the card on file in your ' + billingName(ng) + ' account.';
+      // (At a gym with a Pay Link it's paid in its PushPress, member or remote: 1.10.0.)
+      if (person.type === 'Member' && now) priceNote = 'At ' + ng.name + ', Resolutions is ' + money(now) + ' for members, ' + (ng.payLink ? 'paid in its PushPress.' : 'charged to the card on file in your ' + billingName(ng) + ' account.');
       else if (person.type === 'Member' && before) priceNote = ng.name + ' doesn’t charge members through this app, so nothing would be charged for Resolutions here.';
+      else if (person.type === 'Remote' && ng.payLink) priceNote = 'Your remote spot at ' + ng.name + ' is ' + money(now) + ', paid in its PushPress.';
       else if (person.type === 'Remote' && now !== before) priceNote = 'Your remote spot at ' + ng.name + ' is ' + money(now) + '.';
     }
     return '<h1>Your gym</h1><p class="lead">' + esc(lead) + '</p>' + paidNote +
@@ -1269,6 +1389,39 @@
     // (The spouse choice and name stay: a gym with no spouse discount just doesn't use them, as on the
     // server, so picking Iron View back still has the discount: 2nd review, 12/5/2026.)
     d.coaches = (d.coaches || []).filter(function (name) { return g.coaches.indexOf(name) >= 0; });
+    // Add-ons picked are the gym's own (and a remote spot doesn't keep a Members-only one).
+    d.addOns = pickedAddOns(d).map(function (a) { return a.key; });
+  }
+
+  /**
+   * The sign-up's Add-ons step (1.10.0, Kevin 12/8/2026: the gyms' optional extras). Request ones
+   * can be picked: they're sent on when the account is made, and nothing is charged here. Link ones
+   * are only listed, to book after joining: no link out of the sign-up halfway through (design
+   * review, 12/8/2026).
+   */
+  function stepAddOns(d) {
+    var g = gymInfo(d.gym), list = addOnsFor(g, d.memberType), picked = d.addOns || [];
+    var asks = list.filter(function (a) { return a.kind === 'request'; }), links = list.filter(function (a) { return a.kind === 'link'; });
+    return '<h1>Want any extras?</h1><p class="lead">Optional extras at ' + esc(g.name) + '. Nothing is charged here: we pass your request on when you create your account, and they’ll reach out about details. You can also add them later from Profile › Add-ons.</p>' +
+      (asks.length ? '<div class="addon-list">' + asks.map(function (a) {
+        var on = picked.indexOf(a.key) >= 0;
+        return '<div class="card addon' + (on ? ' is-on' : '') + '">' + addOnHead(a, 'h2') + addOnDetails(a) +
+          '<div class="addon-foot"><button class="btn btn-sm addon-toggle ' + (on ? 'btn-primary' : 'btn-secondary') + '" data-act="addon-toggle" data-key="' + esc(a.key) + '" aria-pressed="' + on + '" aria-label="Add ' + esc(a.name) + '">' +
+            icon(on ? 'check' : 'plus', 'ico-sm') + (on ? 'Added' : 'Add it') + '</button></div></div>';
+      }).join('') + '</div>' : '') +
+      (links.length ? '<h2 class="addon-also">Also at ' + esc(g.short) + '</h2><p class="muted addon-also-note">Book these after you join, from Profile › Add-ons.</p>' +
+        '<div class="addon-list">' + links.map(function (a) { return '<div class="card addon addon-link">' + addOnHead(a, 'h3') + '</div>'; }).join('') + '</div>' : '');
+  }
+  /** An add-on's name and price, then its one-line summary. */
+  function addOnHead(a, tag) {
+    return '<div class="addon-head"><' + tag + ' class="addon-name">' + esc(a.name) + '</' + tag + '>' + (a.price ? '<span class="addon-price">' + esc(a.price) + '</span>' : '') + '</div>' +
+      (a.summary ? '<p class="addon-sum">' + esc(a.summary) + '</p>' : '');
+  }
+  /** "More details" (the add-on's name for screen readers), with its lines as a list. Its id keeps it open through a repaint. */
+  function addOnDetails(a) {
+    if (!a.details.length) return '';
+    return '<details class="addon-more" id="addon-' + esc(a.key) + '"><summary>More details<span class="sr-only"> about ' + esc(a.name) + '</span>' + icon('chevR', 'ico-sm acc-chev') + '</summary>' +
+      '<ul>' + a.details.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></details>';
   }
 
   function shirtFields(d) {
@@ -1454,9 +1607,13 @@
     // neither one shows a price (as the price step says: "Beta test: nothing to pay").
     var spouse = spouseOn(d, g), due = priceFor(g, d.memberType, spouse);
     var spouseSub = spouse && !beta ? '<span class="sub">Spouse discount (' + esc(g.spouseDiscount) + '% off) · spouse: ' + esc(String(d.spouseName || '').trim()) + '</span>' : '';
+    // At a gym with a Pay Link (1.10.0): paid in its PushPress, with the gym's Pay Note under it.
+    var ppNote = g.payLink && g.payNote ? '<span class="sub pay-note">' + esc(g.payNote) + '</span>' : '';
     var joining = d.memberType === 'remote' && beta ? 'Remote participant<span class="sub">Beta test: nothing to pay</span>'
+      : d.memberType === 'remote' && g.payLink ? 'Remote participant<span class="sub">' + esc(money(due)) + ' by PushPress</span>' + ppNote + spouseSub
       : d.memberType === 'remote' ? 'Remote participant<span class="sub">' + esc(money(due)) + esc(paying) + '</span>' + spouseSub
       : due && beta ? 'Current Koda member<span class="sub">Beta test: nothing to pay</span>'
+      : due && g.payLink ? 'Current Koda member<span class="sub">' + esc(money(due)) + ' · pay in ' + esc(g.name) + '’s PushPress</span>' + ppNote + spouseSub
       : due ? 'Current Koda member<span class="sub">' + esc(money(due)) + ' · charged to the card on file in your ' + esc(billingName(g)) + ' account</span>' + spouseSub
       : 'Current Koda member';
     var rows = [
@@ -1469,7 +1626,12 @@
     ];
     // (A gym with no coaches listed skips ranking them.)
     if (g.coaches.length) rows.push(['Coaches', d.coaches.length ? d.coaches.map(function (x, i) { return (i + 1) + '. ' + esc(x); }).join('<br>') : 'No preference', 'coaches']);
-    return '<h1>Look good?</h1><p class="lead">You can change your checklist, coaches and shirt any time after you join.</p>' +
+    // (The gym's add-ons, when it has a step for them: 1.10.0.)
+    if (joinSteps(d).indexOf('addons') >= 0) {
+      var extras = pickedAddOns(d);
+      rows.push(['Add-ons', extras.length ? extras.map(function (a) { return esc(a.name) + (a.price ? ' · ' + esc(a.price) : ''); }).join('<br>') + '<span class="sub">Sent when you create your account. Nothing is charged here.</span>' : 'None', 'addons']);
+    }
+    return '<h1>Look good?</h1><p class="lead">' + (g.coaches.length ? 'You can change your checklist, coaches and shirt any time after you join.' : 'You can change your checklist and shirt any time after you join.') + '</p>' +
       '<div class="card review-sec">' + rows.map(function (r) {
         return '<div class="review-row"><span class="k">' + r[0] + '</span><span class="v">' + r[1] + '</span>' + (r[2] ? '<button class="btn-link" style="font-size:14px" data-act="jump" data-step="' + r[2] + '">Edit</button>' : '') + '</div>';
       }).join('') + '</div>' +
@@ -1482,7 +1644,8 @@
     if (step === 'gym' && !gymIdOf(d.gym)) e.gym = 'Pick your gym.';
     // A remote spot: one of the ways to pay the gym offers (a card at every gym, so there's always one
     // to pick). Member or remote, the spouse discount needs the spouse's name.
-    if (step === 'payment' && d.memberType === 'remote' && payMethods(gymInfo(d.gym)).indexOf(d.payment) < 0) e.payment = 'Choose how you’d like to pay.';
+    // (A gym with a Pay Link has nothing to pick: its PushPress, 1.10.0.)
+    if (step === 'payment' && d.memberType === 'remote' && !gymInfo(d.gym).payLink && payMethods(gymInfo(d.gym)).indexOf(d.payment) < 0) e.payment = 'Choose how you’d like to pay.';
     if (step === 'payment' && d.spouse && gymInfo(d.gym).spouseDiscount && !String(d.spouseName || '').trim()) e.spouseName = 'Enter your spouse’s name, or choose the regular price.';
     if (step === 'about') {
       if (!String(d.first).trim()) e.first = 'Enter your first name.';
@@ -1573,8 +1736,11 @@
     S.busy = true;
     render();
     var g = gymInfo(d.gym), offered = payMethods(g), spouse = spouseOn(d, g);
+    // At a gym with a Pay Link everyone pays in its PushPress, members and the beta included (1.10.0):
+    // the server wants 'pushpress' there, and refuses it anywhere else (a page from before the change reloads).
+    var payment = g.payLink ? 'pushpress' : d.memberType === 'remote' && offered.indexOf(d.payment) >= 0 ? d.payment : '';
     api('register', {
-      token: '', gym: gymIdOf(d.gym), memberType: d.memberType, payment: d.memberType === 'remote' && offered.indexOf(d.payment) >= 0 ? d.payment : '', first: d.first.trim(), last: d.last.trim(),
+      token: '', gym: gymIdOf(d.gym), memberType: d.memberType, payment: payment, first: d.first.trim(), last: d.last.trim(),
       // The price this page showed (12/5/2026): if the gym's changed since, the server says so and
       // they see the new one. And the spouse discount, with the spouse's name.
       price: priceFor(g, d.memberType, spouse), spouse: spouse, spouseName: spouse ? String(d.spouseName || '').trim() : '',
@@ -1582,6 +1748,8 @@
       // whether a beta is open, and stops a beta sign-up that comes after it ended instead of making
       // it a real one.
       email: d.email.trim(), password: S.password, shirt: d.shirt, size: d.size, setup: setupFromDraft(d), beta: !!store.get('res27.beta', false) || !!betaInfo() || !!d.sawBeta,
+      // The add-ons picked (1.10.0): request ones still offered to them, which the server sends on.
+      addOns: pickedAddOns(d).map(function (a) { return a.key; }),
     }).then(function (r) {
       S.busy = false;
       S.token = r.token;
@@ -1590,7 +1758,7 @@
       S.askPassword = false;
       S.draft = newDraft();
       store.del('res27.draft');
-      S.sheet = { html: welcomeSheet(r.me, r.emailed) };
+      S.sheet = { html: welcomeSheet(r.me, r.emailed, r) };
       S.me = r.me; S.loadedDay = localToday();
       cacheMe();
       S.after = ''; // a new sign-up starts on Today, with its welcome
@@ -1605,6 +1773,21 @@
       // The price changed since this page loaded, or the spouse discount needs a name or isn't
       // offered (12/5/2026): the gym's prices fresh, and the price step again.
       if (e.code === 'price' || e.code === 'spouse') { S.returnToReview = true; loadConfig(); go(joinSteps(d).indexOf('payment') >= 0 ? '#/join/payment' : '#/join/review'); return; }
+      // The gym's Pay Link came or went since this page loaded (1.10.0): its fresh details, then
+      // the price step again (how to pay changed), else Review. (The answers are all still here, and
+      // this page reloads the gym itself, so it doesn't ask them to reload as an older page is.)
+      // (Back to Review is set once the gym's loaded: Review, repainted with it, clears it.)
+      if (e.code === 'reload') {
+        S.formError = 'How ' + g.short + ' takes payment just changed. Take another look, then tap Create my account again.';
+        loadConfig().then(function () { fitDraftToGym(d); saveDraft(); S.returnToReview = true; go(joinSteps(d).indexOf('payment') >= 0 ? '#/join/payment' : '#/join/review'); });
+        return;
+      }
+      // The gym's add-ons changed since this page loaded (1.10.0 design review): its fresh list, the
+      // picks no longer offered dropped, and the Add-ons step again (Review if the gym has none now).
+      if (e.code === 'addons') {
+        loadConfig().then(function () { fitDraftToGym(d); saveDraft(); S.returnToReview = true; go(joinSteps(d).indexOf('addons') >= 0 ? '#/join/addons' : '#/join/review'); });
+        return;
+      }
       if (e.code === 'beta_over') {
         // The beta ended while this page was open: drop the beta, and go back over the real steps
         // (payment included; the gym stays picked).
@@ -1622,7 +1805,29 @@
     });
   }
 
-  function welcomeSheet(me, emailed) {
+  /** Whether someone still owes their gym for the challenge, as the server says (paid false: a remote spot or a member's price, not paid or settled). */
+  function stillOwes(p) { return !!p && (p.type === 'Remote' || p.type === 'Member') && p.paid === false && owed(p, gymInfo(p.gym)) > 0; }
+  /**
+   * The welcome screen's add-ons line (1.10.0 design review, 12/8/2026), from the sign-up's reply:
+   * which requests went to the gym, which wait to go (held by the hourly limit, or an email that
+   * failed), a test account's (nobody is emailed), and any that couldn't be saved at all.
+   */
+  function addOnsSent(reply, g) {
+    var reqs = (reply && Array.isArray(reply.addOnRequests) ? reply.addOnRequests : []).filter(function (a) { return a && a.name; });
+    var lost = (reply && Array.isArray(reply.addOnsNotSaved) ? reply.addOnsNotSaved : []).map(function (k) {
+      var hit = g.addOns.filter(function (a) { return a.key === k; })[0];
+      return hit ? hit.name : '';
+    }).filter(Boolean);
+    var names = function (status) { return andList(reqs.filter(function (a) { return status.indexOf(a.status) >= 0; }).map(function (a) { return a.name; })); };
+    var sent = names(['sent']), later = names(['held', 'not_sent']), test = names(['test']), lines = [];
+    if (sent) lines.push('Add-ons: we’ve sent your request for ' + sent + '. You’ll hear back by email.');
+    if (later) lines.push('We’ve saved your request for ' + later + ' and will pass it on shortly.');
+    if (test) lines.push('Add-ons: we’ve saved your request for ' + test + '. Test account: nobody was emailed.');
+    if (lost.length) lines.push('We couldn’t save your request for ' + andList(lost) + '. Add it from Profile › Add-ons.');
+    return lines.length ? '<div class="note addons-sent" style="margin-bottom:14px">' + icon('info', 'ico-sm') + ' ' + esc(lines.join(' ')) + '</div>' : '';
+  }
+
+  function welcomeSheet(me, emailed, reply) {
     var p = me.person, prog = me.program;
     S.me = S.me || me;
     // Earlier days that can still be filled in (the edit window), counted so the promise is exact.
@@ -1646,8 +1851,17 @@
       (btn ? '<span style="display:block;margin-top:10px">' + btn + '</span>' : '') + '</span></div>'
       // A member at a gym that charges members (Iron View, 12/5/2026): nothing to do, it goes on their card on file.
       : p.type === 'Member' && p.price && p.paid === false ? '<div class="note member-charge-note" style="margin-bottom:14px">' + icon('info', 'ico-sm') + ' Your ' + esc(due) + ' goes on the card on file in your ' + esc(billingName(g)) + ' account. Nothing to pay here.</div>' : '';
+    // A gym with a Pay Link (1.10.0, design review 12/8/2026): this is the main place to pay, member
+    // or remote, in the gym's PushPress (its button only for the gym's own price: see payLinkFor).
+    if (g.payLink && stillOwes(p)) {
+      var link = payLinkFor(g, p.type, owed(p, g));
+      pay = '<div class="callout callout-warn pushpress-step" style="margin-bottom:14px">' + icon('info') + '<span><b style="color:inherit">One more step:</b> ' +
+        esc(link ? 'pay your ' + due + ' in ' + g.name + '\u2019s PushPress.' : g.short + ' will send you a PushPress link for ' + due + '.') +
+        (link ? '<span style="display:block;margin-top:10px">' + pushPressButton(g, owed(p, g), 'btn btn-primary btn-block') + '</span>' : '') + payNoteHtml(g) +
+        '<span class="pp-already">Already paid in PushPress? You\u2019re all set.</span></span></div>';
+    }
     return '<div class="grab"></div><div class="center" style="margin-bottom:8px"><span class="avatar avatar-lg" style="margin:0 auto 12px">' + icon('check', 'ico-lg') + '</span></div>' +
-      '<h2 class="center">You\u2019re in, ' + esc(p.first) + '!</h2><p class="muted center" style="margin:0 0 18px">' + esc(when) + ' ' + (emailed ? 'We sent a welcome email to ' + esc(p.email) + '.' : 'Bookmark this page so you can find it again.') + '</p>' + pay +
+      '<h2 class="center">You\u2019re in, ' + esc(p.first) + '!</h2><p class="muted center" style="margin:0 0 18px">' + esc(when) + ' ' + (emailed ? 'We sent a welcome email to ' + esc(p.email) + '.' : 'Bookmark this page so you can find it again.') + '</p>' + pay + addOnsSent(reply, g) +
       '<div class="note" style="margin-bottom:16px"><b>Tip:</b> add this app to your home screen so it\u2019s one tap away. Sign in once there and it remembers you.</div>' +
       '<button class="btn btn-primary btn-block" data-act="close-sheet">Let\u2019s go</button>';
   }
@@ -1935,7 +2149,8 @@
     return '<div class="card"><div class="card-head"><h3>Your challenge</h3><a class="btn-link" style="font-size:13.5px" href="#/profile">Edit</a></div>' +
       '<div class="list-row"><span class="grow"><span class="meta">Main focus</span><span class="title" style="display:block">' + esc(goalLabel(s.goal)) + '</span></span></div>' +
       '<div class="list-row"><span class="grow"><span class="meta">Nutrition plan</span><span class="title" style="display:block">' + esc(plan || '') + '</span></span></div>' +
-      '<div class="list-row"><span class="grow"><span class="meta">Coach</span><span class="title" style="display:block">' + esc(p.coach || 'Assigned soon') + '</span></span></div>' +
+      // (A gym that lists no coaches has no coach to wait for: no "Assigned soon", 1.10.0 design review.)
+      (p.coach || gymInfo(p.gym).coaches.length ? '<div class="list-row"><span class="grow"><span class="meta">Coach</span><span class="title" style="display:block">' + esc(p.coach || 'Assigned soon') + '</span></span></div>' : '') +
       '<div class="list-row"><span class="grow"><span class="meta">Team</span><span class="title" style="display:block">' + esc(p.team || 'Announced soon') + '</span></span></div></div>' +
       '<div class="card card-pad"><div class="kicker">So far</div><div style="display:flex;justify-content:space-between;margin-top:10px"><span><b style="font-size:22px">' + fmtPts(t.points) + '</b><br><span class="subtle" style="font-size:12.5px">points</span></span><span><b style="font-size:22px">' + t.days + '</b><br><span class="subtle" style="font-size:12.5px">days logged</span></span><span><b style="font-size:22px">' + t.streak + '</b><br><span class="subtle" style="font-size:12.5px">streak</span></span></div></div>';
   }
@@ -2000,6 +2215,8 @@
    * know (like "Email them how to pay", from before every gym offered a card).
    */
   function payHow(p, g) {
+    // A gym with a Pay Link takes it in its PushPress, whatever the Payment cell says (1.10.0 design review).
+    if (g.payLink) return 'in ' + g.name + '’s PushPress';
     if (p.payment === 'Venmo' && g.venmo) return 'on Venmo to ' + g.venmo;
     if (p.payment === 'Zelle' && g.zelle) return 'with Zelle to ' + g.zelle;
     if (p.payment === 'Credit Card') return 'by card';
@@ -2007,6 +2224,8 @@
   }
   function payButtons(person, small) {
     var g = gymInfo(person && person.gym), cls = 'btn ' + (small ? 'btn-secondary btn-sm' : 'btn-primary btn-block');
+    // The gym's PushPress first (1.10.0): its button for the gym's own price, else none (the gym sends a link).
+    if (person && g.payLink) return payLinkFor(g, person.type, owed(person, g)) ? pushPressButton(g, owed(person, g), cls) : '';
     if (!person || !payHow(person, g)) return '';
     if (person.payment === 'Zelle') return '<button class="' + cls + '" data-act="copy" data-text="' + esc(g.zelle) + '">' + icon('copy', 'ico-sm') + 'Copy Zelle: ' + esc(g.zelle) + '</button>';
     // (No checkout link at their gym yet: no button, the secure link comes by email.)
@@ -2018,6 +2237,10 @@
   /** The payment-pending sentence for a remote participant (Today before Day 1, the Profile). */
   function payPendingText(p) {
     var g = gymInfo(p.gym), how = payHow(p, g), due = money(owed(p, g));
+    // (1.10.0) At a gym with a Pay Link, its PushPress; someone who paid by PushPress and moved since
+    // to a gym without one may have paid already (Kevin checks before anyone is charged).
+    if (g.payLink) return payLinkFor(g, p.type, owed(p, g)) ? 'If you haven’t yet, pay your ' + due + ' in ' + g.name + '’s PushPress.' : g.short + ' will send you a PushPress link for ' + due + '.';
+    if (p.payment === 'PushPress') return 'Already paid in PushPress? You’re all set: we’ll sort it out.';
     if (!how) return 'We’ll email you how to pay the ' + due + '. We’ll mark it here when it comes in.';
     if (p.payment === 'Credit Card') return 'Send ' + due + ' by card' + (cardUrlFor(g, owed(p, g)) ? '' : ' — watch your email for a secure link') + '. We’ll mark it here when it comes in.';
     return 'Send ' + due + ' ' + how + ' with your name in the note. We’ll mark it here when it comes in.';
@@ -2036,12 +2259,23 @@
         (payBtn ? '<span style="display:block;margin-top:10px">' + payBtn + '</span>' : '') + '</span></div>'
       : person.type === 'Remote' && settled ? '<div class="callout callout-good" style="margin-top:16px">' + icon('check') + '<span><b style="color:inherit">You’re all set.</b> Nothing to pay for your remote spot.</span></div>'
       : (person.type === 'Remote' ? '<div class="callout callout-good" style="margin-top:16px">' + icon('check') + '<span><b style="color:inherit">Payment received.</b> You’re all set.</span></div>' : '');
+    // A gym with a Pay Link (1.10.0 design review, 12/8/2026): member or remote, a reminder to pay in
+    // its PushPress, which "I’ve paid" puts away on this phone (we can't see PushPress; the Profile
+    // keeps the button and says Paid once the gym marks it).
+    var gp = gymInfo(person.gym);
+    if (gp.payLink && stillOwes(person)) {
+      var paidHere = (store.get('res27.paidLink', {}) || {})[person.id];
+      var ppBtn = payLinkFor(gp, person.type, owed(person, gp)) ? pushPressButton(gp, owed(person, gp), 'btn btn-primary btn-sm') : '';
+      pay = paidHere ? '' : '<div class="callout callout-info pushpress-card" style="margin-top:16px">' + icon('info') + '<span><b style="color:inherit">Pay in PushPress.</b> ' + esc(payPendingText(person)) + payNoteHtml(gp) +
+        '<span class="pp-actions">' + ppBtn + '<button class="btn btn-secondary btn-sm" data-act="paid-link">I’ve paid</button></span></span></div>';
+    }
     // A beta tester (or other test account) after the beta: it looks like a real sign-up, but it isn't one.
     if (person.type === 'Test') {
       pay = '<div class="callout callout-warn" style="margin-top:16px">' + icon('info') + '<span><b style="color:inherit">This is a test account.</b> Test and beta accounts are deleted before Day 1, so sign up again for the real challenge when sign-ups open.</span></div>';
     }
     var list = S.me.preview || [];
-    var preview = '<section class="card" style="margin-top:16px"><div class="card-head"><h3>Your daily checklist</h3><a class="btn-link" style="font-size:14px" href="#/edit/track">Edit</a></div>' +
+    // (Its heading takes focus when "I’ve paid" puts the PushPress card above it away.)
+    var preview = '<section class="card" style="margin-top:16px"><div class="card-head"><h3 id="previewHead" tabindex="-1">Your daily checklist</h3><a class="btn-link" style="font-size:14px" href="#/edit/track">Edit</a></div>' +
       '<div class="card-body" style="padding-bottom:6px"><p class="muted" style="margin:0">Starting Day 1, you’ll check these off every day.</p></div>' +
       '<ul class="checklist">' + list.map(function (it) {
         return '<li class="ci"><span class="ci-icon">' + icon(it.icon || 'star') + '</span><div><div class="ci-label">' + esc(it.label) + '</div>' + (it.sub ? '<div class="ci-sub">' + esc(it.sub) + '</div>' : '') + '</div><span class="badge">' + (it.kind === 'meals' ? '4 meals' : it.units[0][2] === 1 ? 'weekly goal' : it.units[0][2] === 2 ? 'bonus' : 'yes / no') + '</span></li>';
@@ -2391,7 +2625,12 @@
 
     // You: your team and overall place, your gym's place among the gyms, then four plain numbers.
     var teamName = mineOverall ? mineOverall.name : person.team;
-    var teamLine = person.team ? teamLabel(teamName) + (place ? ' · ' + ordinal(place) + ' of ' + plural(overall.scored.length, 'team') : '') : (started ? 'Not on a team yet' : 'Teams are announced before Day 1');
+    // A gym that's one team (1.10.0, Kevin 12/8/2026: Downtown, OKC, Norman and Native): no team place
+    // to show, since it's the only one there; how it does is its place among the gyms.
+    var gi = gymInfo(myGym), oneTeam = gi.oneTeam && lettersOf(String(person.team || '').replace(/^team\s+/i, '')) === lettersOf(gi.short);
+    if (oneTeam) place = 0;
+    var teamLine = oneTeam ? teamLabel(gi.short) + ' · everyone at ' + gi.name
+      : person.team ? teamLabel(teamName) + (place ? ' · ' + ordinal(place) + ' of ' + plural(overall.scored.length, 'team') : '') : (started ? 'Not on a team yet' : 'Teams are announced before Day 1');
     var gymLine = '<span class="lb-you-gym">' + swatchHtml(myGym, 'gym-dot') + '<span>' + esc(gymInfo(myGym).name + (gymPlaceN ? ' · ' + ordinal(gymPlaceN) + ' of ' + plural(gymsOverall.scored.length, 'gym') : '')) + '</span></span>';
     var soFar = Math.min(p.length, p.phase === 'after' ? p.length : Math.max(1, p.dayNumber));
     var stats = started
@@ -2428,6 +2667,11 @@
     }
     var board = '<section class="card lb-board"><div class="card-head"><h3>Team standings</h3>' + viewSeg(canWeek && ranked) + '</div>' + range(ranked) + body +
       (all.length ? '<p class="lb-foot">A team’s score is its average points per person, so every team has the same shot, whatever its size.</p>' : '') + '</section>';
+    // (One team at the gym: the gyms' standings are where it stacks up.)
+    if (oneTeam) {
+      board = '<section class="card lb-board lb-oneteam"><div class="lb-empty">' + icon('users', 'ico-lg') + '<p>Everyone at ' + esc(gi.name) + ' is one team. See how it stacks up under All gyms.</p>' +
+        '<button class="btn btn-secondary btn-sm" data-act="board-scope" data-scope="all">See all gyms</button></div></section>';
+    }
 
     return head + you + board;
   }
@@ -2703,6 +2947,15 @@
       // (typed by hand: Kevin's priceCheck), so no charge shows for it.
       : p.type === 'Member' && p.price && p.paid !== null && p.paid !== undefined ? '<section class="card" style="margin-top:16px"><div class="card-head"><h3>Payment</h3><span class="badge ' + (p.paid ? 'badge-good' : 'badge-silver') + '">' + (settled ? 'All set' : p.paid ? 'Paid' : 'Not charged yet') + '</span></div><div class="card-body"><p class="muted" style="margin:0;font-size:14px">' +
         esc((settled ? 'Your spot is all set: nothing to pay.' : p.paid ? 'Thanks! Your ' + money(p.price) + ' is paid.' : 'Your ' + money(p.price) + ' goes on the card on file in your ' + (p.payment || billingName(g)) + ' account. Nothing to pay here.') + (settled ? '' : spouseLine)) + '</p></div></section>' : '';
+    // Paid in PushPress (1.10.0 design review, 12/8/2026): at a gym with a Pay Link, member or remote,
+    // or after a move away from one before the gym marked it paid. A neutral "PushPress" (we can't see
+    // PushPress, so not "Pending") until it's marked, then "Paid".
+    if ((g.payLink || p.payment === 'PushPress') && (p.type === 'Remote' || p.type === 'Member') && p.paid !== null && p.paid !== undefined && (p.paid || stillOwes(p))) {
+      var ppDue = owed(p, g), ppLink = !p.paid && g.payLink ? payLinkFor(g, p.type, ppDue) : '';
+      payment = '<section class="card pushpress-pay" style="margin-top:16px"><div class="card-head"><h3>Payment</h3><span class="badge ' + (p.paid ? 'badge-good' : '') + '">' + (settled ? 'All set' : p.paid ? 'Paid' : 'PushPress') + '</span></div><div class="card-body"><p class="muted" style="margin:0;font-size:14px">' +
+        esc((settled ? 'Your spot is all set: nothing to pay.' : p.paid ? 'Thanks! Your ' + money(ppDue) + ' is paid.' : payPendingText(p)) + (settled ? '' : spouseLine)) + '</p>' +
+        (!p.paid && g.payLink ? payNoteHtml(g) + (ppLink ? '<div style="margin-top:12px">' + pushPressButton(g, ppDue, 'btn btn-secondary btn-sm') + '</div>' : '') + '<p class="muted pp-already" style="font-size:13.5px">Already paid in PushPress? You’re all set.</p>' : '') + '</div></section>';
+    }
     var shirtLocked = !!(c.shirtChangesUntil && localToday() > c.shirtChangesUntil);
     return '<h1 class="page-title">Profile</h1><p class="page-sub">Your challenge setup. Change anything, any time.</p>' +
       '<section class="card card-pad" style="display:flex;gap:16px;align-items:center"><span class="avatar avatar-lg">' + esc(initials(p)) + '</span><span style="min-width:0"><b style="font-size:19px;display:block">' + esc(p.first + ' ' + p.last) + '</b><span class="muted" style="font-size:14px;overflow-wrap:anywhere">' + esc(p.email) + '</span>' +
@@ -2717,6 +2970,8 @@
         (shirtLocked
           ? '<div class="list-row"><span class="ci-icon">' + icon('shirt') + '</span><span class="grow"><span class="meta">Shirt · ordered</span><span class="title" style="display:block">' + esc((p.shirt === 'tank' ? 'Ladies Tank' : 'T-Shirt') + ' · ' + p.size) + '</span><span class="meta" style="display:block">Need a swap? Email us.</span></span></div>'
           : row('shirt', 'Shirt', esc((p.shirt === 'tank' ? 'Ladies Tank' : 'T-Shirt') + ' · ' + p.size), '#/edit/shirt')) +
+        // The gym's add-ons (1.10.0): what they've asked for, or that there are some to look at.
+        (hasAddOnsPage() ? row('plus', 'Add-ons', esc((p.addOns || []).length ? (p.addOns || []).length + ' requested' : 'Optional extras at ' + g.short), '#/addons') : '') +
       '</div></section>' + dailyCard + payment +
       '<section class="card" style="margin-top:16px"><div class="card-head"><h3>Help</h3></div><div style="padding-top:8px">' +
         '<a class="list-row" href="#/faqs"><span class="ci-icon">' + icon('help') + '</span><span class="grow"><span class="title">FAQs</span><span class="meta" style="display:block">Answers to common questions</span></span>' + icon('chevR') + '</a>' +
@@ -2754,9 +3009,11 @@
    * yes/no; the address itself never reaches the app).
    */
   function askCard() {
-    var person = S.me.person, coach = String(person.coach || '').trim(), toCoach = !!(coach && person.askToCoach);
+    var person = S.me.person, coach = String(person.coach || '').trim(), toCoach = !!(coach && person.askToCoach), g = gymInfo(person.gym);
+    // (A gym that lists no coaches: its coaches answer, and nobody waits for one: 1.10.0 design review.)
     var where = toCoach ? 'It goes straight to your coach, ' + coach + ', by email.'
       : coach ? 'It goes to the Koda team by email, and they’ll pass it to ' + coach + '.'
+      : !g.coaches.length ? 'It goes straight to the ' + g.name + ' coaches by email.'
       : 'It goes straight to the Koda team by email (you’ll get a coach soon).';
     var done = S.askSent;
     var sent = done ? '<div class="callout ' + (done.sent ? 'callout-good' : 'callout-info') + ' ask-sent" role="status">' + icon(done.sent ? 'check' : 'info') + '<span><b style="color:inherit">' +
@@ -2791,6 +3048,72 @@
       S.askBusy = false;
       S.askError = e.message;
       render();
+    });
+  }
+
+  /**
+   * The Add-ons page (1.10.0, Kevin 12/8/2026; design review 12/8/2026): what they've asked for
+   * first (at any gym: a move keeps it), then what their gym offers them now. A request add-on asks
+   * "Send a request?" right on its card, then the server emails the gym, who reach out; a link one
+   * opens its own site. Nothing is charged in the app, and cancelling is by email.
+   */
+  function viewAddOns() {
+    var p = S.me.person, g = gymInfo(p.gym), mine = Array.isArray(p.addOns) ? p.addOns : [], offers = addOnsFor(g, p.type);
+    var day = function (k) { return /^\d{4}-\d{2}-\d{2}$/.test(String(k || '')) ? fmt(k, { month: 'short', day: 'numeric' }) : ''; };
+    var asked = function (key) { return mine.filter(function (a) { return a.key === key && gymIdOf(a.gym) === g.id; })[0] || null; };
+    var yours = mine.length ? '<h2 class="addon-sec">Your requests</h2><section class="card addon-mine"><ul class="addon-reqs">' + mine.map(function (a) {
+      var rg = gymInfo(a.gym), when = day(a.at), elsewhere = gymIdOf(a.gym) && gymIdOf(a.gym) !== g.id;
+      return '<li class="list-row"><span class="ci-icon">' + icon('check') + '</span><span class="grow"><span class="title">' + esc(a.name) + (a.price ? ' · ' + esc(a.price) : '') + (elsewhere ? ' · ' + esc(rg.short) : '') + '</span>' +
+        '<span class="meta" style="display:block">' + (when ? 'Requested ' + esc(when) + ' · ' : '') + 'You’ll hear back by email. To cancel, email <a href="mailto:' + esc(rg.contactEmail) + '">' + esc(rg.contactEmail) + '</a>.</span></span></li>';
+    }).join('') + '</ul></section>' : '';
+    var card = function (a) {
+      var had = a.kind === 'request' ? asked(a.key) : null, foot;
+      if (a.kind === 'link') {
+        foot = '<a class="btn btn-secondary btn-sm" href="' + esc(a.link) + '" target="_blank" rel="noopener">' + icon('external', 'ico-sm') + esc(a.button) + '<span class="sr-only">: ' + esc(a.name) + ' (opens in a new tab)</span></a>';
+      } else if (had) {
+        foot = '<p class="addon-done" tabindex="-1" data-done="' + esc(a.key) + '">' + icon('check', 'ico-sm') + 'Requested' + (day(had.at) ? ' ' + esc(day(had.at)) : '') + '</p>';
+      } else if (S.addonAsk === a.key) {
+        // (Busy: the buttons say so but keep focus, and their taps wait for the answer.)
+        var busy = S.addonBusy ? ' aria-disabled="true"' : '';
+        foot = '<div class="addon-confirm" role="group" aria-label="Send a request for ' + esc(a.name) + '"><p>Send a request for <b>' + esc(a.name) + '</b>? ' + (a.price ? esc(a.price) + '. ' : '') + 'You’ll hear back by email at ' + esc(p.email) + '. Nothing is charged in the app.</p>' +
+          '<div class="addon-confirm-btns"><button class="btn btn-primary btn-sm" data-act="addon-send" data-key="' + esc(a.key) + '"' + busy + '>' + (S.addonBusy ? 'Sending…' : 'Send request') + '</button>' +
+          '<button class="btn btn-secondary btn-sm" data-act="addon-cancel" data-key="' + esc(a.key) + '"' + busy + '>Cancel</button></div></div>';
+      } else {
+        foot = '<button class="btn btn-secondary btn-sm" data-act="addon-ask" data-key="' + esc(a.key) + '">' + esc(a.button) + '<span class="sr-only">: ' + esc(a.name) + '</span></button>';
+      }
+      return '<div class="card addon' + (had ? ' is-done' : '') + '">' + addOnHead(a, 'h3') + addOnDetails(a) + '<div class="addon-foot">' + foot + '</div></div>';
+    };
+    var offered = offers.length ? '<h2 class="addon-sec">Extras at ' + esc(g.short) + '</h2><div class="addon-list">' + offers.map(card).join('') + '</div>'
+      : '<section class="card card-pad addon-none" style="margin-top:16px"><p class="muted" style="margin:0">No add-ons at ' + esc(g.short) + ' right now.</p></section>';
+    return '<a class="btn btn-ghost btn-sm phone-only" href="#/profile" style="margin:-4px 0 10px -8px">' + icon('chevL', 'ico-sm') + 'Profile</a>' +
+      '<h1 class="page-title" id="addonsTitle" tabindex="-1">Add-ons</h1><p class="page-sub">Optional extras at ' + esc(g.name) + '.</p>' + yours + offered;
+  }
+
+  /** Sends a request for an add-on from its card (requestAddOn), then shows it as requested. */
+  function sendAddOn(key) {
+    if (S.addonBusy || !key) return;
+    S.addonBusy = true;
+    render();
+    focusOn('[data-act="addon-send"][data-key="' + key + '"]');
+    var session = S.session;
+    api('requestAddOn', { addOn: key }).then(function (r) {
+      if (session !== S.session) return;
+      S.addonBusy = false;
+      S.addonAsk = '';
+      if (Array.isArray(r.addOns) && S.me && S.me.person) { S.me.person.addOns = r.addOns; cacheMe(); }
+      render();
+      focusOn('[data-done="' + key + '"]');
+      toast(r.test || r.status === 'test' ? 'Test account: nobody was emailed.' : r.status === 'sent' ? 'Request sent' : 'Saved — we’ll pass it on shortly');
+    }, function (e) {
+      if (session !== S.session) return;
+      S.addonBusy = false;
+      // Not offered any more (taken off, or their gym or type changed): the page again from fresh data,
+      // with focus on its title, which keeps it through that repaint too (paint), since the card it
+      // was on goes away (review, 12/8/2026).
+      if (e.code === 'addons') { S.addonAsk = ''; render(); focusOn('#addonsTitle'); toast('That add-on isn’t offered any more.', true); loadMe(true); return; }
+      render();
+      focusOn('[data-act="addon-send"][data-key="' + key + '"]');
+      toast(e.message, true);
     });
   }
 
@@ -2863,6 +3186,15 @@
         var gone = c.team && c.coach ? 'Your team and coach were ' + old.short + '’s, so they’re cleared: you’ll get ' + g.short + '’s before Day 1.'
           : c.team ? 'Your team was ' + old.short + '’s, so it’s cleared: you’ll get a team at ' + g.short + ' before Day 1.'
           : c.coach ? 'Your coach was ' + old.short + '’s, so that’s cleared: you’ll get a coach at ' + g.short + ' before Day 1.' : '';
+        // Into a gym that's one team (1.10.0, Kevin 12/8/2026): they're on it at once, so nobody
+        // waits for a team there (their team now is the gym's, not one typed for them).
+        var oneTeam = g.oneTeam && lettersOf(String(r.me.person.team || '').replace(/^team\s+/i, '')) === lettersOf(g.short);
+        if (oneTeam) {
+          var coachToo = g.coaches.length ? 'you’ll get a coach at ' + g.short + ' before Day 1.' : '';
+          gone = (c.team && c.coach ? 'Your team and coach were ' + old.short + '’s, so they’re cleared' + (coachToo ? ': ' + coachToo : '.')
+            : c.team ? 'Your team was ' + old.short + '’s, so it’s cleared.'
+            : c.coach ? 'Your coach was ' + old.short + '’s, so that’s cleared' + (coachToo ? ': ' + coachToo : '.') : '') + (c.team || c.coach ? ' ' : '') + 'You’re on ' + teamLabel(g.short) + ' now.';
+        }
         var msg = 'Saved. Your gym is ' + g.name + '.' + (gone ? ' ' + gone : '') +
           (!picks ? '' : g.coaches.length ? ' Your coach picks were from your old gym, so pick again from ' + g.short + '’s coaches.' : ' Your coach picks were from your old gym, so they’re cleared.');
         toast(msg, false, gone ? 6000 : 0);
@@ -3024,6 +3356,8 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { wrap.innerHTML = ''; }, ms || (isError ? 5200 : 2800));
   }
+  /** Puts keyboard focus back on an element after a repaint replaced it (no scrolling). */
+  function focusOn(sel) { var n = document.querySelector(sel); if (n) n.focus({ preventScroll: true }); }
   function openSheet(html) {
     closeSheet(true);
     var el = document.createElement('div');
@@ -3211,6 +3545,37 @@
         if (scopeBtn) scopeBtn.focus({ preventScroll: true });
         break;
       case 'email-off': sendEmailOff(); break;
+      case 'addon-toggle':
+        // A sign-up's add-on (1.10.0): picked or not, and the button keeps focus through the repaint.
+        // Not past ADDON_PICKS (the button keeps focus, and the toast says why).
+        var ak = el.dataset.key, picks = S.draft.addOns || (S.draft.addOns = []), ai = picks.indexOf(ak);
+        if (ai < 0 && pickedAddOns(S.draft).length >= ADDON_PICKS) { toast('You can ask for up to ' + ADDON_PICKS + ' add-ons when you sign up. Add more later from Profile › Add-ons.', true); break; }
+        if (ai >= 0) picks.splice(ai, 1); else picks.push(ak);
+        saveDraft(); render();
+        focusOn('[data-act="addon-toggle"][data-key="' + ak + '"]');
+        break;
+      case 'addon-ask':
+        // The Add-ons page: "Send a request?" opens on the card, with focus on its Send button.
+        if (S.addonBusy) break;
+        S.addonAsk = el.dataset.key; render();
+        focusOn('[data-act="addon-send"][data-key="' + S.addonAsk + '"]');
+        break;
+      case 'addon-cancel':
+        if (S.addonBusy) break;
+        var asking = S.addonAsk; S.addonAsk = ''; render();
+        focusOn('[data-act="addon-ask"][data-key="' + asking + '"]');
+        break;
+      case 'addon-send': sendAddOn(el.dataset.key); break;
+      case 'paid-link':
+        // "I’ve paid" (1.10.0): the PushPress reminder on Today goes away on this phone for this person
+        // (we can't see PushPress; the Profile keeps the button until the gym marks it paid). Focus
+        // goes to the card that takes its place, not to the top of the page (review, 12/8/2026).
+        var paidMarks = store.get('res27.paidLink', {}) || {};
+        if (S.me && S.me.person) { paidMarks[S.me.person.id] = localToday(); store.set('res27.paidLink', paidMarks); }
+        render();
+        focusOn('#previewHead');
+        toast('Thanks! The PushPress button stays on your Profile.');
+        break;
       case 'pay': d.payment = el.dataset.method; delete S.errors.payment; rerender(); break;
       case 'spouse':
         // The spouse discount (12/5/2026): on shows the spouse's name box (focused while it's empty).
@@ -3330,6 +3695,7 @@
   window.addEventListener('hashchange', function () {
     if (route().name !== 'join') S.formError = '';
     if (route().name !== 'edit') S.edit = null;
+    if (route().name !== 'addons' && !S.addonBusy) S.addonAsk = '';
     if (route().name !== 'forgot') S.resetStage = S.resetStage === 'code' && route().name === 'forgot' ? 'code' : 'email';
     render();
   });

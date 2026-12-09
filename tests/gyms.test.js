@@ -101,7 +101,7 @@ test('gym names: the id, the short name or the full name, any case; anything els
 test('setup makes the Gyms tab: six rows, Iron View’s from Settings, the rest name/city/address/time zone only; typed values are never overwritten', () => {
   const { gas, post, setup } = world({ venmo: '@iv-venmo', coach_emails: 'Riley: riley.coach@example.com', card_url: 'https://pay.example.com/iv' });
   assert.equal(setup.gymsSeeded, 6);
-  assert.deepEqual(headers(gas, 'Gyms'), ['Gym', 'Name', 'City', 'Address', 'Time Zone', 'Contact Email', 'Coaches', 'Coach Emails', 'Venmo', 'Zelle', 'Card URL', 'Remote Price', 'Member Price', 'Member Billing', 'Spouse Discount', 'Notes']);
+  assert.deepEqual(headers(gas, 'Gyms'), ['Gym', 'Name', 'City', 'Address', 'Time Zone', 'Contact Email', 'Coaches', 'Coach Emails', 'One Team', 'Venmo', 'Zelle', 'Card URL', 'Pay Link', 'Pay Note', 'Remote Price', 'Member Price', 'Member Billing', 'Spouse Discount', 'Notes']);
   const rows = gas.rows('Gyms');
   assert.deepEqual(rows.map((r) => r.Gym), ['ironview', 'okc', 'native', 'norman', 'downtown', 'tulsa']);
   const iv = rows[0];
@@ -187,9 +187,9 @@ test('config.gyms: the six in order with their public details (never coach email
   okcSetUp(gas);
   const cfg = post({ action: 'config' }).config;
   assert.deepEqual(cfg.gyms.map((g) => g.id), ['ironview', 'okc', 'native', 'norman', 'downtown', 'tulsa']);
-  for (const g of cfg.gyms) assert.deepEqual(Object.keys(g), ['id', 'name', 'short', 'city', 'address', 'coaches', 'venmo', 'zelle', 'cardUrl', 'remotePrice', 'contactEmail', 'memberPrice', 'memberBilling', 'spouseDiscount']);
+  for (const g of cfg.gyms) assert.deepEqual(Object.keys(g), ['id', 'name', 'short', 'city', 'address', 'coaches', 'venmo', 'zelle', 'cardUrl', 'remotePrice', 'contactEmail', 'memberPrice', 'memberBilling', 'spouseDiscount', 'payLink', 'payNote', 'oneTeam', 'addOns']);
   const okc = cfg.gyms[1];
-  assert.deepEqual(okc, { id: 'okc', name: 'Koda OKC', short: 'OKC', city: 'Oklahoma City, OK', address: '7016 Ozzy Ave, Oklahoma City, OK 73105', coaches: ['Avery', 'Blake'], venmo: '@koda-okc', zelle: 'pay@okc.example.com', cardUrl: '', remotePrice: 89, contactEmail: 'hello@okc.example.com', memberPrice: 0, memberBilling: '', spouseDiscount: 0 });
+  assert.deepEqual(okc, { id: 'okc', name: 'Koda OKC', short: 'OKC', city: 'Oklahoma City, OK', address: '7016 Ozzy Ave, Oklahoma City, OK 73105', coaches: ['Avery', 'Blake'], venmo: '@koda-okc', zelle: 'pay@okc.example.com', cardUrl: '', remotePrice: 89, contactEmail: 'hello@okc.example.com', memberPrice: 0, memberBilling: '', spouseDiscount: 0, payLink: '', payNote: '', oneTeam: false, addOns: [] });
   const tulsa = cfg.gyms[5];
   assert.deepEqual([tulsa.venmo, tulsa.zelle, tulsa.cardUrl, tulsa.coaches, tulsa.remotePrice, tulsa.contactEmail], ['', '', '', [], 99, 'kodaironview@gmail.com'], 'blank: no payment, no coaches; price and contact from Settings');
   const iv = cfg.gyms[0];
@@ -717,7 +717,7 @@ test('the summary counts people per gym (real, test, daily email on and off), an
   assert.equal(s.total, 3);
   const by = Object.fromEntries(s.gyms.map((g) => [g.id, g]));
   assert.deepEqual(Object.keys(by), ['ironview', 'okc', 'native', 'norman', 'downtown', 'tulsa']);
-  assert.deepEqual(by.okc, { id: 'okc', short: 'OKC', name: 'Koda OKC', people: 2, test: 1, dailyOn: 1, dailyOff: 1, badEmail: 0 });
+  assert.deepEqual(by.okc, { id: 'okc', short: 'OKC', name: 'Koda OKC', people: 2, test: 1, dailyOn: 1, dailyOff: 1, badEmail: 0, payLink: '', oneTeam: false, addOns: 0, requests: 0 });
   assert.deepEqual([by.tulsa.people, by.tulsa.test, by.ironview.people], [1, 0, 0]);
   assert.deepEqual(s.email, { daily_email: false, email_provider: 'off', email_from: '', email_hour: 3, apiKey: false, problem: 'daily_email is FALSE in Settings', triggers: 0, lastSent: { ironview: '', okc: '', native: '', norman: '', downtown: '', tulsa: '' }, retry: {} });
   assert.equal(post({ action: 'save', token: cal.token, date: '2026-11-23', answers: { video: 1 }, patch: true }).ok, true);

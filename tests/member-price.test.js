@@ -30,9 +30,12 @@ function world(settings) {
   return { gas, post };
 }
 
-/** Iron View as Kevin set it up on 12/5/2026: $99 members in Zen Planner, spouses 50% off. */
+/**
+ * Iron View as Kevin set it up on 12/5/2026: $99 members in Zen Planner, spouses 50% off. Member
+ * Billing goes in first since 1.10.0: gym-set refuses a Member Price at a gym with no way to pay it.
+ */
 function ironViewPricing(post) {
-  for (const [column, value] of [['Member Price', '99'], ['Member Billing', 'Zen Planner'], ['Spouse Discount', '50%']]) {
+  for (const [column, value] of [['Member Billing', 'Zen Planner'], ['Member Price', '99'], ['Spouse Discount', '50%']]) {
     const r = post({ action: 'adminGymSet', key: ADMIN, gym: 'ironview', column, value });
     assert.equal(r.ok, true, r.error);
   }
@@ -96,7 +99,7 @@ test('gym-set: Iron View’s $99 in Zen Planner and 50% for spouses, checked and
   assert.deepEqual([Number(gymRow['Member Price']), gymRow['Member Billing'], gymRow['Spouse Discount']], [99, 'Zen Planner', '50%']);
   assert.equal(post({ action: 'config' }).config.gyms[1].memberPrice, 0, 'never another gym’s');
   const log = gas.rows('Log').filter((l) => l.What === 'Gyms tab').map((l) => l.Detail);
-  assert.deepEqual(log, ['Iron View · Member Price: (blank) → 99', 'Iron View · Member Billing: (blank) → Zen Planner', 'Iron View · Spouse Discount: (blank) → 50%']);
+  assert.deepEqual(log, ['Iron View · Member Billing: (blank) → Zen Planner', 'Iron View · Member Price: (blank) → 99', 'Iron View · Spouse Discount: (blank) → 50%']);
 
   const bad = (gym, column, value) => post({ action: 'adminGymSet', key: ADMIN, gym, column, value });
   assert.equal(bad('ironview', 'Price', '99').code, 'column');

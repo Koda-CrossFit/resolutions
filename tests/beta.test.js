@@ -257,7 +257,7 @@ test('clearing test accounts never deletes rows whose ID cell got separated from
   app.getRange(2, 1, 2, 1).setValues(ids);
   const again = post({ action: 'adminPurgeTests', key: ADMIN, email: 'tester@example.com' });
   assert.equal(again.ok, true, again.error);
-  assert.deepEqual(again.removed, { participants: 1, accounts: 1, appdata: 1, checkins: 0, questions: 0 });
+  assert.deepEqual(again.removed, { participants: 1, accounts: 1, appdata: 1, checkins: 0, questions: 0, addonrequests: 0 });
   assert.deepEqual(gas.rows('Participants').map((r) => r.Email), ['member@example.com']);
 });
 
@@ -269,7 +269,7 @@ test('purging one test account by email leaves everyone else', () => {
   post({ action: 'save', token: a.token, date: '2026-11-10', answers: { video: 1 }, patch: true });
   const out = post({ action: 'adminPurgeTests', key: ADMIN, email: 'A@Example.com ' });
   assert.equal(out.ok, true, out.error);
-  assert.deepEqual(out.removed, { participants: 1, accounts: 1, appdata: 1, checkins: 1, questions: 0 });
+  assert.deepEqual(out.removed, { participants: 1, accounts: 1, appdata: 1, checkins: 1, questions: 0, addonrequests: 0 });
   assert.deepEqual(gas.rows('Participants').map((p) => p.Email).sort(), ['b@example.com', 'm@example.com']);
   assert.equal(post({ action: 'adminPurgeTests', key: ADMIN, email: 'm@example.com' }).error, 'No Test participant with that email.', 'never a member');
   assert.equal(post({ action: 'adminPurgeTests', key: ADMIN, email: 'not-an-email' }).ok, false);

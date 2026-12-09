@@ -8,6 +8,8 @@
  * /dev/reset     a fresh world: sheet set up, the Days tab seeded from content/days-2027.json.
  *                ?at=ISO sets the fake clock (default: 2026-11-09 10:00 MT, before the challenge)
  *                ?demo=1 also signs up demo@koda.test (password: koda2027) with two weeks of check-ins
+ *                ?extras=1 also gives it 1.10.0's pay links, a one-team gym and add-ons (see EXTRAS)
+ * /dev/extras    the same extras on the world that's running (DEV_EXTRAS=1 at start does it too)
  * /dev/time      ?set=ISO moves the fake clock, ?clear=1 goes back to the real time
  * /dev/emails    what's been "sent", as JSON. ?clear=1 empties it afterward
  * /dev/rows      ?tab=Participants — a tab's rows, as the sheet would show them
@@ -89,7 +91,48 @@ function resetWorld(options) {
   const setup = post({ action: 'adminSetup', key: ADMIN_KEY, days: seedDays(), settings: { email_provider: 'mailapp' } });
   if (!setup.ok) throw new Error('adminSetup failed: ' + setup.error);
   if (options.demo) addDemo(options.at || BEFORE);
+  if (options.extras) addExtras();
   return setup;
+}
+
+/**
+ * 1.10.0's pay links, one-team gyms and add-ons, to try in the dev world (opt-in: the plain world,
+ * which the tests use, stays as it was). Set the way Kevin would (gym-set, Pay Link before Member
+ * Price; addons-load), so the backend's checks run on them too. Every address is @example.com.
+ *   Downtown  Pay Link + Pay Note (its buttons say "Pay in PushPress"), its own Contact Email,
+ *             One Team, Member Price 99: members and remote people pay the $99 in its PushPress
+ *   Norman    Pay Link, Member Price 99, no Pay Note ("Pay $99 in PushPress")
+ *   Add-ons   a recovery pass at every gym (hidden at Norman); at Downtown also 1-on-1 nutrition
+ *             coaching (its own Notify Email), extra open-gym sessions (members only, its own
+ *             Notify Email) and a massage booking link
+ */
+const EXTRAS = {
+  gyms: [
+    ['downtown', 'Pay Link', 'https://dev-downtown.pushpress.com/landing/resolutions-2027'],
+    ['downtown', 'Pay Note', 'PushPress adds 8.25% sales tax ($107.17 total).'],
+    ['downtown', 'Contact Email', 'hello.downtown@example.com'],
+    ['downtown', 'One Team', 'TRUE'],
+    ['downtown', 'Member Price', '99'],
+    ['norman', 'Pay Link', 'https://dev-norman.pushpress.com/landing/resolutions-2027'],
+    ['norman', 'Member Price', '99'],
+  ],
+  addOns: [
+    { gym: 'All', key: 'recovery-pass', addOn: 'Recovery pass (sauna + cold plunge), all 6 weeks', price: '$99', summary: 'Unlimited sauna and cold plunge for the six weeks.', details: ['Book a time at the front desk', 'Towels included'] },
+    { gym: 'downtown', key: 'nutrition-coaching', addOn: '1-on-1 nutrition coaching', price: '$125 for 6 weeks', button: 'Request coaching', summary: 'Three sessions with a nutrition coach.', details: ['A first meeting in week 1', 'Check-ins in weeks 3 and 5'], notify: 'nutrition.coach@example.com' },
+    { gym: 'downtown', key: 'open-gym', addOn: 'Extra open-gym sessions', price: 'Free', who: 'Members', summary: 'Two more open-gym hours a week.', notify: 'frontdesk.downtown@example.com' },
+    { gym: 'downtown', key: 'massage', addOn: 'Massage, 30 minutes', price: '$45 per session', link: 'https://dev-massage.example.com/book', button: 'Book a massage', summary: 'Book a time with the gym’s massage therapist.' },
+    { gym: 'norman', key: 'recovery-pass', addOn: 'Recovery pass (sauna + cold plunge), all 6 weeks', show: false },
+  ],
+};
+
+function addExtras() {
+  EXTRAS.gyms.forEach(([gym, column, value]) => {
+    const r = post({ action: 'adminGymSet', key: ADMIN_KEY, gym, column, value });
+    if (!r.ok) throw new Error('extras: ' + gym + ' ' + column + ' failed: ' + r.error);
+  });
+  const r = post({ action: 'adminAddOns', key: ADMIN_KEY, rows: EXTRAS.addOns });
+  if (!r.ok) throw new Error('extras: the add-ons failed: ' + r.error);
+  return { ok: true, payLinks: ['downtown', 'norman'], oneTeam: ['downtown'], addOns: r.rows };
 }
 
 /**
@@ -246,8 +289,11 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, gas.get(Object.fromEntries(url.searchParams)));
     }
     if (url.pathname === '/dev/reset') {
-      const out = resetWorld({ at: url.searchParams.get('at') || '', demo: url.searchParams.get('demo') === '1' });
+      const out = resetWorld({ at: url.searchParams.get('at') || '', demo: url.searchParams.get('demo') === '1', extras: url.searchParams.get('extras') === '1' });
       return send(res, 200, { ok: true, setup: out, now: gas.now() });
+    }
+    if (url.pathname === '/dev/extras') {
+      return send(res, 200, addExtras());
     }
     if (url.pathname === '/dev/time') {
       if (url.searchParams.get('clear')) gas.setNow(null);
@@ -330,5 +376,5 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-resetWorld({ at: process.env.DEV_AT || '', demo: process.env.DEV_DEMO === '1' });
+resetWorld({ at: process.env.DEV_AT || '', demo: process.env.DEV_DEMO === '1', extras: process.env.DEV_EXTRAS === '1' });
 server.listen(PORT, () => console.log(`Koda Resolutions dev server on http://localhost:${PORT}`));

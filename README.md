@@ -22,8 +22,10 @@ Columns are found by their header, so they can be moved. Don't rename headers.
 
 | Tab | What it holds | Who edits it |
 |---|---|---|
-| Participants | One row per person: their **Gym**, what they owe (**Payment**, **Paid**, **Price**, **Spouse**: see [Member price and spouse discount](#member-price-and-spouse-discount)), intake answers in readable columns, points, days logged, whether the welcome email went out, **Daily Email** (On/Off: it's on only when blank, On, Yes, Y, TRUE or 1, so anything else typed there, like "Off (asked 1/20)", stops it) | Kevin edits **Paid**, **Coach**, **Team**, **Status**, **Type**, **Gym** (before Day 1; `live.js set-gym` after), **Daily Email**, **Notes**. Change Gym or Type with `set-gym` / `set-type`: they re-price what's owed, a hand edit doesn't (most show on the summary's `priceCheck`). Sort and filter it freely |
-| Gyms | One row per gym: name, city, address, time zone, contact email (members' replies go there), coaches and their emails, Venmo / Zelle / card link, remote price, **member price**, **member billing** system and **spouse discount** (1.9.0) | Kevin and each gym's owner (or `live.js gym-set`) |
+| Participants | One row per person: their **Gym**, what they owe (**Payment**, **Paid**, **Price**, **Spouse**: see [Member price and spouse discount](#member-price-and-spouse-discount)), the **Add-ons** they asked for (1.10.0), intake answers in readable columns, points, days logged, whether the welcome email went out, **Daily Email** (On/Off: it's on only when blank, On, Yes, Y, TRUE or 1, so anything else typed there, like "Off (asked 1/20)", stops it) | Kevin edits **Paid**, **Coach**, **Team**, **Status**, **Type**, **Gym** (before Day 1; `live.js set-gym` after), **Daily Email**, **Notes**. Change Gym or Type with `set-gym` / `set-type`: they re-price what's owed, a hand edit doesn't (most show on the summary's `priceCheck`). **Add-ons** is the app's: it rewrites it from the Add-on Requests tab. Sort and filter it freely |
+| Gyms | One row per gym: name, city, address, time zone, contact email (members' replies go there), coaches and their emails, Venmo / Zelle / card link, remote price, **member price**, **member billing** system and **spouse discount** (1.9.0), **Pay Link**, **Pay Note** and **One Team** (1.10.0: see [Pay links](#pay-links-pushpress) and [One-team gyms](#one-team-gyms)) | Kevin and each gym's owner (or `live.js gym-set`) |
+| Add-ons | Each gym's optional extras (1.10.0): Gym (an id, or All), Key, the name, price, who it's for, a Link (a link add-on) or none (a request add-on), button, summary, details, **Notify Email** (who gets the requests), Show. See [Add-ons](#add-ons) | Nobody by hand: `live.js addons-load` replaces the whole tab from `content/private/addons-2027.json`, so hand edits are lost at the next load |
+| Add-on Requests | One row per request (1.10.0): when, who, their gym and type, the add-on and its price, where it was emailed (**Sent To**) and whether it went (**Emailed**) | The app. Kevin or the gym fills **Billed** (`Cancelled` cancels it: they can then ask again) and **Notes** |
 | App Data (hidden tab) | Each person's checklist setup and check-in history, keyed by ID, stamped with that ID | Nobody. If it's ever sorted on one column only, the app refuses to read the mismatched rows (and logs it) rather than mixing people up: undo the sort |
 | Check-ins | One row per person per day: done, the day's score out of 10, bonus, points, every answer in words | The app |
 | Days | Day 1–42 from the 2027 video plan: title, video link, category, "About", action item, bonus task, presenter, plus filming notes and the 2026 video it can reuse (the last two columns aren't shown in the app) | Kevin and the coaches |
@@ -54,10 +56,12 @@ Changes to Settings and Days show in the app within about a minute.
   charged them in Zen Planner). Their app then says it's paid. To waive it, type `comp` (their app
   says "All set"). `node dev/live.js summary` lists who's left: `membersToCharge` (with the amount and
   any spouse discount) and `remoteUnpaid`, and `priceCheck` lists rows to look at before charging
-  (see "Member price and spouse discount").
+  (see "Member price and spouse discount"). At a gym with a `Pay Link` people pay in its PushPress:
+  `payLinkUnpaid` lists who's left there (see [Pay links](#pay-links-pushpress)).
 - **Teams and coaches:** fill `Team` and `Coach` on Participants. They show on the person's profile,
   and the person's questions from the FAQs page go to that coach (add the coach to `Coach Emails` on
   their gym's row of the Gyms tab). Teams belong to a gym: "Iron" at OKC and "Iron" at Tulsa are two teams.
+  At a gym with `One Team` on, everyone with no Team typed is on the gym's team (see [One-team gyms](#one-team-gyms)).
 - **Remove someone:** set `Status` to `Removed`. They're signed out and can't sign back in.
 - **Close sign-ups:** set `registration_open` to FALSE in Settings. Signing in keeps working.
 - **Change the dates:** `start_date` and `length_days` in Settings. The app counts from them.
@@ -68,6 +72,8 @@ Changes to Settings and Days show in the app within about a minute.
   card payers get a "Pay $99 by card" button; until it's there they're told "We'll email you a
   secure link" (the app and the welcome email say so, and Payment says Credit Card), so email them
   one. Money never falls back to Iron View's details. `Remote Price` blank = Settings `remote_price`.
+  At a gym with a `Pay Link` (1.10.0), its PushPress is the only way, for members and remote
+  people alike: see [Pay links](#pay-links-pushpress).
 - **Shirt orders:** put the order date in `shirt_changes_until`. After it, sizes are locked in the
   app and people are told to email you. Every size change is written to the Log tab.
 - **Emails that didn't go out** (the Gmail account sends about 100 a day, shared with the other
@@ -127,7 +133,8 @@ they match and that every text color is readable). The gym list itself is also `
 backend (a unit test checks the two lists match).
 
 What changes by gym: colors and name, the Gyms tab row (payment, coaches, contact email used as
-Reply-To), videos labeled with the gym, the team standings, and the time zone of the 3 AM email.
+Reply-To, one team), its add-ons, videos labeled with the gym, the team standings, and the time
+zone of the 3 AM email.
 A gym's `Time Zone` must be one of America/New_York, America/Chicago, America/Denver,
 America/Phoenix, America/Los_Angeles, America/Anchorage or Pacific/Honolulu (any case); anything
 else counts as the gym's own zone from the code.
@@ -148,17 +155,21 @@ nothing is paid in the app. Three columns on a gym's row of the Gyms tab turn it
 | Gyms column | What it does | Iron View |
 |---|---|---|
 | `Member Price` | What a member pays. Blank = members pay nothing through the app (the other five gyms until they fill it) | 99 |
-| `Member Billing` | Where the gym charges it: the app says "we'll charge it to the card on file in your *Zen Planner* account" | Zen Planner |
+| `Member Billing` | Where the gym charges it: the app says "we'll charge it to the card on file in your *Zen Planner* account". Ignored at a gym with a `Pay Link` (members pay in its PushPress) | Zen Planner |
 | `Spouse Discount` | Percent off for a participant's spouse, member or remote (`50%`, `50` or 0.5 all mean half). Blank = no spouse option | 50% |
 
 Type them on the sheet, or from the project folder (one cell each, logged on the Log tab):
 
 ```
-node dev/live.js gym-set ironview "Member Price" 99
 node dev/live.js gym-set ironview "Member Billing" "Zen Planner"
+node dev/live.js gym-set ironview "Member Price" 99
 node dev/live.js gym-set ironview "Spouse Discount" 50%
 node dev/live.js gyms        # each gym's prices, as the app sees them
 ```
+
+Member Billing (or a Pay Link) goes in first: since 1.10.0 gym-set refuses a Member Price at a gym
+with neither, so members are never promised a charge on a card on file by accident, and clearing
+the one a Member Price relies on comes back with a warning.
 
 What people see at such a gym: the member tile on the gym's own link shows the price; the member
 sign-up gets a price step ("$99 for all 6 weeks … We'll charge $99 to the card on file in your Zen
@@ -209,6 +220,151 @@ email say we'll email them a secure link for $49.50.
 Members who signed up before 1.9.0 (3 at Iron View on 12/5/2026, Kevin included) have no Price
 (Paid `n/a`), so they show on `priceCheck`, not `membersToCharge`: `set-gym <email> ironview` puts
 one on the $99, or type `comp` (or charge them and type `TRUE`).
+
+### Pay links (PushPress)
+
+Since 1.10.0 (Kevin, 12/8/2026: each gym's own PushPress link is how people there pay the $99).
+Two columns on a gym's row of the Gyms tab:
+
+| Gyms column | What it does |
+|---|---|
+| `Pay Link` | The gym's PushPress checkout link for the challenge (a plan or an event). Only a clean `https://` link on a `pushpress.com` address counts. Anything else typed there is ignored (the gym pays the old ways) and flagged: `live.js gyms` says so, and the summary's `gyms` entry has `payLink: "invalid"` |
+| `Pay Note` | Up to 100 characters in small print under every PushPress button (Downtown: "PushPress adds 8.25% sales tax ($107.17 total)."). With a note the buttons say "Pay in PushPress" instead of "Pay $99 in PushPress" |
+
+Set them before the gym's Member Price:
+
+```
+node dev/live.js gym-set downtown "Pay Link" https://<the gym>.pushpress.com/landing/...
+node dev/live.js gym-set downtown "Pay Note" "PushPress adds 8.25% sales tax ($107.17 total)."
+node dev/live.js gym-set downtown "Member Price" 99
+node dev/live.js gyms        # "pays by PushPress (<the gym>.pushpress.com)", "$99 members (paid in PushPress)"
+```
+
+A link copied out of Gmail or a Google Doc is a Google redirect (`https://www.google.com/url?q=…`):
+gym-set stores the link inside it and says so (an old search result's `url=` too, and a link
+wrapped two or three times), and refuses anything that isn't a clean link: https only, no spaces
+or quote marks, apostrophes included, since the app drops those (`Card URL` goes through the same
+check).
+
+At a gym with a Pay Link, PushPress is the only way to pay, for members (the gym's Member Price)
+and remote people (its Remote Price) alike: no Venmo, Zelle or card there. Participants gets
+`Payment` = `PushPress`, `Price` = what they owe, `Paid` blank. The app takes no money: the welcome
+screen, the welcome email, Today (before Day 1) and Profile have a "Pay $99 in PushPress" button
+that opens the gym's PushPress, and "Already paid in PushPress? You're all set." The button only
+shows when what they owe is the gym's price for their type; otherwise (a spouse discount) they're
+told "Downtown will send you a PushPress link for $49.50". A sign-up from a page loaded before
+1.10.0 (it offered Venmo, Zelle or a card there) is asked to reload; a page from 1.10.0 on reloads
+the gym itself when its Pay Link came or went while it was open, and shows the price step again.
+On Today, "I've paid" puts the reminder away on that phone (the app can't see PushPress); the
+Profile keeps the button, with a plain "PushPress" badge, until Paid is marked.
+
+**Who still owes there:** `node dev/live.js summary` → `payLinkUnpaid`: everyone at a gym with a
+Pay Link who owes and isn't marked paid ("Name <email> · Downtown · $99 · PushPress"; a Payment
+that isn't PushPress is flagged "check this row"). Check them against the gym's PushPress, then type
+`TRUE` in Paid. They're never on `membersToCharge` (Zen Planner) or `remoteUnpaid`.
+
+**Moves (so nobody pays twice):** someone paying by PushPress who isn't marked paid may already have
+paid at their old gym, so a move away (the gym picker before Day 1, or `set-gym`) doesn't re-price
+them. Their Notes get "Moved from Downtown (paid by PushPress?): check before charging", `set-gym`
+says so, and `priceCheck` lists them until Paid is marked (they're never on `membersToCharge` or
+`remoteUnpaid` while their Payment says PushPress). Check the old gym's PushPress: paid there, type
+`TRUE`; not paid, `set-gym <email> <their gym>` puts them on the new gym's price (then take the note
+off Notes once it's charged, or type `TRUE`). A move onto a gym with a Pay Link re-prices as usual.
+Moving again before that is held the same way; the note keeps naming the gym they may have paid
+(leaving a gym without a Pay Link adds nothing, leaving another PushPress gym adds that one).
+
+### One-team gyms
+
+Kevin, 12/8/2026: Downtown, OKC, Norman and Native are one team each, with no coach to request.
+`One Team` = TRUE on a gym's row (`node dev/live.js gym-set okc "One Team" TRUE`; FALSE or blank
+turns it off) puts everyone at that gym whose `Team` cell is blank on the gym's own team, named
+after the gym ("Team OKC"): on their Profile, on the leaderboard (grouping and their own team), and
+in the Team copied onto Check-ins and Questions. The Team cell is never written, and a Team typed
+there still wins. Those gyms have no Coaches, so sign-up skips the coach ranking. `live.js gyms`
+ends their line with "one team". In the app, their leaderboard has no team standings ("Everyone at
+Koda Downtown is one team", with a button to All gyms), nobody there sees "Coach: Assigned soon",
+and their questions go "to the Koda Downtown coaches".
+
+### Add-ons
+
+Since 1.10.0 (Kevin, 12/8/2026: "Email + list on sheet"). Each gym's optional extras (a recovery
+pass, nutrition coaching, a massage booking), offered at sign-up (a step before Review) and any
+time after in the app (Profile › Add-ons). Two kinds:
+
+- **Request add-ons** (no Link): people ask for one; the app writes a row on the Add-on Requests
+  tab, rewrites their Add-ons cell on Participants, and emails whoever runs it, who reaches out
+  (nothing is paid in the app). The email goes to the add-on's Notify Email; with none (or one that
+  isn't valid) to the gym's Contact Email, then Settings' `contact_email`, saying it came to them
+  because the add-on has no Notify Email yet. Its Reply-To is the person, and it asks them to
+  confirm with the person before billing or booking.
+- **Link add-ons** (a Link): a button that opens that page (a booking site, a store). Nothing is
+  recorded. The sign-up only lists them ("Also at Downtown"), to book after joining: no link out
+  of the sign-up halfway through.
+
+In the app, Profile › Add-ons (and an Add-ons item in the desktop sidebar, when the gym has some
+for them) lists their requests first, then the gym's add-ons; a request asks "Send a request for
+…?" on its card before anything is sent.
+
+**Where they're kept:** `content/private/addons-2027.json` (git-ignored: it holds the providers'
+addresses), loaded with `addons-load`, is the one place: every load replaces the whole Add-ons tab,
+so hand edits there are lost at the next load. The file:
+
+```json
+{ "rows": [
+  { "gym": "All", "key": "recovery-pass", "addOn": "Recovery pass (sauna + cold plunge), all 6 weeks", "price": "$99",
+    "summary": "Unlimited sauna and cold plunge for the six weeks.", "details": ["Book at the front desk", "Towels included"] },
+  { "gym": "downtown", "key": "nutrition-coaching", "addOn": "1-on-1 nutrition coaching", "price": "$125 for 6 weeks",
+    "button": "Request coaching", "notify": "coach@example.com" },
+  { "gym": "downtown", "key": "massage", "addOn": "Massage, 30 minutes", "price": "$45 per session",
+    "link": "https://…", "button": "Book a massage" },
+  { "gym": "norman", "key": "recovery-pass", "addOn": "Recovery pass (sauna + cold plunge), all 6 weeks", "show": false }
+] }
+```
+
+Fields: `gym` (a gym id or name, or All: every gym), `key` (lower-case letters, digits and dashes;
+left out, it's made from the name; keep it when renaming one, since requests are kept by it),
+`addOn` (the name, up to 60 characters), `price` (shown as typed: "$125 for 6 weeks", "Free"), `who`
+(Everyone, or Members: hidden from remote people), `link` (https only; makes it a link add-on),
+`button`, `summary` (one line, up to 160), `details` (lines shown under "More details"), `notify` (one
+to 5 addresses, request add-ons only), `show` (false hides it), `notes` (yours). A gym's list is the
+All rows and its own rows, in file order; a gym's row with the same key as an All row takes its
+place there (with `show: false`, it hides that one at that gym).
+
+```
+node dev/live.js addons-load content/private/addons-2027.json --dry   # each gym's list after it, and what changes
+node dev/live.js addons-load content/private/addons-2027.json         # load it
+node dev/live.js addons                  # each gym's add-ons: price, link or request, who, where requests go, how many
+node dev/live.js addons-test downtown nutrition-coaching   # one sample request marked TEST, to where its requests go
+node dev/live.js addons-resend           # requests whose email didn't go, with a code
+node dev/live.js addons-resend --yes=<code>                # sends exactly that list, to where each goes now
+```
+
+Every row is checked before anything is written (a gym, link, address, Who or Show that isn't
+right, a field the tab doesn't take, the same key twice at one gym): with any problem nothing is
+loaded, and the errors name the row and the field, never what's in it. Where requests go is only
+ever said in words ("its Notify Email", "the gym's Contact Email"): the addresses never leave the
+sheet (not in the app, the summary or anything live.js prints), and live.js prints nothing from the
+file (a JSON mistake is reported by its line number only).
+
+**Requests:** one email per address per sign-up or request (two add-ons going to the same address
+go together), subject "[Downtown] Add-on request: 1-on-1 nutrition coaching · First Last". At most
+30 add-on emails an hour for the whole app (`RES27_ADDON_MAIL_PER_HOUR`): past that a request is
+saved with Emailed "HELD (hourly limit)"; a send that fails is saved with "NOT SENT (see Log)".
+Asking again from the app retries one that didn't go, and `addons-resend` sends them all (yours skip
+the hourly limit). A person can ask for 5 an hour and 20 a day; asking for one they already have
+says so and sends nothing. A sign-up can ask for up to 10 at once. People can't cancel in the app:
+they email the gym, and `Cancelled` in that row's Billed cancels it (they can then ask again). A
+Test account's requests are saved (Type Test) but never emailed; leaving Test (`set-type`,
+`end-beta`) and `purge-tests` delete them. Someone moved to Test after asking is left out of the
+summary's lists and of `addons-resend` until they're moved back. If their Add-ons cell on
+Participants can't be written (the tab sorted by hand at that moment), the request still counts and
+is emailed; the Log says "Add-ons cell not written", and the cell catches up at their next request.
+
+**Summary:** `addOnRequests` ("Downtown · 1-on-1 nutrition coaching: Ann Lee, Sam Ruiz"; not Test,
+Cancelled or Removed), `addOnUnsent` (the ones whose email didn't go), `addOnProblems` (rows on the
+Add-ons tab the app can't use: a bad Link or Who hides the row, an unknown gym or a repeated key
+skips it, a Notify Email that isn't valid sends its requests to the gym's contact), and each gym's
+`addOns` and `requests` counts.
 
 ### Leaderboard (team standings)
 
@@ -488,11 +644,11 @@ one short habit typed on the habits page. The last page has no consent checkbox 
 
 ```
 node dev/server.js            # http://localhost:8790, real backend on an in-memory fake sheet
-node --test "tests/*.test.js" # backend, gyms, member price, start date, daily email, lookups + cookbook tests (152)
-node tests/e2e.js             # browser walkthrough (214 checks) + screenshots (needs the dev server;
+node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook tests (173)
+node tests/e2e.js             # browser walkthrough (250 checks) + screenshots (needs the dev server;
                               #   E2E_BASE=http://localhost:<port> for another port)
 node tests/endbeta-cli.js     # live.js end-beta / purge-tests / beta against the dev server (resets it; 45 checks)
-node tests/email-cli.js       # live.js gyms / gym-set / email-* commands against the dev server (63 checks)
+node tests/email-cli.js       # live.js gyms / gym-set / email-* / addons-* commands against the dev server (79 checks)
 ```
 
 The two CLI scripts take `BASE=http://localhost:<port>` for a dev server on another port.
@@ -510,6 +666,17 @@ member, `demo@koda.test` / `koda2027`, with check-ins), `/dev/time?set=ISO`, `/d
 `/dev/rows?tab=Participants`, `/dev/as?email=…&password=…&to=%23%2Fprogress` (signs a browser in),
 `/dev/slow?ms=900`. `dev/shot.ps1` takes headless-Edge screenshots of any page.
 
+1.10.0's pay links, a one-team gym and add-ons are opt-in in the dev world (the plain world, which
+the tests use, has none of them; the e2e's last part resets to the extras and walks through them,
+`paylink-*.png` in dev/screenshots): `/dev/reset?extras=1`, `/dev/extras` on the running world, or
+`DEV_EXTRAS=1 node dev/server.js`. That gives **Downtown** a Pay Link
+(`https://dev-downtown.pushpress.com/...`), the Pay Note "PushPress adds 8.25% sales tax ($107.17
+total).", its own Contact Email, One Team and Member Price 99; **Norman** a Pay Link and Member
+Price 99 (no Pay Note); and add-ons: a recovery pass at every gym (hidden at Norman), and at
+Downtown 1-on-1 nutrition coaching (its own Notify Email), extra open-gym sessions (members only,
+its own Notify Email) and a massage booking link. Every address there is @example.com (`EXTRAS` in
+`dev/server.js`).
+
 ## Deploying
 
 **Front end:** commit and push to `main`.
@@ -526,8 +693,30 @@ clasp update-deployment AKfycbwWjHrhE6k3vVPDXD4qi3VLxZVAXMykAFIKocoUiq0BtXdv2XLy
 Then, from this folder, run `node dev/live.js setup` **before** pushing the front end: it brings
 the sheet up to the new code (new columns, setting descriptions, one-time fixes such as the
 11/10 change of bonus tasks from 4 points to 1). Check the backend version with
-`…/exec?action=res27Health`; `setup` checks it too, and stops if the live backend isn't 1.9 yet
+`…/exec?action=res27Health`; `setup` checks it too, and stops if the live backend isn't 1.10 yet
 (an `update-deployment` that pointed at the wrong version), before anything changes.
+
+**1.10.0 (pay links, one-team gyms, add-ons) deploy order:**
+
+1. All suites green (unit, e2e, email-cli, endbeta-cli).
+2. `node dev/install-backend.js`, check the hyrox folder against what's live (`clasp pull` into a
+   scratch copy and diff), `clasp push`, `clasp create-version`, `clasp update-deployment` (above);
+   `…/exec?action=res27Health` says 1.10.0.
+3. `node dev/live.js setup`, at a quiet time (it adds the Gyms tab's Pay Link, Pay Note and One
+   Team, Participants' Add-ons, and the Add-ons and Add-on Requests tabs).
+4. Push the front end.
+5. Check each gym's page without submitting a sign-up.
+6. For each gym that takes the $99 in its PushPress: its Pay Link (and Downtown's Pay Note), check
+   with the gym, then its Member Price 99 (`gym-set`, in that order: see [Pay links](#pay-links-pushpress)).
+7. One Team at downtown, okc, norman and native; Tulsa's Coaches "Nolan, Alex, Jon, Espy".
+8. `node dev/live.js addons-load content/private/addons-2027.json --dry`, then without `--dry`.
+9. `node dev/live.js summary`: anyone who signed up at one of those gyms before its Pay Link (the
+   one OKC sign-up so far, on 12/8/2026) shows on `priceCheck`: Kevin's call.
+
+**Rolling 1.10.0 back:** point the deployment back at the 1.9.1 version and push the 1.9.1 file
+(the hourly email runs the pushed code); revert the front-end commit; clear Member Price at the
+gyms with a Pay Link (1.9.1 doesn't know Pay Links, so it would promise those members a charge to
+their gym account); use the 1.9.1 `dev/live.js` (this one's `setup` refuses a 1.9 backend).
 
 **While the daily email's trigger is on** (`email-triggers on`, from January): the hourly run uses
 the project's latest **pushed** code, not the deployed version. So every `clasp push` from the
@@ -545,7 +734,9 @@ Admin requests are POSTs to the web app with `{"type":"res27","action":"…","ke
 values), `adminSeedDays` (`days`, `overwrite: true` to replace), `adminSummary` (counts, shirt sizes,
 unpaid remote people, test accounts, per-gym counts), `adminSetType` (`email`, `participantType`:
 Member/Remote/Test), `adminPurgeTests` (every Test account, or just `email`), `adminSetGym`,
-`adminEmailPreview`, `adminEmailSend`, `adminEmailTriggers`. `dev/live.js` wraps all of these.
+`adminGymSet`, `adminEmailPreview`, `adminEmailSend`, `adminEmailTriggers`, and (1.10.0)
+`adminAddOns` (`rows`, `dryRun`), `adminAddOnList`, `adminAddOnResend` (`dryRun`, or `keys`: the
+list's) and `adminAddOnTest` (`gym`, `addOn`). `dev/live.js` wraps all of these.
 
 **1.8.0 (six gyms) deploy order.** The editor only asks for permissions the code already in the
 project uses, so 1.8.0 has to be pushed before Kevin can approve them, and made live only after:
