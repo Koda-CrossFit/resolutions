@@ -2,7 +2,8 @@
 
 /**
  * dev/live.js's six-gym and daily-email commands (gyms, set-gym, email-preview, email-send,
- * email-triggers), its add-on commands (addons-load, addons, addons-resend, addons-test: 1.10.0)
+ * email-triggers), its add-on commands (addons-load, addons, addons-resend, addons-test: 1.10.0),
+ * welcome-resend (1.12.0)
  * and the dev server's /dev/run-daily and /dev/email-off, run for real against the
  * LOCAL dev server (never the live backend; every live.js run is preloaded with local-only-guard.js).
  *   node dev/server.js   (port 8790), then:   node tests/email-cli.js   (it resets that server)
@@ -342,6 +343,46 @@ const join = (email, gym, extra) => api(Object.assign({ action: 'register', gym,
   r = cli(['gym-set', 'downtown', 'Pay Link', '--clear']);
   check('gym-set: clearing the Pay Link a Member Price relies on warns', r.code === 0 && /Warning: Downtown still has a Member Price, but now no Pay Link or Member Billing/.test(r.out), r.out);
   fs.rmSync(dir, { recursive: true, force: true });
+
+  // Welcome emails that didn't go (1.12.0): past the hourly limit, or failed.
+  const cell = (email, col, value) => get('/dev/cell?email=' + encodeURIComponent(email) + '&col=' + encodeURIComponent(col) + '&value=' + encodeURIComponent(value));
+  r = cli(['welcome-resend']);
+  check('welcome-resend with welcome_email off says so (exit 1)', r.code === 1 && /welcome_email is FALSE in Settings/.test(r.out), r.out);
+  await api({ action: 'adminSetup', key: KEY, settings: { welcome_email: true } });
+  r = cli(['welcome-resend']);
+  check('…and with it on, nothing is waiting: everyone so far signed up while it was off', r.code === 0 && /0 welcome email\(s\) that didn’t go:\n {2}\(none\)/.test(r.out) && /"note": "Nothing to send\."/.test(r.out), r.out);
+  await cell('dee@example.com', 'Welcome Email', 'HELD (hourly limit)');
+  await cell('rob@example.com', 'Welcome Email', 'NOT SENT (see Log)');
+  await cell('eli@example.com', 'Welcome Email', 'HELD (hourly limit)');
+  const junk = await cell('eli@example.com', 'Status', 'Removed');
+  r = cli(['summary']);
+  check('summary says whose welcome email didn’t go, and how many the hour has sent', r.code === 0 && /"welcomeUnsent": \[\s*"dee Cli <dee@example\.com> · Downtown: HELD \(hourly limit\)",\s*"rob Cli <rob@example\.com> · OKC: NOT SENT \(see Log\)"\s*\]/.test(r.out) && /"welcome": \{\s*"thisHour": 0,\s*"limit": 150\s*\}/.test(r.out), r.out.slice(0, 1500));
+  await get('/dev/emails?clear=1');
+  r = cli(['welcome-resend']);
+  check('welcome-resend lists them, not the one marked Removed, with the code --yes needs',
+    junk.ok && r.code === 0 && /2 welcome email\(s\) that didn’t go:\n {2}- dee Cli <dee@example\.com> · downtown · Member · signed up [A-Z][a-z]{2} \d+, \d+:\d\d [AP]M · HELD \(hourly limit\)\n {2}- rob Cli <rob@example\.com> · okc · Remote · signed up [^\n]* · NOT SENT \(see Log\)\n/.test(r.out) && /Nothing sent\. Any that look like junk\? Set their Status to Removed on Participants, then list again\. To send exactly these: node dev\/live\.js welcome-resend --yes=[0-9a-f]{6}/.test(r.out) && (await get('/dev/emails')).length === 0, r.out);
+  const welcomeCode = (/--yes=([0-9a-f]{6})/.exec(r.out) || [])[1];
+  r = cli(['welcome-resend', '--yes']);
+  check('…--yes alone asks for the code (exit 1)', r.code === 1 && /--yes needs the code the list printed/.test(r.out), r.out);
+  r = cli(['welcome-resend', '--yes=abcdef']);
+  check('…a code that isn’t the list’s sends nothing (exit 1)', r.code === 1 && /The list changed since you looked/.test(r.out) && (await get('/dev/emails')).length === 0, r.out);
+  r = cli(['welcome-resend', '--yes=' + welcomeCode]);
+  mail = await get('/dev/emails?clear=1');
+  const marks = (await rows('Participants')).filter((x) => /^(dee|rob|eli)@/.test(x.Email)).map((x) => x.Email.split('@')[0] + ': ' + x['Welcome Email']).sort().join(' | ');
+  check('…and --yes=<code> sends exactly those two and marks them Sent',
+    r.code === 0 && /Sent 2\./.test(r.out) && mail.map((m) => m.to).sort().join() === 'dee@example.com,rob@example.com' && mail.every((m) => /^You’re in: Koda Resolutions 2027/.test(m.subject)) && marks === 'dee: Sent | eli: HELD (hourly limit) | rob: Sent', r.out + marks + JSON.stringify(mail.map((m) => m.subject)));
+  r = cli(['welcome-resend', '--yes=' + welcomeCode]);
+  check('…once: the same code again sends nothing (exit 1)', r.code === 1 && /The list changed since you looked/.test(r.out) && (await get('/dev/emails')).length === 0, r.out);
+  await cell('dee@example.com', 'Welcome Email', 'HELD (hourly limit)');
+  await cell('dee@example.com', 'First Name', 'You won evil.com');
+  await cell('rob@example.com', 'Welcome Email', 'Held back: junk');
+  r = cli(['welcome-resend']);
+  const oneListed = /1 welcome email\(s\) that didn’t go:\n {2}- You won evil\.com Cli </.test(r.out);
+  r = cli(['welcome-resend', '--yes=' + (/--yes=([0-9a-f]{6})/.exec(r.out) || [])[1]]);
+  check('…a name with a web link typed on the sheet gets no email, and a note of Kevin’s own in the cell keeps someone off the list',
+    oneListed && r.code === 0 && /Sent 0, not sent 1 \(the Log tab says why\)\./.test(r.out) && (await get('/dev/emails')).length === 0 && (await rows('Log')).some((l) => l.Who === 'dee@example.com' && /^Welcome email · there’s a web link in their name\. Fix it, clear their Welcome Email cell, then run welcome-resend again$/.test(l.Detail)), r.out);
+  await cell('dee@example.com', 'First Name', 'dee');
+  await api({ action: 'adminSetup', key: KEY, settings: { welcome_email: false } });
 
   if (fs.existsSync(PREVIEWS)) for (const f of fs.readdirSync(PREVIEWS)) if (!made.has(f)) fs.unlinkSync(path.join(PREVIEWS, f));
   await get('/dev/time?clear=1');

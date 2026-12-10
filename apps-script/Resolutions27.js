@@ -55,6 +55,13 @@
  * add-on request at the gym: its own to handle, and a copy of the ones a Notify Email handles. An
  * add-on whose Price says Included (InBody scans at Native and Norman) is only shown, with no button.
  *
+ * Junk sign-ups (1.12.0, Kevin 12/10/2026: "Yes, add it", to blocking web links in the name boxes and
+ * limiting the welcome emails per hour): the sign-up emails whatever address is typed in it, with the
+ * name that was typed. So a name with a web link, an @ or a phone number in it is refused
+ * (res27NameHasLink_), and past RES27_WELCOME_PER_HOUR in an hour people still get signed up but
+ * their welcome emails are held until somebody sends them (node dev/live.js welcome-resend). Kevin
+ * gets an email when that starts.
+ *
  * Data lives in its own spreadsheet, "Koda Resolutions 2027" (id in the script property
  * RES27_SHEET_ID), made by the adminSetup request. Columns are found by header name.
  *
@@ -71,7 +78,7 @@
  * everywhere") bumps Token Version, which ends every older token.
  */
 
-var RES27_VERSION = '1.11.0 (2026-12-09)';
+var RES27_VERSION = '1.12.0 (2026-12-10)';
 var RES27_TZ = 'America/Denver';
 var RES27_SHEET_PROP = 'RES27_SHEET_ID';
 var RES27_SECRET_PROP = 'RES27_SECRET';
@@ -95,6 +102,17 @@ var RES27_EMAIL_HINTS_PER_HOUR = 120;
 // account doesn't, so without it the time an answer took told them apart. (Both do the hashing.)
 var RES27_EVEN_ANSWER_MS = 2000;
 var RES27_MAIL_RESERVE = 25; // welcome/notify emails leave this many sends for the other Koda pages
+// Welcome emails per clock hour, whole app (1.12.0), so a script filling in the sign-up can't send
+// thousands of them in Koda's name. A real rush stays under it: 400 to 600 people are expected in
+// all, and the sheet takes about 100 sign-ups an hour comfortably. Past it a sign-up still goes
+// through, with Welcome Email "HELD (hourly limit)" (node dev/live.js welcome-resend).
+var RES27_WELCOME_PER_HOUR = 150;
+var RES27_WELCOME_HELD = 'HELD (hourly limit)';
+var RES27_WELCOME_NOT_SENT = 'NOT SENT (see Log)';
+var RES27_WELCOME_ALERT_SECONDS = 21600; // one "welcome emails are on hold" email to Kevin in this long (the cache keeps nothing longer)
+var RES27_WELCOME_ALERT_RETRY_SECONDS = 600; // one that couldn't go out is tried again after this long
+var RES27_WELCOME_ALERT_RESERVE = 10; // that email may use Gmail sends the welcome emails leave (they stop with RES27_MAIL_RESERVE left), all but this many
+var RES27_WELCOME_RESEND_MS = 200000; // welcome-resend starts no new email after this (live.js waits 5 minutes for an answer)
 // Add-on requests (1.10.0): emails to the people who run the add-ons, per hour for the whole app
 // (sign-ups and requestAddOn together), so a rush can't use up the shared email allowance. Past it
 // a request is still saved, with Emailed "HELD (hourly limit)" (node dev/live.js addons-resend).
@@ -421,6 +439,7 @@ function res27Route_(d) {
     adminAddOnList: res27AdminAddOnList_,
     adminAddOnResend: res27AdminAddOnResend_,
     adminAddOnTest: res27AdminAddOnTest_,
+    adminWelcomeResend: res27AdminWelcomeResend_,
     adminEmailPreview: res27AdminEmailPreview_,
     adminEmailSend: res27AdminEmailSend_,
     adminEmailTriggers: res27AdminEmailTriggers_,
@@ -536,6 +555,41 @@ function res27CleanText_(value, max) {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, max || 80);
+}
+
+// Names (1.12.0). The app has the same four patterns: change them together (tests/welcome.test.js
+// compares the two), with no \p{L} and no lookbehind, since an older phone's browser can't read a
+// page with either one. A letter here is one of any alphabet (not the quotes, dashes and symbols at
+// U+2000 to U+2BFF).
+// An initial or a title typed right up against the name after it ("St.John", "J.R.Smith",
+// "J.O'Brien"), which gets the space it's missing. "J.-Paul", “T.J” and "T.J's" aren't missing one.
+var RES27_GLUED_INITIAL = /(^|[\s.,("“'‘\/&–-])([a-z\u00c0-\u1fff\u2c00-\ud7ff\uf900-\uffff]|st|ste|sta|dr|mr|mrs|ms|mt|ma|jr|sr)\.(?=[a-z\u00c0-\u1fff\u2c00-\ud7ff\uf900-\uffff](?:[a-z\u00c0-\u1fff\u2c00-\ud7ff\uf900-\uffff]|['’][a-z\u00c0-\u1fff\u2c00-\ud7ff\uf900-\uffff]{2})[a-z\u00c0-\u1fff\u2c00-\ud7ff\uf900-\uffff'’-]*(?:[\s.,)"”–]|$))/gi;
+// Characters nobody sees, and ones that turn the text around: left out of the copy that's checked.
+var RES27_HIDDEN_CHARS = /[\u0080-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb]|\ud82f[\udca0-\udca3]|\ud834[\udd73-\udd7a]|[\udb40-\udb43][\udc00-\udfff]/g;
+// A web link, an email address or an @handle: "://", "www.", "@", "tel:" and the like, a period right
+// before 2 or more letters (evil.com: no list of endings to keep up), or a numeric address (1.2.3.4).
+var RES27_NAME_LINK = /:\/\/|www\.|@|\b(?:https?|ftp|file|news|tel|sms|callto|mailto|webcal|outlook|onenote|javascript):|\.[a-z\u00c0-\u1fff\u2c00-\ud7ff\uf900-\uffff]{2}|\d\.\d+\.\d/i;
+// The digits 0 to 9 in every alphabet (full-width ones are 0 to 9 by the time this looks).
+var RES27_ANY_DIGIT = /[0-9\u0660-\u0669\u06f0-\u06f9\u07c0-\u07c9\u0966-\u096f\u09e6-\u09ef\u0a66-\u0a6f\u0ae6-\u0aef\u0b66-\u0b6f\u0be6-\u0bef\u0c66-\u0c6f\u0ce6-\u0cef\u0d66-\u0d6f\u0de6-\u0def\u0e50-\u0e59\u0ed0-\u0ed9\u0f20-\u0f29\u1040-\u1049\u1090-\u1099\u17e0-\u17e9\u1810-\u1819\u1946-\u194f\u19d0-\u19d9\u1a80-\u1a89\u1a90-\u1a99\u1b50-\u1b59\u1bb0-\u1bb9\u1c40-\u1c49\u1c50-\u1c59\ua620-\ua629\ua8d0-\ua8d9\ua900-\ua909\ua9d0-\ua9d9\ua9f0-\ua9f9\uaa50-\uaa59\uabf0-\uabf9]/g;
+var RES27_NAME_RULE = 'use just the name, with no web link or phone number. If it has a period, put a space after it, like “St. John”.';
+
+/**
+ * A name as typed at sign-up (first, last, a spouse's), up to `max` characters: "St.John" is kept as
+ * "St. John". So no name that passes res27NameHasLink_ has a period right up against the next word,
+ * which is what mail apps turn into a link.
+ */
+function res27CleanName_(value, max) {
+  return res27CleanText_(res27CleanText_(value, 200).replace(RES27_GLUED_INITIAL, '$1$2. '), max);
+}
+
+/**
+ * Whether a name (res27CleanName_'s, as it would be kept) has something in it that a mail app or a
+ * phone would turn into a link: a web or email address, or a phone number (7 digits or more). It
+ * looks at a plain copy, with full-width letters, look-alike periods and hidden characters undone.
+ */
+function res27NameHasLink_(name) {
+  var plain = String(name || '').normalize('NFKC').replace(RES27_HIDDEN_CHARS, '').replace(/\u3002/g, '.');
+  return RES27_NAME_LINK.test(plain) || (plain.match(RES27_ANY_DIGIT) || []).length > 6;
 }
 
 /**
@@ -759,9 +813,9 @@ function res27LookupAllowed_() {
   return n <= RES27_LOOKUPS_PER_HOUR;
 }
 
-/** This hour in Mountain time (the rate-limit counters' key). */
-function res27HourKey_() {
-  return Utilities.formatDate(new Date(res27Now_()), RES27_TZ, 'yyyy-MM-dd-HH');
+/** This hour (or the one `now` is in) in Mountain time: the rate-limit counters' key. */
+function res27HourKey_(now) {
+  return Utilities.formatDate(new Date(now || res27Now_()), RES27_TZ, 'yyyy-MM-dd-HH');
 }
 
 // The answers sign-in and the reset code give after looking the email up (res27EvenOut_).
@@ -1677,6 +1731,9 @@ function res27Person_(row, app) {
     dailyEmail: res27DailyOn_(row['Daily Email']),
     // (1.10.0) Read for the PushPress move note (RES27_PUSHPRESS_MOVED); never sent to the app.
     notes: String(row['Notes'] === null || row['Notes'] === undefined ? '' : row['Notes']),
+    // (1.12.0) For welcome-resend (res27UnsentWelcomes_); never sent to the app either.
+    welcome: String(row['Welcome Email'] === null || row['Welcome Email'] === undefined ? '' : row['Welcome Email']).trim(),
+    signedUp: res27Time_(row['Signed Up']),
     setup: setup,
     history: history,
   };
@@ -2373,9 +2430,13 @@ function res27Register_(d) {
   if (gym.payLink ? d.payment !== 'pushpress' : d.payment === 'pushpress') res27Fail_(reload, 'reload');
   if (gym.payLink) pay = 'pushpress';
   if (type === 'Remote' && offered.indexOf(pay) < 0) res27Fail_('Choose how you’d like to pay.');
-  var first = res27CleanText_(d.first, 40);
-  var last = res27CleanText_(d.last, 40);
+  var first = res27CleanName_(d.first, 40);
+  var last = res27CleanName_(d.last, 40);
   if (!first || !last) res27Fail_('Please enter your first and last name.');
+  // No web links in a name (1.12.0): it goes in an email to whatever address they typed. Today's
+  // page says so where the name is typed; one from before it shows this on its last step.
+  if (res27NameHasLink_(first)) res27Fail_('Please check your first name: ' + RES27_NAME_RULE, 'name');
+  if (res27NameHasLink_(last)) res27Fail_('Please check your last name: ' + RES27_NAME_RULE, 'name');
   var email = res27CleanEmail_(d.email);
   if (!email) res27Fail_('Please enter a valid email address.');
   var password = String(d.password || '');
@@ -2400,7 +2461,7 @@ function res27Register_(d) {
   // Price (charged on the card on file in its Member Billing system, Zen Planner at Iron View), less
   // the gym's Spouse Discount for a spouse who names their spouse. Beta sign-ups owe nothing.
   var spouse = d.spouse === true;
-  var spouseName = spouse ? res27CleanText_(d.spouseName, 60) : '';
+  var spouseName = spouse ? res27CleanName_(d.spouseName, 60) : '';
   var price = beta ? 0 : res27PriceFor_(gym, type, false);
   // A sign-up that owes nothing (a member where the gym takes nothing from members, or the beta)
   // has no price to discount, so a spouse choice left in the page from another gym or a remote
@@ -2408,6 +2469,7 @@ function res27Register_(d) {
   if (price && spouse) {
     if (!gym.spouseDiscount) res27Fail_(gym.name + ' doesn’t have a spouse or family discount. Go back and choose the regular price.', 'price');
     if (!spouseName) res27Fail_('Enter the name of your spouse or family member for the discount.', 'spouse');
+    if (res27NameHasLink_(spouseName)) res27Fail_('Please check the name of your spouse or family member: ' + RES27_NAME_RULE, 'spouse');
     price = res27PriceFor_(gym, type, true);
   }
   // The page sends the price it showed. If the gym's price changed since it loaded, they choose
@@ -4596,11 +4658,94 @@ function res27DayText_(key) {
 }
 
 /**
+ * Takes one of the hour's RES27_WELCOME_PER_HOUR welcome emails, and says whether one was left
+ * (1.12.0, a limit on junk sign-ups). The hour they run out, the Log gets one row and Kevin an email
+ * (res27WelcomeAlert_). `wanted` false: welcome emails are off and only notify_email's notice is
+ * asking, so nobody is waiting for one and there's nothing to tell. If the count itself can't be
+ * kept, the email goes: that must never cost a real person theirs.
+ */
+function res27WelcomeTurn_(cfg, wanted) {
+  var now = res27Now_();
+  var n;
+  try {
+    n = res27Bump_('res27:we:' + res27HourKey_(now), 3700);
+  } catch (e) {
+    return true;
+  }
+  if (n <= RES27_WELCOME_PER_HOUR) return true;
+  if (!wanted) return false;
+  if (n === RES27_WELCOME_PER_HOUR + 1) {
+    try {
+      res27Log_('(welcome emails)', 'Welcome emails held', 'More than ' + RES27_WELCOME_PER_HOUR + ' sign-ups this hour: everyone after that is signed up, with Welcome Email "' + RES27_WELCOME_HELD + '". Junk? Set registration_open to FALSE, and Status to Removed on the junk rows. Then node dev/live.js welcome-resend sends the ones held.');
+    } catch (ignore) {}
+  }
+  try {
+    res27WelcomeAlert_(cfg, now);
+  } catch (ignore) {}
+  return false;
+}
+
+/**
+ * Tells Kevin (Settings' contact_email) that welcome emails are on hold since the hour `now` is in:
+ * what it means if the challenge was just announced, and what to do if the sign-ups look like junk.
+ * At most once every 6 hours, until welcome-resend sends the ones held (a hold after that is news
+ * again). One that can't go out is tried again by a held sign-up 10 minutes later.
+ */
+function res27WelcomeAlert_(cfg, now) {
+  var to = res27CleanEmail_(cfg.contact_email);
+  var cache = CacheService.getScriptCache();
+  if (!to || cache.get('res27:wealert')) return;
+  cache.put('res27:wealert', '1', RES27_WELCOME_ALERT_RETRY_SECONDS);
+  var clock = function (t) {
+    return Utilities.formatDate(new Date(t), RES27_TZ, 'h a');
+  };
+  var url = res27Book_().getUrl();
+  var what = 'More than ' + RES27_WELCOME_PER_HOUR + ' people have signed up since ' + clock(now) + ', and that’s as many welcome emails as the app sends in an hour. Everyone after that is signed up and can use the app: only their welcome email is waiting. The count starts over at ' + clock(now + 3600000) + '.';
+  var real = 'good news, then. After ' + clock(now + 3600000) + ', ask Claude to send the welcome emails that are on hold.';
+  var junk = 'somebody may be filling in the form with junk. On the sheet’s Settings tab, set registration_open to FALSE: that stops new sign-ups. Then ask Claude to clean up before anything is sent.';
+  var html = res27EmailFrame_(cfg, 'Welcome emails are on hold',
+    '<p style="margin:0 0 14px">' + res27Html_(what) + '</p>' +
+    '<p style="margin:0 0 14px"><b>Just announced it?</b> That’s ' + res27Html_(real) + '</p>' +
+    '<p style="margin:0 0 18px"><b>Do the names or emails look made up?</b> Then ' + res27Html_(junk) + '</p>' +
+    res27MailButton_(res27Gym_(RES27_DEFAULT_GYM), url, 'Open the sheet'));
+  var text = what + '\n\nJust announced it? That’s ' + real + '\n\nDo the names or emails look made up? Then ' + junk + '\n\nThe sheet: ' + url;
+  if (res27Mail_(cfg, to, 'Resolutions: welcome emails are on hold', html, text, RES27_WELCOME_ALERT_RESERVE)) cache.put('res27:wealert', '1', RES27_WELCOME_ALERT_SECONDS);
+}
+
+/**
+ * Writes someone's Welcome Email cell. A sheet that can't be written right now never stops a sign-up:
+ * one more try, then the Log has what the cell should say.
+ */
+function res27MarkWelcome_(id, text) {
+  for (var attempt = 0; attempt < 2; attempt++) {
+    RES27_REQ_.headers = {}; // an email takes a few seconds: a column could have moved meanwhile
+    try {
+      var row = res27FindRow_('participants', 'ID', id);
+      if (row) res27UpdateRow_('participants', row._row, { 'Welcome Email': text });
+      return;
+    } catch (e) {}
+  }
+  try {
+    res27Log_(id, 'Welcome Email cell not written', text);
+  } catch (ignore) {}
+}
+
+/**
  * The welcome email, in the person's gym's colors, with that gym's payment details for a remote spot
  * (and, at a gym with a Pay Link, its PushPress button for members too), and the add-ons they asked
- * for (p.addOns: [{ name, price }]).
+ * for (p.addOns: [{ name, price }]). Returns whether it went. Past RES27_WELCOME_PER_HOUR in the hour
+ * nothing goes out for a sign-up (1.12.0): its welcome email is held, and notify_email's "New
+ * Resolutions sign-up" skipped (the sheet has the row). opts.resend (welcome-resend, Kevin sending):
+ * no limit and no notify_email. p.noPay: no payment box (res27WelcomeFromRow_).
  */
-function res27SendWelcome_(cfg, p) {
+function res27SendWelcome_(cfg, p, opts) {
+  var resend = !!(opts && opts.resend);
+  var wanted = res27Truthy_(cfg.welcome_email);
+  var notify = resend ? '' : res27CleanEmail_(cfg.notify_email);
+  if (!resend && (wanted || notify) && !res27WelcomeTurn_(cfg, wanted)) {
+    res27MarkWelcome_(p.id, wanted ? RES27_WELCOME_HELD : 'Off');
+    return false;
+  }
   var gym = res27Gym_(p.gym);
   var program = res27Program_(cfg, null, null);
   var startText = res27DayText_(program.start);
@@ -4647,6 +4792,7 @@ function res27SendWelcome_(cfg, p) {
     payHtml = box('<b>Your ' + price + ' spot:</b> we’ll charge it to the card on file in your ' + res27Html_(gym.memberBilling || gym.name) +
       ' account, so there’s nothing to pay now.' + spouseLine);
   }
+  if (p.noPay) payHtml = '';
   // The add-ons they asked for at sign-up (1.10.0): passed on to whoever runs each one, who reaches out.
   var addOns = (p.addOns || []).filter(function (a) {
     return a && a.name;
@@ -4658,7 +4804,7 @@ function res27SendWelcome_(cfg, p) {
     return a.name;
   }).join(', ') + '.' + (p.type === 'Test' ? '' : ' To cancel, email ' + gym.contactEmail + '.') : '';
   var sent = false;
-  if (res27Truthy_(cfg.welcome_email) && beta) {
+  if (wanted && beta) {
     var betaEnd = res27AddDays_(beta.start, beta.length - 1);
     var betaLink = res27SiteLink_(cfg, gym.id, '', 'beta=1');
     var betaBody = '<p style="margin:0 0 14px">Hi ' + res27Html_(p.first) + ', you’re in the <b>beta test</b> of the Resolutions app. It runs <b>' + res27DayText_(beta.start) + ' – ' + res27DayText_(betaEnd) +
@@ -4669,7 +4815,7 @@ function res27SendWelcome_(cfg, p) {
       '<p style="margin:0;color:#5F6B7A">Everything in the beta is practice. Beta accounts are deleted before the real challenge starts ' + startText + ', so you’ll sign up again for that one.</p>';
     sent = res27Mail_(cfg, p.email, 'You’re in the beta: ' + String(cfg.program_name || 'Koda Resolutions 2027'), res27EmailFrame_(cfg, 'Welcome to the beta test', betaBody, gym),
       'Hi ' + p.first + ', you are in the beta test of the Resolutions app, ' + res27DayText_(beta.start) + ' to ' + res27DayText_(betaEnd) + '. Open the app: ' + betaLink + addOnText, RES27_MAIL_RESERVE, gym.contactEmail, res27FromName_(gym));
-  } else if (res27Truthy_(cfg.welcome_email)) {
+  } else if (wanted) {
     var body = '<p style="margin:0 0 14px">Hi ' + res27Html_(p.first) + ', you’re signed up! Day 1 is <b>' + startText + '</b>.</p>' + payHtml + addOnHtml +
       '<p style="margin:0 0 14px">Every day you’ll open the app, watch a short video, and check off your own daily list. Your checklist is already built from your answers, and you can change it any time on the Profile tab.</p>' +
       (site ? '<p style="margin:0 0 18px">' + res27MailButton_(gym, site, 'Open the app') + '</p>' : '') +
@@ -4677,11 +4823,7 @@ function res27SendWelcome_(cfg, p) {
     sent = res27Mail_(cfg, p.email, 'You’re in: ' + String(cfg.program_name || 'Koda Resolutions 2027'), res27EmailFrame_(cfg, 'Welcome to the challenge', body, gym),
       'Hi ' + p.first + ', you are signed up! Day 1 is ' + startText + '. Open the app: ' + site + addOnText, RES27_MAIL_RESERVE, gym.contactEmail, res27FromName_(gym));
   }
-  try {
-    var row = res27FindRow_('participants', 'ID', p.id);
-    if (row) res27UpdateRow_('participants', row._row, { 'Welcome Email': sent ? 'Sent' : res27Truthy_(cfg.welcome_email) ? 'NOT SENT (see Log)' : 'Off' });
-  } catch (e) {}
-  var notify = res27CleanEmail_(cfg.notify_email);
+  res27MarkWelcome_(p.id, sent ? 'Sent' : wanted ? RES27_WELCOME_NOT_SENT : 'Off');
   if (notify) {
     res27Mail_(cfg, notify, 'New Resolutions sign-up: ' + p.first + ' ' + p.last + ' (' + p.type + ', ' + gym.short + ')',
       res27EmailFrame_(cfg, 'New sign-up', '<p style="margin:0">' + res27Html_(p.first + ' ' + p.last) + ' · ' + res27Html_(p.email) + '<br>' + res27Html_(gym.name) + ' · ' + res27Html_(p.type) +
@@ -4695,6 +4837,155 @@ function res27SendWelcome_(cfg, p) {
       p.first + ' ' + p.last + ' signed up (' + p.type + ', ' + gym.name + ').', RES27_MAIL_RESERVE);
   }
   return sent;
+}
+
+/**
+ * Real people (not Test, not Removed) whose welcome email didn't go (1.12.0): held by the hourly
+ * limit, failed, or a blank cell (their sign-up was cut off; one from the last 2 minutes is still
+ * being sent). Anything else typed in the cell is Kevin's call, and leaves them out. A row somebody
+ * copied on the sheet counts once, and not at all once either one says Sent.
+ */
+function res27UnsentWelcomes_(everyone) {
+  var now = res27Now_();
+  var waiting = [RES27_WELCOME_HELD.toLowerCase(), RES27_WELCOME_NOT_SENT.toLowerCase()];
+  var seen = {};
+  everyone.forEach(function (p) {
+    if (p && /^sent$/i.test(p.welcome)) seen[p.id] = true;
+  });
+  return everyone.filter(function (p) {
+    if (!p || !p.id || seen[p.id]) return false;
+    seen[p.id] = true;
+    if (/removed/i.test(p.status) || p.type === 'Test') return false;
+    return p.welcome ? waiting.indexOf(p.welcome.toLowerCase()) >= 0 : now - p.signedUp > RES27_ADDON_SENDING_MS;
+  });
+}
+
+/** Their Welcome Email cell, in words for a list of them. */
+function res27WelcomeWord_(p) {
+  return p.welcome || 'blank (cut off: it may have gone)';
+}
+
+/**
+ * What res27SendWelcome_ needs about someone already signed up, from their rows as they are now. The
+ * payment box is left out (noPay) once there's nothing left to pay, or when their Payment isn't a
+ * way their gym takes (a gym changed since, say): the app and the summary have the rest. A gym with
+ * a Pay Link is paid there whatever Payment says, and a member owes nothing at a gym with no Member
+ * Price whatever Price says, as in the app. Add-ons are the ones asked for at the gym they're at now
+ * (it's the one the email says to write to about them).
+ */
+function res27WelcomeFromRow_(p) {
+  var gym = res27Gym_(p.gym);
+  var label = p.payment.trim().toLowerCase();
+  var pay = Object.keys(RES27_PAYMENTS).filter(function (k) {
+    return RES27_PAYMENTS[k].toLowerCase() === label;
+  })[0] || '';
+  var state = res27PaidState_(p.paid, p.price);
+  var owes = state === 'owed' || (p.type === 'Remote' && state === 'none');
+  var takes = p.type === 'Remote' ? !!gym.payLink || res27GymPayments_(gym).indexOf(pay) >= 0
+    : gym.memberPrice > 0 && (!!gym.payLink || (pay !== 'pushpress' && (!label || label === res27MemberBilling_(gym).toLowerCase())));
+  return {
+    id: p.id, first: res27CleanName_(p.first, 40), last: res27CleanName_(p.last, 40), email: p.email, type: p.type, gym: gym.id, setup: p.setup,
+    pay: pay, payment: p.payment, price: p.price || (p.type === 'Remote' ? gym.remotePrice : 0), noPay: !(owes && takes),
+    spouse: res27CleanName_(res27SpouseFor_(p, gym), 60),
+    addOns: res27PersonRequests_(p.id, p.email).filter(function (r) {
+      return !res27RequestCancelled_(r) && !res27RequestIsTest_(r) && String(r['Key']).trim().split('|')[1] === gym.id;
+    }).map(function (r) {
+      return { name: res27CellText_(r['Add-on']), price: res27CellText_(r['Price']) };
+    }),
+  };
+}
+
+/**
+ * adminWelcomeResend { dryRun?, ids? } (1.12.0, node dev/live.js welcome-resend): sends the welcome
+ * emails that didn't go (res27UnsentWelcomes_, the summary's welcomeUnsent) and marks each one as it
+ * goes. The hourly limit doesn't apply: Kevin is the one sending. dryRun: the list ({ id, name,
+ * email, gym, type, signedUp, welcome }). Otherwise ids must be exactly that list's (else code
+ * 'changed', nothing sent). Each person's row is read again right before theirs goes, since a run
+ * takes minutes: Removed, skip, Sent or Paid typed meanwhile counts. A name with a web link in it
+ * (a row from before 1.12.0, or typed on the sheet) gets no email, and the Log says so. Reply: { ok,
+ * sent, notSent, left, skipped }: left is how many it didn't get to (RES27_WELCOME_RESEND_MS), for
+ * another run; skipped, the ones whose row changed. One run at a time (code 'busy'): when Google
+ * drops the answer the run itself goes on, and a second one would send everyone left a second copy.
+ */
+function res27AdminWelcomeResend_(d) {
+  var cfg = res27Settings_();
+  if (!res27Truthy_(cfg.welcome_email)) res27Fail_('welcome_email is FALSE in Settings, so no welcome emails go out. Set it to TRUE first.', 'off');
+  var people = res27UnsentWelcomes_(res27AllPeople_());
+  if (d.dryRun === true) {
+    return {
+      ok: true,
+      dryRun: true,
+      people: people.map(function (p) {
+        return { id: p.id, name: (p.first + ' ' + p.last).trim(), email: p.email, gym: p.gym, type: p.type, signedUp: p.signedUp ? Utilities.formatDate(new Date(p.signedUp), RES27_TZ, 'MMM d, h:mm a') : '?', welcome: res27WelcomeWord_(p) };
+      }),
+    };
+  }
+  var want = [].concat(d.ids === undefined || d.ids === null ? [] : d.ids).map(function (id) {
+    return String(id).trim();
+  }).sort();
+  var have = people.map(function (p) {
+    return p.id;
+  }).sort();
+  if (want.join('\n') !== have.join('\n')) {
+    res27Fail_('The welcome emails to send aren’t the ones on the list (' + have.length + ' now, ' + want.length + ' listed). Nothing was sent: list them again.', 'changed');
+  }
+  var cache = CacheService.getScriptCache();
+  if (cache.get('res27:wresend')) res27Fail_('Welcome emails are still being sent, or a send was cut off in the last few minutes. Wait 6 minutes, then list them again: the ones that went are marked Sent.', 'busy');
+  cache.put('res27:wresend', '1', 360);
+  // Whoever is held from here on isn't on this list, so that's news to Kevin again (res27WelcomeAlert_).
+  try {
+    if (people.length) cache.remove('res27:wealert');
+  } catch (ignore) {}
+  var t0 = Date.now();
+  var sent = 0;
+  var notSent = 0;
+  var left = 0;
+  var skipped = 0;
+  var why = function (email, text) {
+    try {
+      res27Log_(email, 'Email not sent', 'Welcome email · ' + text);
+    } catch (ignore) {}
+  };
+  people.forEach(function (listed) {
+    if (Date.now() - t0 > RES27_WELCOME_RESEND_MS) {
+      left += 1;
+      return;
+    }
+    var ok = false;
+    RES27_REQ_.headers = {}; // in case somebody moved a column meanwhile
+    try {
+      var row = res27FindRow_('participants', 'ID', listed.id);
+      var p = row ? res27Person_(row, null) : null;
+      if (!res27UnsentWelcomes_([p]).length) {
+        skipped += 1;
+        return;
+      }
+      var to = res27WelcomeFromRow_(p);
+      if (!res27CleanEmail_(p.email)) {
+        why(p.id, 'their row has no email address that works');
+      } else if ([to.first, to.last, to.spouse].some(res27NameHasLink_)) {
+        res27MarkWelcome_(p.id, 'NOT SENT (web link in the name)');
+        why(p.email, 'there’s a web link in their name. Fix it, clear their Welcome Email cell, then run welcome-resend again');
+      } else {
+        ok = res27SendWelcome_(cfg, to, { resend: true });
+      }
+    } catch (e) {
+      console.error('res27 welcome-resend ' + listed.id + ': ' + e);
+      why(listed.email, String(e).slice(0, 200));
+    }
+    if (ok) sent += 1;
+    else notSent += 1;
+    try {
+      SpreadsheetApp.flush();
+    } catch (ignore) {}
+  });
+  try {
+    cache.remove('res27:wresend');
+  } catch (ignore) {}
+  try {
+    if (people.length) res27Log_('(admin)', 'Welcome emails resent', sent + ' sent' + (notSent ? ', ' + notSent + ' not sent (see Log)' : '') + (skipped ? ', ' + skipped + ' skipped (their row changed)' : '') + (left ? ', ' + left + ' left for another run' : ''));
+  } catch (e) {}
+  return { ok: true, sent: sent, notSent: notSent, left: left, skipped: skipped };
 }
 
 /* ================================================================ email providers ==== */
@@ -7082,6 +7373,11 @@ function res27AdminSummary_(d) {
       return r.name + ' <' + r.email + '> · ' + res27GymDef_(r.gym).short + ' · ' + r.addOn + ': ' + (r.emailed || 'not sent yet');
     }),
     addOnProblems: res27AddOnData_().problems,
+    // (1.12.0) Real people whose welcome email didn't go (held by the hourly limit, failed, or never
+    // tried): node dev/live.js welcome-resend sends them.
+    welcomeUnsent: res27UnsentWelcomes_(everyone).map(function (p) {
+      return p.first + ' ' + p.last + ' <' + p.email + '> · ' + res27GymDef_(p.gym).short + ': ' + res27WelcomeWord_(p);
+    }),
     // Gym cells that aren't a gym (a typo): counted as Iron View until fixed.
     unknownGym: everyone.filter(function (p) {
       return p && p.id && p.gymCell && !res27GymId_(p.gymCell);
@@ -7113,6 +7409,8 @@ function res27AdminSummary_(d) {
       email_from: String(cfg.email_from || ''),
       email_hour: res27EmailHour_(cfg),
       apiKey: !!res27EmailKey_(),
+      // (1.12.0) This hour's sign-ups that had a welcome email coming, and how many the hour sends.
+      welcome: { thisHour: res27Count_('res27:we:' + res27HourKey_()), limit: RES27_WELCOME_PER_HOUR },
       problem: res27Truthy_(cfg.daily_email) ? res27ProviderProblem_(cfg) : 'daily_email is FALSE in Settings',
       triggers: ScriptApp.getProjectTriggers().filter(function (t) {
         return t.getHandlerFunction() === 'res27DailyEmails';

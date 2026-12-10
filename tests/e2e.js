@@ -2762,6 +2762,145 @@ const stayLocal = (route) => {
   check('…taking one off makes room for another', swapped.length === 10 && swapped.indexOf('extra-0') < 0 && swapped.indexOf('extra-10') >= 0, JSON.stringify(swapped));
   await p26.unroute('**/api', eleven);
   await c26.close();
+
+  // ---------------------------------------------------------------- no web links in names (1.7.1, 12/10/2026)
+  // The welcome email goes to whatever address is typed, with the name typed: so a name with a web
+  // link, an email address or a phone number in it is stopped where it's typed, as on the server.
+  const RULE = 'Just a name here: no web links or phone numbers. After a period, add a space, like “St. John”.';
+  const nameErrs = (p) => p.evaluate(() => {
+    const at = (f) => { const el = document.querySelector('[data-field="' + f + '"]'); const e = el && el.closest('.field').querySelector('.error, .field-error, .err'); return el ? { bad: el.classList.contains('is-invalid'), text: el.closest('.field').textContent.replace((el.closest('.field').querySelector('.label') || {}).textContent || '', '').trim(), err: !!e } : null; };
+    return { hash: location.hash, first: at('first'), last: at('last'), email: at('email'), wide: document.documentElement.scrollWidth > screen.width };
+  });
+  const c27 = await phone();
+  const p27 = watch(await c27.newPage());
+  await p27.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=okc#/'));
+  await p27.waitForSelector('[data-type="member"]');
+  await p27.click('[data-type="member"]');
+  await gymStep(p27, 'okc');
+  await p27.waitForSelector('[data-field="first"]');
+  await p27.fill('[data-field="first"]', 'Win a prize: evil.com');
+  await p27.fill('[data-field="last"]', 'Call 800-555-1234');
+  await p27.fill('[data-field="email"]', 'junie.names@example.com');
+  await p27.fill('[data-field="password"]', 'koda2027');
+  await p27.click('[data-shirt="tee"]');
+  await p27.click('[data-size="M"]');
+  await p27.click('[data-act="next"]');
+  await wait(150);
+  const badNames = await nameErrs(p27);
+  check('a web link or a phone number in a name stops on the About step, with what to do under each box, and nothing else marked',
+    badNames.hash === '#/join/about' && badNames.first.bad && badNames.first.text === RULE && badNames.last.bad && badNames.last.text === RULE && !badNames.email.bad && !badNames.wide, JSON.stringify(badNames));
+  await p27.screenshot({ path: path.join(OUT, 'name-rule-phone.png'), fullPage: true });
+  await p27.fill('[data-field="first"]', 'Junie');
+  await p27.fill('[data-field="last"]', 'St.John');
+  await p27.click('[data-act="next"]');
+  await p27.waitForSelector('[data-goal="health"]');
+  await p27.click('[data-goal="health"]');
+  await p27.click('[data-act="next"]');
+  await p27.waitForSelector('[data-act="track"]');
+  for (const id of ['protein', 'hydration', 'finishers', 'skill', 'mobility', 'recovery', 'other']) await p27.click(`[data-act="track"][data-id="${id}"][data-val="0"]`);
+  await p27.click('[data-act="next"]');
+  await p27.waitForSelector('[data-plan="recommended"]');
+  await p27.click('[data-plan="recommended"]');
+  await p27.click('[data-act="next"]');
+  // (OKC has the two-coach step, then the gym's add-ons: whatever's left before Review has nothing to answer.)
+  for (let i = 0; i < 3 && !(await p27.$('.review-sec')); i++) { await p27.click('[data-act="next"]'); await wait(200); }
+  await p27.waitForSelector('.review-sec');
+  check('a real name goes on to Review', /#\/join\/review$/.test(p27.url()), p27.url());
+  // The server has the last word (a page from before a change to the rule): back to the names, then
+  // straight to Review again, with every other answer kept.
+  let nameRefusals = 0;
+  const refuseOnce = async (route) => {
+    if (nameRefusals || !/"action":"register"/.test(route.request().postData() || '')) return route.fallback();
+    nameRefusals += 1;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, code: 'name', error: 'Please check your last name: use just the name, with no web link or phone number. If it has a period, put a space after it, like “St. John”.' }) });
+  };
+  await p27.route('**/api', refuseOnce);
+  await p27.click('[data-act="next"]');
+  await p27.waitForSelector('[data-field="first"]');
+  const sentBack = await p27.evaluate(() => ({ hash: location.hash, error: (document.querySelector('.form-error') || {}).textContent || '', next: document.querySelector('[data-act="next"]').textContent, last: document.querySelector('[data-field="last"]').value, email: document.querySelector('[data-field="email"]').value, pass: document.querySelector('[data-field="password"]').value.length, size: (document.querySelector('[data-size].is-on') || { dataset: {} }).dataset.size }));
+  check('a name the server refuses comes back to the About step with its reason and every answer kept, and Continue says Back to review',
+    nameRefusals === 1 && sentBack.hash === '#/join/about' && /^Please check your last name: use just the name/.test(sentBack.error) && sentBack.next === 'Back to review' && sentBack.last === 'St.John' && sentBack.email === 'junie.names@example.com' && sentBack.pass === 8 && sentBack.size === 'M', JSON.stringify(sentBack));
+  await p27.click('[data-act="next"]');
+  await p27.waitForSelector('.review-sec');
+  await p27.click('[data-act="next"]');
+  await p27.waitForSelector('#sheet', { timeout: 15000 });
+  const junie = await row('junie.names@example.com');
+  check('…and signs up: "St.John" is on the sheet as "St. John"', junie['First Name'] === 'Junie' && junie['Last Name'] === 'St. John', JSON.stringify([junie['First Name'], junie['Last Name']]));
+  await c27.close();
+  // The spouse's name the same way, on the price step.
+  for (const [col, value] of ivPricing) await get('/dev/gym?gym=ironview&col=' + encodeURIComponent(col) + '&value=' + encodeURIComponent(value));
+  const c28 = await phone('dark');
+  const p28 = watch(await c28.newPage());
+  await p28.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=ironview#/'));
+  await p28.waitForSelector('[data-type="member"]');
+  await p28.click('[data-type="member"]');
+  await gymStep(p28, 'ironview');
+  await p28.waitForSelector('[data-act="spouse"]');
+  await p28.click('[data-act="spouse"][data-on="1"]');
+  await p28.waitForSelector('[data-field="spouseName"]');
+  await p28.fill('[data-field="spouseName"]', 'www.evil.example');
+  await p28.click('[data-act="next"]');
+  await wait(150);
+  const badSpouse = await p28.evaluate(() => ({ hash: location.hash, text: document.querySelector('[data-field="spouseName"]').closest('.field').textContent, bad: document.querySelector('[data-field="spouseName"]').classList.contains('is-invalid') }));
+  await p28.screenshot({ path: path.join(OUT, 'name-rule-spouse.png'), fullPage: true });
+  await p28.fill('[data-field="spouseName"]', 'Dr.Sam St.John');
+  await p28.click('[data-act="next"]');
+  await p28.waitForSelector('[data-field="first"]');
+  check('the spouse’s name has the same rule on the price step; a real one goes on', badSpouse.hash === '#/join/payment' && badSpouse.bad && badSpouse.text.indexOf(RULE) > 0 && /#\/join\/about$/.test(p28.url()), JSON.stringify(badSpouse));
+  // Answers saved by a page from before the rule: the server refuses them one at a time, and each
+  // step opens on the box to fix, marked, on a small phone too.
+  await p28.setViewportSize({ width: 375, height: 667 });
+  await p28.fill('[data-field="first"]', 'Noor');
+  await p28.fill('[data-field="last"]', 'Names');
+  await p28.fill('[data-field="email"]', 'noor.names@example.com');
+  await p28.fill('[data-field="password"]', 'koda2027');
+  await p28.click('[data-shirt="tee"]');
+  await p28.click('[data-size="M"]');
+  await p28.click('[data-act="next"]');
+  await p28.waitForSelector('[data-goal="health"]');
+  await p28.click('[data-goal="health"]');
+  await p28.click('[data-act="next"]');
+  await p28.waitForSelector('[data-act="track"]');
+  for (const id of ['protein', 'hydration', 'finishers', 'skill', 'mobility', 'recovery', 'other']) await p28.click(`[data-act="track"][data-id="${id}"][data-val="0"]`);
+  await p28.click('[data-act="next"]');
+  await p28.waitForSelector('[data-plan="recommended"]');
+  await p28.click('[data-plan="recommended"]');
+  await p28.click('[data-act="next"]');
+  for (let i = 0; i < 3 && !(await p28.$('.review-sec')); i++) { await p28.click('[data-act="next"]'); await wait(200); }
+  await p28.waitForSelector('.review-sec');
+  await p28.evaluate(() => localStorage.setItem('res27.draft', JSON.stringify(Object.assign(JSON.parse(localStorage.getItem('res27.draft')), { first: 'evil.com', spouseName: 'Sam sam@example.com' }))));
+  await p28.reload();
+  await p28.waitForSelector('[data-field="password"]');
+  await p28.fill('[data-field="password"]', 'koda2027');
+  const toFix = (f) => p28.evaluate((f) => {
+    const el = document.querySelector('[data-field="' + f + '"]'), at = el.getBoundingClientRect(), next = document.querySelector('[data-act="next"]');
+    const note = el.closest('.field').querySelector('.error');
+    return { hash: location.hash, bad: el.classList.contains('is-invalid'), note: note ? note.textContent : '', seen: at.top >= 0 && (note || el).getBoundingClientRect().bottom <= next.getBoundingClientRect().top, next: next.textContent, said: (document.querySelector('.form-error') || {}).textContent || '' };
+  }, f);
+  await p28.click('[data-act="next"]');
+  await p28.waitForSelector('[data-field="first"]');
+  await wait(300);
+  const fixFirst = await toFix('first');
+  await p28.fill('[data-field="first"]', 'Noor');
+  await p28.click('[data-act="next"]');
+  await p28.waitForSelector('.review-sec');
+  await p28.click('[data-act="next"]');
+  await p28.waitForSelector('[data-field="spouseName"]');
+  await wait(300);
+  const fixSpouse = await toFix('spouseName');
+  await p28.screenshot({ path: path.join(OUT, 'name-rule-spouse-sent-back.png') });
+  check('names saved before the rule: each step opens on the box to fix, marked and on screen on a small phone',
+    fixFirst.hash === '#/join/about' && fixFirst.bad && fixFirst.note === RULE && fixFirst.seen && /^Please check your first name/.test(fixFirst.said) &&
+      fixSpouse.hash === '#/join/payment' && fixSpouse.bad && fixSpouse.note === RULE && fixSpouse.seen && fixSpouse.next === 'Back to review', JSON.stringify([fixFirst, fixSpouse]));
+  await p28.fill('[data-field="spouseName"]', 'Sam Names');
+  await p28.click('[data-act="next"]');
+  await p28.waitForSelector('.review-sec');
+  await p28.click('[data-act="next"]');
+  await p28.waitForSelector('#sheet', { timeout: 15000 });
+  const noor = await row('noor.names@example.com');
+  check('…and the sign-up goes through, with the spouse discount', noor['First Name'] === 'Noor' && noor.Spouse === 'Sam Names' && Number(noor.Price) === 49.5, JSON.stringify([noor['First Name'], noor.Spouse, noor.Price]));
+  await c28.close();
+  for (const [col] of ivPricing) await get('/dev/gym?gym=ironview&col=' + encodeURIComponent(col) + '&value=');
   await browser.close();
 
   check('no page errors', errors.length === 0, errors.slice(0, 5).join(' | '));

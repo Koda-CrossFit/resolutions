@@ -201,7 +201,8 @@ test('the spouse discount: $49.50 with the spouse’s name, member or remote; re
 test('a spouse name is cleaned like any other cell: no formulas, 60 characters at most', () => {
   const { gas, post } = world();
   ironViewPricing(post);
-  const r = signUp(post, 'Eve', { price: 49.5, spouse: true, spouseName: '=HYPERLINK("http://x")' + 'y'.repeat(80) });
+  // (Without a web link in it: since 1.12.0 those are refused, see welcome.test.js.)
+  const r = signUp(post, 'Eve', { price: 49.5, spouse: true, spouseName: '=HYPERLINK("x")' + 'y'.repeat(80) });
   assert.equal(r.ok, true, r.error);
   const eve = row(gas, 'eve@example.com');
   const col = headers(gas, 'Participants').indexOf('Spouse') + 1;

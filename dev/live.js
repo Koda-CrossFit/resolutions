@@ -51,6 +51,11 @@
  *                                                      code; --yes=<code> sends exactly that list)
  *   node dev/live.js addons-test <gym> <key>          (one sample request marked TEST, to wherever that
  *                                                      add-on's requests go)
+ * The limit on junk sign-ups (1.12.0, 12/10/2026):
+ *   node dev/live.js welcome-resend [--yes=<code>]    (welcome emails that didn't go, the ones past the
+ *                                                      hourly limit included: lists them with a code;
+ *                                                      --yes=<code> sends exactly that list. Junk on it?
+ *                                                      Set Status to Removed on those rows first)
  * Where requests go is only ever printed as words (its Notify Email, the gym's Contact Email...):
  * the backend never sends the addresses of the people who run add-ons.
  * Exits 1 when the backend says no (ok: false), so a failed step stops anything chained after it.
@@ -175,6 +180,7 @@ const COMMANDS = {
   addons: { words: [0, 0], flags: [] },
   'addons-resend': { words: [0, 0], flags: ['--yes'] },
   'addons-test': { words: [2, 2], flags: [] },
+  'welcome-resend': { words: [0, 0], flags: ['--yes'] },
 };
 
 // Where an add-on's requests are emailed, as the backend says it (never the address).
@@ -647,6 +653,23 @@ function printGym(g, counts) {
     await needVersion(1, 10, 'addons-test');
     out = await post({ action: 'adminAddOnTest', key, gym: a, addOn: b });
     if (out.ok) console.log((out.sent ? 'Sent' : 'Couldn’t send') + ' a sample request for ' + out.name + ' (' + out.gym + '), marked TEST, to ' + notifyWords(out.to) + (out.failed ? ': ' + out.failed + ' not sent (the Log tab says why)' : '') + '. Nothing was written to the tabs.');
+  } else if (cmd === 'welcome-resend') {
+    // (1.12.0) Like addons-resend: the list first, with a code; --yes=<code> sends exactly that list
+    // (if someone signed up or was taken off it in between, nothing is sent), past the hourly limit.
+    await needVersion(1, 12, 'welcome-resend');
+    const list = await post({ action: 'adminWelcomeResend', key, dryRun: true });
+    if (!list.ok) throw new Error('listing the welcome emails that didn’t go failed: ' + list.error);
+    if (flags['--yes']) confirmCode(flags['--yes'], list.people, 'node dev/live.js welcome-resend');
+    console.log((flags['--yes'] ? 'Sending ' : '') + list.people.length + ' welcome email(s) that didn’t go:');
+    if (!list.people.length) console.log('  (none)');
+    list.people.forEach((p) => console.log('  - ' + p.name + ' <' + p.email + '> · ' + p.gym + ' · ' + p.type + ' · signed up ' + p.signedUp + ' · ' + p.welcome));
+    if (flags['--yes'] && list.people.length) console.log('This can take a few minutes. If it stops part way, wait 6 minutes and list them again: the ones that went are marked Sent.');
+    if (!flags['--yes']) {
+      out = { ok: true, dryRun: true, count: list.people.length, note: list.people.length ? 'Nothing sent. Any that look like junk? Set their Status to Removed on Participants, then list again. To send exactly these: node dev/live.js welcome-resend --yes=' + listCode(list.people) : 'Nothing to send.' };
+    } else {
+      out = await post({ action: 'adminWelcomeResend', key, ids: list.people.map((p) => p.id) });
+      if (out.ok) console.log('Sent ' + out.sent + (out.notSent ? ', not sent ' + out.notSent + ' (the Log tab says why)' : '') + (out.skipped ? ', skipped ' + out.skipped + ' (their row changed since the list)' : '') + (out.left ? ', ' + out.left + ' left: list them again and send the rest' : '') + '.');
+    }
   }
   console.log(JSON.stringify(out, null, 1));
   if (out && out.ok === false) process.exitCode = 1;

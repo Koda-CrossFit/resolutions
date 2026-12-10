@@ -732,7 +732,7 @@ test('the summary counts people per gym (real, test, daily email on and off), an
   assert.deepEqual(Object.keys(by), ['ironview', 'okc', 'native', 'norman', 'downtown', 'tulsa']);
   assert.deepEqual(by.okc, { id: 'okc', short: 'OKC', name: 'Koda OKC', people: 2, test: 1, dailyOn: 1, dailyOff: 1, badEmail: 0, payLink: '', oneTeam: false, addOns: 0, requests: 0 });
   assert.deepEqual([by.tulsa.people, by.tulsa.test, by.ironview.people], [1, 0, 0]);
-  assert.deepEqual(s.email, { daily_email: false, email_provider: 'off', email_from: '', email_hour: 3, apiKey: false, problem: 'daily_email is FALSE in Settings', triggers: 0, lastSent: { ironview: '', okc: '', native: '', norman: '', downtown: '', tulsa: '' }, retry: {} });
+  assert.deepEqual(s.email, { daily_email: false, email_provider: 'off', email_from: '', email_hour: 3, apiKey: false, welcome: { thisHour: 0, limit: 150 }, problem: 'daily_email is FALSE in Settings', triggers: 0, lastSent: { ironview: '', okc: '', native: '', norman: '', downtown: '', tulsa: '' }, retry: {} });
   assert.equal(post({ action: 'save', token: cal.token, date: '2026-11-23', answers: { video: 1 }, patch: true }).ok, true);
   assert.equal(gas.rows('Check-ins')[0].Gym, 'OKC');
 });

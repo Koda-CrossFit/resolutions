@@ -80,7 +80,9 @@ Changes to Settings and Days show in the app within about a minute.
   app and people are told to email you. Every size change is written to the Log tab.
 - **Emails that didn't go out** (the Gmail account sends about 100 a day, shared with the other
   Koda sign-up pages) show on the Log tab as "Email not sent", and the person's Welcome Email cell
-  says NOT SENT. Welcome emails stop while fewer than 25 sends are left that day.
+  says NOT SENT. Welcome emails stop while fewer than 25 sends are left that day. (Since 12/10/2026
+  they go out through Resend instead, 50,000 a month.) `node dev/live.js welcome-resend` sends the
+  welcome emails that didn't go: see [Junk sign-ups](#junk-sign-ups).
 - **Forgot password:** people reset it themselves with an emailed 6-digit code. If email fails
   they're told to email the contact address (past the hour's lookup limit below, a failed send is
   answered as sent instead; the code screen always ends "Still nothing? Email <the gym's contact>").
@@ -113,6 +115,46 @@ Changes to Settings and Days show in the app within about a minute.
   `RES27_EMAIL_HINTS_PER_HOUR` and `RES27_EVEN_ANSWER_MS` at the top of `Resolutions27.js`; a
   "res27 even-out overran" warning in the Apps Script project's Executions means the last one needs
   raising.
+
+### Junk sign-ups
+
+The sign-up emails whatever address is typed in it, with the name that was typed, so someone could
+use it to send their own message in Koda's name. Two limits since 1.12.0 (Kevin, 12/10/2026):
+
+- **No web links in names.** A first, last or spouse's name with a web address, an email address or a
+  phone number (7 digits or more) in it is refused, in the app where it's typed and on the server:
+  "Just a name here: no web links or phone numbers. After a period, add a space, like "St. John"."
+  A web address is mostly a period right up against the next word, so no list of web endings has to
+  be kept up. Initials and titles typed that way get their space instead ("St.John" is kept as
+  "St. John", "J.R.Smith" as "J.R. Smith"); "J.-Paul" and "T.J" stay as typed. The rule is
+  `res27CleanName_` and `res27NameHasLink_` in `Resolutions27.js`, and `assets/app.js` has the same
+  patterns (`cleanName`, `nameHasLink`): change both together, and `tests/welcome.test.js` checks
+  that they agree.
+- **150 welcome emails an hour** for the whole app (`RES27_WELCOME_PER_HOUR`). Past it people are still
+  signed up and can use the app; only their welcome email is held. `Welcome Email` says "HELD (hourly
+  limit)", the app's welcome screen says "Bookmark this page" instead of "We sent a welcome email",
+  and `notify_email` skips them too. The next hour starts over. The hour it happens the Log tab gets
+  a "Welcome emails held" row, and Settings' `contact_email` an email, at most one every 6 hours
+  (sending the held ones starts that over, so a hold after it is told again): "Resolutions: welcome
+  emails are on hold". If that one can't go out, it's tried again 10 minutes later.
+
+**When that email comes:** look at the newest rows on Participants.
+- Real people (it was just announced): once that hour is over (the email says when),
+  `node dev/live.js welcome-resend` lists everyone whose welcome email didn't go (held, NOT SENT, or
+  a blank cell: cut off, so it may have gone), with a code; `--yes=<code>` sends exactly that list.
+  It isn't held by the limit. Each row is read again right before its email goes, so the payment box
+  is left out for anyone who has paid since, and Removed or "skip" typed while it runs counts. A
+  long list may say how many are left: run it again. If it stops part way (Google drops the answer
+  now and then), the send itself may still be going, so a second one is refused for 6 minutes: wait,
+  then list them again.
+- Junk: set `registration_open` to FALSE, and `Status` to Removed on the junk rows, before
+  `welcome-resend` (it skips Removed and Test). Typing anything of your own in someone's `Welcome
+  Email` cell ("skip") leaves them out too. A name with a web link in it that got on the sheet some
+  other way (a row from before 1.12.0, or typed there) is never emailed. The Log says so: if they're
+  real, fix the name and clear the cell, and the next `welcome-resend` has them again.
+
+`node dev/live.js summary` shows `welcomeUnsent` (who's waiting) and, under `email.welcome`, how many
+this hour has used.
 
 ### Six gyms
 
@@ -526,12 +568,14 @@ overdue if they didn't enter monday's points."
   addresses (and anyone skipped). `node dev/live.js gyms` shows the last day each gym's went out
   and, for each day, anyone waiting for a resend.
 
-**Turning it on (once):**
+**Turning it on (once).** Steps 1 to 4 were done on 12/10/2026 (Resend Pro, the domain verified, the key
+in, welcome and reset-code emails going out through it); step 6 waits for January.
 1. Resend (Kevin's own account): kodacrossfitironview.com added 11/23/2026. It's verified (and moved
    off the old Iron Games team-finder account) once Resend's TXT record is on the domain (cPanel →
-   Zone Editor; the record is on Resend's Domains page). Upgrade to Pro ($20/month) before the
-   announcement, not just before Jan 11: the free plan stops at 100 emails a day, and until the key is
-   in, welcome and reset-code emails go through Kevin's Gmail (about 75 a day, shared with his other scripts).
+   Zone Editor; the record is on Resend's Domains page). Upgrade to Pro ($20/month, 50,000 emails a
+   month) before the announcement, not just before Jan 11: the free plan stops at 100 emails a day, and
+   until the key is in, welcome and reset-code emails go through Kevin's Gmail (about 75 a day, shared
+   with his other scripts).
 2. Resend → API Keys → create "Koda Resolutions" (Sending access, that domain). Paste it in the
    Apps Script project (hyrox) → Project Settings → Script Properties as `RES27_EMAIL_API_KEY`.
    It's never in the sheet, the repo or a log.
@@ -740,11 +784,11 @@ one by then**; `firstWeekOpen` in `app.js` takes both lines down after Day 7). F
 
 ```
 node dev/server.js            # http://localhost:8790, real backend on an in-memory fake sheet
-node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook tests (186)
-node tests/e2e.js             # browser walkthrough (268 checks) + screenshots (needs the dev server;
+node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up tests (213)
+node tests/e2e.js             # browser walkthrough (275 checks) + screenshots (needs the dev server;
                               #   E2E_BASE=http://localhost:<port> for another port)
 node tests/endbeta-cli.js     # live.js end-beta / purge-tests / beta against the dev server (resets it; 45 checks)
-node tests/email-cli.js       # live.js gyms / gym-set / email-* / addons-* commands against the dev server (85 checks)
+node tests/email-cli.js       # live.js gyms / gym-set / email-* / addons-* / welcome-resend commands against the dev server (94 checks)
 ```
 
 The two CLI scripts take `BASE=http://localhost:<port>` for a dev server on another port.
@@ -791,6 +835,13 @@ the sheet up to the new code (new columns, setting descriptions, one-time fixes 
 11/10 change of bonus tasks from 4 points to 1). Check the backend version with
 `…/exec?action=res27Health`; `setup` checks it too, and stops if the live backend isn't 1.11 yet
 (an `update-deployment` that pointed at the wrong version), before anything changes.
+
+**1.12.0 (junk sign-ups) deploy order:** suites green; `dev/install-backend.js`, diff, push, version,
+deploy; check the version; push the front end. No `setup`: there are no new settings or columns. The
+1.7.0 pages people still have open work with it (a name with a link is refused on their last step).
+**Rolling it back:** first `welcome-resend` whoever is held (1.11.0 can't list or send them). Then
+point the deployment back at version 86 and push its file (`git show
+00aa7d2:apps-script/Resolutions27.js`). The 1.7.1 front end works with 1.11.0, so it can stay.
 
 **1.11.0 (card links for spouses, gym owners, included add-ons) deploy order:** suites green;
 `dev/install-backend.js`, diff, push, version, deploy; `setup` (adds Spouse Card URL); push the front
@@ -847,7 +898,8 @@ unpaid remote people, test accounts, per-gym counts), `adminSetType` (`email`, `
 Member/Remote/Test), `adminPurgeTests` (every Test account, or just `email`), `adminSetGym`,
 `adminGymSet`, `adminEmailPreview`, `adminEmailSend`, `adminEmailTriggers`, and (1.10.0)
 `adminAddOns` (`rows`, `dryRun`), `adminAddOnList`, `adminAddOnResend` (`dryRun`, or `keys`: the
-list's) and `adminAddOnTest` (`gym`, `addOn`). `dev/live.js` wraps all of these.
+list's) and `adminAddOnTest` (`gym`, `addOn`), and (1.12.0) `adminWelcomeResend` (`dryRun`, or `ids`:
+the list's). `dev/live.js` wraps all of these.
 
 **1.8.0 (six gyms) deploy order.** The editor only asks for permissions the code already in the
 project uses, so 1.8.0 has to be pushed before Kevin can approve them, and made live only after:

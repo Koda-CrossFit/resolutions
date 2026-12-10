@@ -6,7 +6,7 @@
   var C = window.RES27_CONTENT;
   var PROD_API_URL = 'https://script.google.com/macros/s/AKfycbwWjHrhE6k3vVPDXD4qi3VLxZVAXMykAFIKocoUiq0BtXdv2XLy7Oo0GRfrP48fHytnyw/exec';
   var API_URL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '/api' : PROD_API_URL;
-  var APP_VERSION = '1.7.0';
+  var APP_VERSION = '1.7.1';
 
   /* ============================================================ small helpers */
 
@@ -78,6 +78,30 @@
     if (email.length > 120 || !/^[^@]+@[^@]+$/.test(email) || /[^\x21-\x7e]|[,;:<>()[\]\\"]/.test(email)) return false;
     if (/^\.|\.\.|\.$/.test(email.slice(0, at))) return false;
     return /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(email.slice(at + 1));
+  }
+  /**
+   * A name as the server keeps it (res27CleanName_: "St.John" gets its space), and whether it has
+   * something in it that the server refuses (res27NameHasLink_): a web or email address, or a phone
+   * number, which would go out in the welcome email (1.7.1, Kevin 12/10/2026). The same patterns as
+   * there, so nobody is stopped here for a name it would take, or let through with one it wouldn't.
+   */
+  var GLUED_INITIAL = /(^|[\s.,("“'‘\/&–-])([a-z\u00c0-\u1fff\u2c00-\ud7ff\uf900-\uffff]|st|ste|sta|dr|mr|mrs|ms|mt|ma|jr|sr)\.(?=[a-z\u00c0-\u1fff\u2c00-\ud7ff\uf900-\uffff](?:[a-z\u00c0-\u1fff\u2c00-\ud7ff\uf900-\uffff]|['’][a-z\u00c0-\u1fff\u2c00-\ud7ff\uf900-\uffff]{2})[a-z\u00c0-\u1fff\u2c00-\ud7ff\uf900-\uffff'’-]*(?:[\s.,)"”–]|$))/gi;
+  var HIDDEN_CHARS = /[\u0080-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb]|\ud82f[\udca0-\udca3]|\ud834[\udd73-\udd7a]|[\udb40-\udb43][\udc00-\udfff]/g;
+  var NAME_LINK = /:\/\/|www\.|@|\b(?:https?|ftp|file|news|tel|sms|callto|mailto|webcal|outlook|onenote|javascript):|\.[a-z\u00c0-\u1fff\u2c00-\ud7ff\uf900-\uffff]{2}|\d\.\d+\.\d/i;
+  var ANY_DIGIT = /[0-9\u0660-\u0669\u06f0-\u06f9\u07c0-\u07c9\u0966-\u096f\u09e6-\u09ef\u0a66-\u0a6f\u0ae6-\u0aef\u0b66-\u0b6f\u0be6-\u0bef\u0c66-\u0c6f\u0ce6-\u0cef\u0d66-\u0d6f\u0de6-\u0def\u0e50-\u0e59\u0ed0-\u0ed9\u0f20-\u0f29\u1040-\u1049\u1090-\u1099\u17e0-\u17e9\u1810-\u1819\u1946-\u194f\u19d0-\u19d9\u1a80-\u1a89\u1a90-\u1a99\u1b50-\u1b59\u1bb0-\u1bb9\u1c40-\u1c49\u1c50-\u1c59\ua620-\ua629\ua8d0-\ua8d9\ua900-\ua909\ua9d0-\ua9d9\ua9f0-\ua9f9\uaa50-\uaa59\uabf0-\uabf9]/g;
+  var NAME_RULE = 'Just a name here: no web links or phone numbers. After a period, add a space, like “St. John”.';
+  function cleanName(v, max) {
+    var tidy = function (t, n) { return String(t === null || t === undefined ? '' : t).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n); };
+    return tidy(tidy(v, 200).replace(GLUED_INITIAL, '$1$2. '), max);
+  }
+  function nameHasLink(name) {
+    var plain = String(name || '').normalize('NFKC').replace(HIDDEN_CHARS, '').replace(/\u3002/g, '.');
+    return NAME_LINK.test(plain) || (plain.match(ANY_DIGIT) || []).length > 6;
+  }
+  /** What's wrong with a name typed at sign-up: `blank` when there's none, the rule when it has a link in it, '' when it's fine. */
+  function nameError(v, max, blank) {
+    var name = cleanName(v, max);
+    return !name ? blank : nameHasLink(name) ? NAME_RULE : '';
   }
   /**
    * An address typed to find an account that's already there (sign-in, Forgot password): the looser
@@ -1699,10 +1723,11 @@
     // to pick). Member or remote, the spouse discount needs the spouse's name.
     // (A gym with a Pay Link has nothing to pick: its PushPress, 1.10.0.)
     if (step === 'payment' && d.memberType === 'remote' && !gymInfo(d.gym).payLink && payMethods(gymInfo(d.gym)).indexOf(d.payment) < 0) e.payment = 'Choose how you’d like to pay.';
-    if (step === 'payment' && d.spouse && gymInfo(d.gym).spouseDiscount && !String(d.spouseName || '').trim()) e.spouseName = 'Enter their name, or choose the regular price.';
+    var bad;
+    if (step === 'payment' && d.spouse && gymInfo(d.gym).spouseDiscount && (bad = nameError(d.spouseName, 60, 'Enter their name, or choose the regular price.'))) e.spouseName = bad;
     if (step === 'about') {
-      if (!String(d.first).trim()) e.first = 'Enter your first name.';
-      if (!String(d.last).trim()) e.last = 'Enter your last name.';
+      if ((bad = nameError(d.first, 40, 'Enter your first name.'))) e.first = bad;
+      if ((bad = nameError(d.last, 40, 'Enter your last name.'))) e.last = bad;
       if (!validEmail(d.email)) e.email = 'Enter a valid email.';
       if (String(S.password).length < 6) e.password = 'Use at least 6 characters.';
       if (!d.shirt) e.shirt = 'Choose a T-Shirt or a Ladies Tank.';
@@ -1820,11 +1845,15 @@
       S.busy = false;
       S.formError = e.message;
       if (e.code === 'exists') { S.emailTaken = true; go('#/join/about'); return; }
+      // A name the server won't take (1.7.1: it has a web link in it): back to where it's typed, then
+      // to Review again. (The About step says so first: only an answer saved before this gets here.)
+      if (e.code === 'name') { S.errors = validateStep('about', d); S.scrollToError = true; S.returnToReview = true; go('#/join/about'); return; }
       if (e.code === 'gym') { go('#/join/gym'); return; }
       // The gym's ways to pay changed since this page loaded: fresh details, and choose again.
       if (d.memberType === 'remote' && /how you’d like to pay/.test(e.message)) { loadConfig(); go('#/join/payment'); return; }
       // The price changed since this page loaded, or the spouse discount needs a name or isn't
       // offered (12/5/2026): the gym's prices fresh, and the price step again.
+      if (e.code === 'spouse') { S.errors = validateStep('payment', d); S.scrollToError = true; }
       if (e.code === 'price' || e.code === 'spouse') { S.returnToReview = true; loadConfig(); go(joinSteps(d).indexOf('payment') >= 0 ? '#/join/payment' : '#/join/review'); return; }
       // The gym's Pay Link came or went since this page loaded (1.10.0): its fresh details, then
       // the price step again (how to pay changed), else Review. (The answers are all still here, and
