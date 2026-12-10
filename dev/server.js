@@ -122,6 +122,7 @@ const EXTRAS = {
     { gym: 'downtown', key: 'open-gym', addOn: 'Extra open-gym sessions', price: 'Free', who: 'Members', summary: 'Two more open-gym hours a week.', notify: 'frontdesk.downtown@example.com' },
     { gym: 'downtown', key: 'massage', addOn: 'Massage, 30 minutes', price: '$45 per session', link: 'https://dev-massage.example.com/book', button: 'Book a massage', summary: 'Book a time with the gym’s massage therapist.' },
     { gym: 'norman', key: 'recovery-pass', addOn: 'Recovery pass (sauna + cold plunge), all 6 weeks', show: false },
+    { gym: 'native', addOn: 'InBody scan', price: 'Included', summary: 'An InBody body-composition scan at Koda Native is included in your challenge.' },
   ],
 };
 

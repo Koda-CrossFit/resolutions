@@ -148,11 +148,13 @@ window.RES27_CONTENT = {
   // with (`recommended` in tracking below); `presetOther` is the Other habit typed in for them.
   // Kevin 12/7/2026: "pre-set based on the goal where people can change it still" (from the
   // habits-by-goal review of 12/6/2026). They can still answer every habit their own way.
+  // `protein`: the goal's own range for the Protein goal, in grams per pound of bodyweight (Kevin
+  // 12/9/2026); a goal without one shows the range for most people who train (proteinGuide).
   goals: [
-    { id: 'performance', label: 'Performance', blurb: 'Train harder, recover faster, set new PRs.', icon: 'bolt', preset: ['protein', 'skill'] },
-    { id: 'muscle', label: 'Muscle Gain', blurb: 'Build strength and lean muscle.', icon: 'dumbbell', preset: ['protein', 'finishers'] },
+    { id: 'performance', label: 'Performance', blurb: 'Train harder, recover faster, set new PRs.', icon: 'bolt', preset: ['protein', 'skill'], protein: [1, 1.3] },
+    { id: 'muscle', label: 'Muscle Gain', blurb: 'Build strength and lean muscle.', icon: 'dumbbell', preset: ['protein', 'finishers'], protein: [1, 1.5] },
     { id: 'fatloss', label: 'Fat Loss', blurb: 'Lose body fat and keep your energy up.', icon: 'flame', preset: ['protein', 'other'], presetOther: '8,000+ steps' },
-    { id: 'health', label: 'General Health', blurb: 'Feel better, sleep better, build habits that last.', icon: 'heart', preset: ['other'], presetOther: '10+ min outside in daylight' },
+    { id: 'health', label: 'General Health', blurb: 'Feel better, sleep better, build habits that last.', icon: 'heart', preset: ['protein', 'hydration', 'other'], presetOther: '10+ min outside in daylight' },
   ],
 
   // Every habit gets a Yes or No at sign-up. These three start on Yes for every goal, and each goal
@@ -284,8 +286,8 @@ window.RES27_CONTENT = {
       'Feeling flat in workouts? Add carbs before you cut anything else.',
     ],
     muscle: [
-      'Aim for about 0.8–1 g of protein per pound of bodyweight each day.',
-      'Spread protein over 3–4 meals of 30–50 g each.',
+      'Aim for about 1–1.5 g of protein per pound of bodyweight each day.',
+      'Spread your protein evenly over 3–4 meals a day.',
       'Muscle needs fuel: don’t fear the extra serving of rice or potatoes.',
       'Add a little weight or one more rep each week.',
       'Muscle is built while you sleep. Get 7–9 hours.',

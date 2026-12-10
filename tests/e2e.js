@@ -104,7 +104,7 @@ const stayLocal = (route) => {
   const landing = await page.textContent('.landing');
   check('landing copy: Community step and the Support and guidance perk',
     /Community/.test(landing) && /Use the Koda community for motivation and accountability/.test(landing) && /Support and guidance/.test(landing) && /Get matched up with a coach for support and guidance throughout the challenge/.test(landing));
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - screen.width);
   check('landing fits a phone with no sideways scroll', overflow <= 0, 'overflow ' + overflow + 'px');
   // Six gyms (11/23/2026), Kevin: "The current website should be Iron View's colors". The plain link is
   // Iron View's page, navy and silver as before; not knowing the visitor's gym, it claims none for them.
@@ -382,11 +382,11 @@ const stayLocal = (route) => {
   await wait(400);
   const oldMissing = await p5.$$eval('.track.is-missing', (els) => els.map((e) => e.dataset.track));
   const needText = await p5.$$eval('.track.is-missing .t-need', (els) => els.length);
-  // (Its goal is General Health, which starts Other on Yes since 12/7/2026: Other comes back on, with
-  // the habit they typed back then.)
+  // (Its goal is General Health, which starts Other on Yes since 12/7/2026, and protein and hydration
+  // since 12/9: Other comes back on, with the habit they typed back then.)
   const oldOther = await habitsOn(p5);
   check('an old saved sign-up asks again about the optional habits, with "Choose Yes or No" on each (its goal’s Other on, with their own habit)',
-    oldMissing.join(',') === 'protein,hydration,skill,mobility,recovery' && needText === 5 && oldOther.h.other.v === 'Y' && oldOther.other === 'a', oldMissing.join(',') + ' / ' + needText + ' / ' + JSON.stringify(oldOther.h.other) + ' ' + oldOther.other);
+    oldMissing.join(',') === 'skill,mobility,recovery' && needText === 3 && yesOf(oldOther) === 'nutrition,workout,sleep,protein,hydration,finishers,other' && oldOther.other === 'a', oldMissing.join(',') + ' / ' + needText + ' / ' + JSON.stringify(oldOther.h.other) + ' ' + oldOther.other);
   await c5.close();
   // A very narrow phone (or zoomed text): the dates wrap instead of losing the year.
   const c6 = await browser.newContext({ viewport: { width: 300, height: 700 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -396,7 +396,7 @@ const stayLocal = (route) => {
   await p6.evaluate(() => document.fonts.ready);
   const narrow = await p6.evaluate(() => {
     const d = document.querySelector('.l-date').getBoundingClientRect();
-    return { right: Math.round(d.right), width: window.innerWidth, overflow: document.documentElement.scrollWidth - window.innerWidth, text: document.querySelector('.l-date').textContent };
+    return { right: Math.round(d.right), width: window.innerWidth, overflow: document.documentElement.scrollWidth - screen.width, text: document.querySelector('.l-date').textContent };
   });
   check('at 300px the date line wraps and keeps the year', narrow.right <= narrow.width && narrow.overflow <= 0 && /2027/.test(narrow.text), JSON.stringify(narrow));
   await p6.screenshot({ path: path.join(OUT, '01b-landing-300px.png') });
@@ -422,7 +422,7 @@ const stayLocal = (route) => {
   await b7.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?beta=1#/'));
   await b7.waitForSelector('.l-beta');
   await b7.evaluate(() => document.fonts.ready);
-  const bland = await b7.evaluate(() => ({ tag: !!document.querySelector('.l-beta-tag'), date: document.querySelector('.l-date').textContent, weeks: document.querySelector('.l-weeks').textContent, note: document.querySelector('.l-beta').textContent, overflow: document.documentElement.scrollWidth - window.innerWidth }));
+  const bland = await b7.evaluate(() => ({ tag: !!document.querySelector('.l-beta-tag'), date: document.querySelector('.l-date').textContent, weeks: document.querySelector('.l-weeks').textContent, note: document.querySelector('.l-beta').textContent, overflow: document.documentElement.scrollWidth - screen.width }));
   const shortDay = (key) => new Date(key + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
   check('beta link: the landing page shows the beta dates, 1 week, and says it is practice',
     bland.tag && bland.date.indexOf(shortDay(yesterday)) >= 0 && bland.date.indexOf(shortDay(shift(yesterday, 6))) >= 0 && /1 week/i.test(bland.weeks) && /practice/.test(bland.note) && /deleted when the beta ends/.test(bland.note) && bland.overflow <= 0, JSON.stringify(bland));
@@ -473,7 +473,7 @@ const stayLocal = (route) => {
     badge: (() => { const b = document.querySelector('.tab [data-od-badge]'); return b && !b.hidden ? b.textContent : ''; })(),
     poster: (document.querySelector('#videoMount .poster') || { getAttribute: () => '' }).getAttribute('style') || '',
     standIn: /Beta: 2026 stand-in video/.test(document.querySelector('#videoMeta').textContent),
-    overflow: document.documentElement.scrollWidth - window.innerWidth,
+    overflow: document.documentElement.scrollWidth - screen.width,
   }));
   check('beta Today: Day 2 of 7, the beta pill', /Beta · Day 2 of 7/.test(bt.pill), bt.pill);
   // Kevin, 11/11: beta accounts are deleted after the beta, so Today says so every day (above Overdue).
@@ -530,7 +530,7 @@ const stayLocal = (route) => {
     rows: Array.from(document.querySelectorAll('.lb-row')).map((r) => ({ text: r.textContent, mine: r.classList.contains('is-mine'), rank: r.querySelector('.lb-rank').textContent })),
     you: document.querySelector('.lb-you').textContent,
     stats: document.querySelectorAll('.lb-stats > div').length,
-    overflow: document.documentElement.scrollWidth - window.innerWidth,
+    overflow: document.documentElement.scrollWidth - screen.width,
   }));
   const allText = JSON.stringify(lb1);
   check('Leaderboard: Iron (with "team iron") 1st, Steel 2nd, yours marked, your place and 4 numbers',
@@ -836,7 +836,7 @@ const stayLocal = (route) => {
     sections: Array.from(document.querySelectorAll('.cb-sec .cb-sec-name b')).map((b) => b.textContent),
     recipes: document.querySelectorAll('.cb-recipe').length,
     meta: document.querySelector('.cb-meta').textContent,
-    overflow: document.documentElement.scrollWidth - window.innerWidth,
+    overflow: document.documentElement.scrollWidth - screen.width,
   }));
   check('Cookbook: the PDF’s six sections with the same titles, 65 recipes', cb.sections.join('|') === 'BREAKFAST|LUNCH|DINNER|SOUPS & CHILI|SNACKS|SIDES' && cb.recipes === 65 && /65 recipes/.test(cb.meta) && cb.overflow <= 0, JSON.stringify(cb));
   await p12.click('#cb-breakfast > summary');
@@ -852,7 +852,7 @@ const stayLocal = (route) => {
     const r = document.querySelector('#cb-breakfast .cb-recipe');
     const img = r.querySelector('.cb-photo img');
     const cap = r.querySelector('.cb-photo figcaption');
-    return { thumbs: document.querySelectorAll('#cb-breakfast .cb-thumb').length, recipes: document.querySelectorAll('#cb-breakfast .cb-recipe').length, hero: img ? [img.naturalWidth, img.getAttribute('alt')] : null, credit: cap ? cap.textContent : '', links: cap ? Array.from(cap.querySelectorAll('a')).map((a) => a.getAttribute('href')) : [], overflow: document.documentElement.scrollWidth - window.innerWidth };
+    return { thumbs: document.querySelectorAll('#cb-breakfast .cb-thumb').length, recipes: document.querySelectorAll('#cb-breakfast .cb-recipe').length, hero: img ? [img.naturalWidth, img.getAttribute('alt')] : null, credit: cap ? cap.textContent : '', links: cap ? Array.from(cap.querySelectorAll('a')).map((a) => a.getAttribute('href')) : [], overflow: document.documentElement.scrollWidth - screen.width };
   });
   // A recipe no photo matched shows its number instead (a wrong or off-plan photo would be worse).
   const cbData = await (await fetch(BASE + '/content/cookbook.json')).json();
@@ -961,7 +961,7 @@ const stayLocal = (route) => {
     badge: getComputedStyle(document.querySelector('.badge-brand')).backgroundColor, logo: document.querySelector('.l-logo span').textContent,
     title: document.querySelector('.l-title').textContent, member: document.querySelector('[data-type="member"] .c-sub').textContent,
     foot: document.querySelector('.l-foot').textContent, docTitle: document.title, theme: document.querySelector('meta[name="theme-color"]').content,
-    remembered: localStorage.getItem('res27.gym'), overflow: document.documentElement.scrollWidth - innerWidth,
+    remembered: localStorage.getItem('res27.gym'), overflow: document.documentElement.scrollWidth - screen.width,
   }));
   check('?gym=okc: OKC’s landing (black and purple, "Koda OKC" in the hero, its address), and the phone remembers OKC',
     okcLanding.gym === 'okc' && okcLanding.brand === '#7c28e6' && okcLanding.badge === 'rgb(124, 40, 230)' && okcLanding.logo === 'Koda CrossFit OKC' && okcLanding.title === 'Koda OKCResolutions 2027' &&
@@ -1074,7 +1074,7 @@ const stayLocal = (route) => {
   const allGyms = await p13.evaluate(() => {
     const rows = Array.from(document.querySelectorAll('.lb-gyms .lb-row'));
     const by = (id) => { const r = document.querySelector('[data-gym-row="' + id + '"]'); return r ? { text: r.textContent, mine: r.classList.contains('is-mine'), rank: r.querySelector('.lb-rank').textContent, dot: !!r.querySelector('.gym-dot') } : null; };
-    return { n: rows.length, order: rows.map((r) => r.dataset.gymRow).join(','), okc: by('okc'), ironview: by('ironview'), tulsa: by('tulsa'), native: by('native'), board: document.querySelector('.lb-gyms').textContent, overflow: document.documentElement.scrollWidth - innerWidth };
+    return { n: rows.length, order: rows.map((r) => r.dataset.gymRow).join(','), okc: by('okc'), ironview: by('ironview'), tulsa: by('tulsa'), native: by('native'), board: document.querySelector('.lb-gyms').textContent, overflow: document.documentElement.scrollWidth - screen.width };
   });
   check('Leaderboard › All gyms: all six with their color dots, ranked by points per person; OKC is yours; under 3 people shows no score',
     allGyms.n === 6 && allGyms.okc && allGyms.okc.mine && /your gym/.test(allGyms.okc.text) && /pts per person/.test(allGyms.okc.text) && allGyms.okc.rank !== '' && allGyms.okc.dot &&
@@ -1186,7 +1186,7 @@ const stayLocal = (route) => {
     await p16.goto(asUrl(shotOf[g], '#/today'));
     await p16.waitForSelector('#checklistCard');
     await wait(700);
-    const seen = await p16.evaluate(() => ({ gym: document.documentElement.dataset.gym, pill: document.querySelector('.topbar .gym-pill').textContent, cut: (() => { const n = document.querySelector('.topbar .brand .name'); return n.scrollWidth > n.clientWidth + 1; })(), overflow: document.documentElement.scrollWidth - innerWidth }));
+    const seen = await p16.evaluate(() => ({ gym: document.documentElement.dataset.gym, pill: document.querySelector('.topbar .gym-pill').textContent, cut: (() => { const n = document.querySelector('.topbar .brand .name'); return n.scrollWidth > n.clientWidth + 1; })(), overflow: document.documentElement.scrollWidth - screen.width }));
     pills.push(g + ':' + seen.gym + ':' + seen.pill + (seen.cut ? ':CUT' : '') + (seen.overflow > 0 ? ':OVERFLOW' : ''));
     await p16.screenshot({ path: path.join(OUT, `gym-${g}-today.png`), fullPage: true });
   }
@@ -1712,17 +1712,19 @@ const stayLocal = (route) => {
   const mp1 = await pmp.evaluate(() => ({ hash: location.hash, h1: document.querySelector('.flow-body h1').textContent, body: document.querySelector('.flow-body').textContent, on: (document.querySelector('[data-act="spouse"].is-on') || { getAttribute: () => null }).getAttribute('data-on'), count: document.querySelector('.flow-count').textContent }));
   check('Iron View member: $99 on the landing tile, then a price step: $99 for 6 weeks, regular price picked, "We’ll charge $99 to the card on file in your Zen Planner account"',
     /Current Koda Member\s*\$99/.test(mpBadge.member) && /\$99/.test(mpBadge.remote) && mp1.hash === '#/join/payment' && mp1.h1 === 'Current Koda Member' && /\$99 for all 6 weeks/.test(mp1.body) &&
-    mp1.on === '0' && /Regular price · \$99/.test(mp1.body) && /Spouse discount · \$49\.50/.test(mp1.body) && /Nothing to pay here/.test(mp1.body) &&
+    mp1.on === '0' && /Is your spouse or family doing it too\?/.test(mp1.body) && /Regular price · \$99Just me, or the first in my family to sign up/.test(mp1.body) && /Spouse or family discount · \$49\.5050% off: my spouse or a family member is signing up at \$99/.test(mp1.body) && /Nothing to pay here/.test(mp1.body) &&
     /We’ll charge \$99 to the card on file in your Zen Planner account\./.test(mp1.body) && /^2 of \d+$/.test(mp1.count), JSON.stringify({ mpBadge, mp1 }));
   await pmp.screenshot({ path: path.join(OUT, 'member-price-step.png'), fullPage: true });
   await pmp.click('[data-act="spouse"][data-on="1"]');
   await pmp.waitForSelector('[data-field="spouseName"]');
   const spouseFocus = await pmp.evaluate(() => document.activeElement && document.activeElement.dataset && document.activeElement.dataset.field);
+  const spouseBox = await pmp.evaluate(() => { const f = document.querySelector('[data-field="spouseName"]').closest('.field'); return f.querySelector('.label').textContent + '|' + (f.querySelector('.hint') || {}).textContent; });
+  check('the name box says whose name, and that everyone else in the family gets the discount', spouseBox === 'Their name|Name the person paying $99. Everyone else in your family gets 50% off.', spouseBox);
   await pmp.click('[data-act="next"]');
   await wait(150);
   const mpErr = await pmp.textContent('.flow-body');
   check('spouse discount: the name box opens with focus, Continue without a name asks for it, and the charge says $49.50',
-    spouseFocus === 'spouseName' && /Enter your spouse’s name, or choose the regular price\./.test(mpErr) && /We’ll charge \$49\.50 to the card on file in your Zen Planner account\./.test(mpErr) && /#\/join\/payment$/.test(pmp.url()), JSON.stringify({ spouseFocus, url: pmp.url() }));
+    spouseFocus === 'spouseName' && /Enter their name, or choose the regular price\./.test(mpErr) && /We’ll charge \$49\.50 to the card on file in your Zen Planner account\./.test(mpErr) && /#\/join\/payment$/.test(pmp.url()), JSON.stringify({ spouseFocus, url: pmp.url() }));
   await pmp.fill('[data-field="spouseName"]', 'Sam Spouse');
   await pmp.screenshot({ path: path.join(OUT, 'member-price-spouse.png'), fullPage: true });
   await pmp.click('[data-act="next"]');
@@ -1745,7 +1747,7 @@ const stayLocal = (route) => {
   await pmp.waitForSelector('.review-sec');
   const mpReview = await pmp.evaluate(() => Array.from(document.querySelectorAll('.review-row')).map((r) => r.textContent).find((t) => /^Joining as/.test(t)) || '');
   check('Review: Current Koda member · $49.50 charged to the card on file in Zen Planner, the spouse discount and the spouse’s name, with Edit',
-    /Current Koda member\$49\.50 · charged to the card on file in your Zen Planner account/.test(mpReview) && /Spouse discount \(50% off\) · spouse: Sam Spouse/.test(mpReview) && /Edit$/.test(mpReview), mpReview);
+    /Current Koda member\$49\.50 · charged to the card on file in your Zen Planner account/.test(mpReview) && /Spouse or family discount \(50% off\) · with Sam Spouse/.test(mpReview) && /Edit$/.test(mpReview), mpReview);
   // (2nd review) Edit Gym, tap OKC (no discount) and Iron View again, Continue: still the discount.
   await pmp.click('[data-act="jump"][data-step="gym"]');
   await pickGym(pmp, 'okc');
@@ -1754,7 +1756,7 @@ const stayLocal = (route) => {
   await pmp.waitForSelector('.review-sec');
   const mpBack = await pmp.evaluate(() => Array.from(document.querySelectorAll('.review-row')).map((r) => r.textContent).find((t) => /^Joining as/.test(t)) || '');
   check('Review → Edit gym → OKC → Iron View → Continue keeps the spouse discount ($49.50, Sam Spouse)',
-    /Current Koda member\$49\.50 · charged/.test(mpBack) && /spouse: Sam Spouse/.test(mpBack), mpBack);
+    /Current Koda member\$49\.50 · charged/.test(mpBack) && /with Sam Spouse/.test(mpBack), mpBack);
   await pmp.click('[data-act="next"]');
   await pmp.waitForSelector('#sheet', { timeout: 15000 });
   const mpSheet = await pmp.textContent('#sheet');
@@ -1772,7 +1774,7 @@ const stayLocal = (route) => {
   await pmp.waitForSelector('.gym-price-note');
   const mpMove = await pmp.textContent('.gym-price-note');
   check('Profile: a Payment card ("Not charged yet", the card on file, the spouse), and picking OKC says nothing would be charged there (not saved)',
-    /PaymentNot charged yet/.test(mpProfile) && /Your \$49\.50 goes on the card on file in your Zen Planner account\. Nothing to pay here\. Spouse discount \(spouse: Sam Spouse\)\./.test(mpProfile) &&
+    /PaymentNot charged yet/.test(mpProfile) && /Your \$49\.50 goes on the card on file in your Zen Planner account\. Nothing to pay here\. Spouse or family discount \(with Sam Spouse\)\./.test(mpProfile) &&
     /Koda OKC doesn’t charge members through this app/.test(mpMove) && (await row('sally.spouse@example.com')).Gym === 'Iron View', JSON.stringify({ mpProfile, mpMove }));
   // Comped (review, 12/5/2026): Paid "comp" is all set, not "Not charged yet", and a move wouldn't
   // change what they owe, so the gym picker shows no price note.
@@ -2039,14 +2041,16 @@ const stayLocal = (route) => {
   await pgBack();
   await pgGoal('health');
   const health = await habitsOn(pg);
-  check('back to General Health: Other "10+ min outside in daylight" on, protein back to unanswered, the No they chose for skill kept',
-    yesOf(health) === 'nutrition,workout,sleep,other' && recOf(health) === 'nutrition,workout,sleep,other' && health.other === '10+ min outside in daylight' && health.h.protein.v === '-' && health.h.skill.v === 'N', JSON.stringify(health));
+  // (Kevin, 12/9/2026: "for general health, recommend hydration as a yes and protein minimum".)
+  check('back to General Health: protein, hydration and Other "10+ min outside in daylight" on (Recommended), the No they chose for skill kept',
+    yesOf(health) === 'nutrition,workout,sleep,protein,hydration,other' && recOf(health) === 'nutrition,workout,sleep,protein,hydration,other' && health.other === '10+ min outside in daylight' && health.h.skill.v === 'N' && /recommend for General Health start on Yes/.test(health.lead), JSON.stringify(health));
+  await pg.screenshot({ path: path.join(OUT, 'habits-general-health.png'), fullPage: true });
   const chipOn = await pg.$$eval('[data-act="idea"][data-target="other"].is-on', (els) => els.map((e) => e.dataset.val));
   check('…and its idea chip is lit', chipOn.join() === '10+ min outside in daylight', chipOn.join());
   await pgBack();
   await pgGoal('fatloss');
   const fat2 = await habitsOn(pg);
-  check('then Fat Loss: protein on and Other "8,000+ steps" (skill still No)', yesOf(fat2) === 'nutrition,workout,sleep,protein,other' && fat2.other === '8,000+ steps' && fat2.h.skill.v === 'N', JSON.stringify(fat2));
+  check('then Fat Loss: hydration back to unanswered, protein on and Other "8,000+ steps" (skill still No)', yesOf(fat2) === 'nutrition,workout,sleep,protein,other' && fat2.h.hydration.v === '-' && fat2.other === '8,000+ steps' && fat2.h.skill.v === 'N', JSON.stringify(fat2));
   // No to Other, then General Health: Other stays No; turned on, it brings that goal's suggestion.
   await pg.click('[data-act="track"][data-id="other"][data-val="0"]');
   await pgBack();
@@ -2068,11 +2072,11 @@ const stayLocal = (route) => {
   await pg.waitForSelector('[data-act="track"]');
   const fat4 = await habitsOn(pg);
   check('…and after a reload', JSON.stringify(fat4.h) === JSON.stringify(fat3.h) && fat4.other === 'Lights out by 10', JSON.stringify(fat4));
-  // …including which ones they answered: protein (never tapped) still follows the goal.
+  // …including which ones they answered: hydration (never tapped) still follows the goal.
   await pgBack();
   await pgGoal('health');
   const health4 = await habitsOn(pg);
-  check('…so after the reload protein (never tapped) still follows the goal: unanswered on General Health', health4.h.protein.v === '-' && health4.h.skill.v === 'N' && health4.other === 'Lights out by 10', JSON.stringify(health4.h));
+  check('…so after the reload hydration (never tapped) still follows the goal: on again for General Health', fat4.h.hydration.v === '-' && health4.h.hydration.v === 'Y' && health4.h.skill.v === 'N' && health4.other === 'Lights out by 10', JSON.stringify(health4.h));
   // Typing over the suggestion, or picking an idea, without tapping Yes: Other is theirs, on Yes.
   await pgStart('Tess', 'tess.goals@example.com');
   await pgGoal('health');
@@ -2102,30 +2106,35 @@ const stayLocal = (route) => {
   const vera = await habitsOn(pg);
   check('a sign-up saved before this keeps its No for protein; Other takes Fat Loss’s "8,000+ steps"; the rest stay unanswered',
     vera.h.protein.v === 'N' && vera.h.other.v === 'Y' && vera.other === '8,000+ steps' && ['hydration', 'finishers', 'skill', 'mobility', 'recovery'].every((k) => vera.h[k].v === '-') && yesOf(vera) === 'nutrition,workout,sleep,other', JSON.stringify(vera.h));
-  // Turning down Fat Loss's Other, then picking Fat Loss again from Review: one tap back to Review.
+  // Turning down General Health's Other, then picking it again from Review: one tap back to Review.
+  // (Its protein and water goals are needed, and asked for, before that.)
   await pgStart('Nora', 'nora.goals@example.com');
-  await pgGoal('fatloss');
-  for (const id of ['hydration', 'finishers', 'skill', 'mobility', 'recovery', 'other']) await pg.click(`[data-act="track"][data-id="${id}"][data-val="0"]`);
+  await pgGoal('health');
+  for (const id of ['finishers', 'skill', 'mobility', 'recovery', 'other']) await pg.click(`[data-act="track"][data-id="${id}"][data-val="0"]`);
   await pg.click('[data-act="next"]');
   await pg.waitForSelector('[data-field="proteinG"]');
   await pg.click('[data-plan="recommended"]');
+  await pg.click('[data-act="next"]');
+  await pg.waitForSelector('[data-field="proteinG"].is-invalid');
+  check('General Health’s protein and water goals both need filling in', !!(await pg.$('[data-field="bodyweight"].is-invalid')) && /#\/join\/details$/.test(pg.url()), pg.url());
   await pg.fill('[data-field="proteinG"]', '110');
+  await pg.fill('[data-field="bodyweight"]', '170');
   await pg.click('[data-act="next"]');
   await pg.waitForSelector('.review-sec, [data-act="next"][data-step="coaches"]');
   if (await pg.$('[data-act="next"][data-step="coaches"]')) await pg.click('[data-act="next"]');
   await pg.waitForSelector('.review-sec');
   await pg.click('[data-act="jump"][data-step="goal"]');
-  await pg.waitForSelector('[data-goal="fatloss"]');
-  await pg.click('[data-goal="fatloss"]');
+  await pg.waitForSelector('[data-goal="health"]');
+  await pg.click('[data-goal="health"]');
   const sameLabel = await pg.textContent('[data-act="next"]');
   await pg.click('[data-act="next"]');
   await pg.waitForSelector('.review-sec');
-  check('Fat Loss with its Other turned down → Review → Fat Loss again → "Back to review" goes straight back', /Back to review/.test(sameLabel) && /#\/join\/review$/.test(pg.url()), sameLabel + ' ' + pg.url());
+  check('General Health with its Other turned down → Review → General Health again → "Back to review" goes straight back', /Back to review/.test(sameLabel) && /#\/join\/review$/.test(pg.url()), sameLabel + ' ' + pg.url());
   // A goal that will change the habits says Continue, not "Back to review"; leaving with the phone's
   // Back and tapping Create my account goes to the habits page with what needs an answer marked.
   await pg.click('[data-act="jump"][data-step="goal"]');
-  await pg.waitForSelector('[data-goal="health"]');
-  await pg.click('[data-goal="health"]');
+  await pg.waitForSelector('[data-goal="fatloss"]');
+  await pg.click('[data-goal="fatloss"]');
   const changeLabel = await pg.textContent('[data-act="next"]');
   check('Review → a goal that changes the habits: the button says Continue', /^\s*Continue\s*$/.test(changeLabel), changeLabel);
   await pg.goBack();
@@ -2137,8 +2146,8 @@ const stayLocal = (route) => {
   await wait(300);
   const noraTrack = await pg.evaluate(() => ({ hash: location.hash, missing: Array.from(document.querySelectorAll('.track.is-missing')).map((e) => e.dataset.track), alert: (document.querySelector('.form-error') || {}).textContent || '', sheet: !!document.querySelector('#sheet') }));
   const noraRow = (await get('/dev/rows?tab=Participants')).filter((r) => r.Email === 'nora.goals@example.com');
-  check('…Create my account with protein left unanswered: no account, the habits page with protein marked',
-    !/Protein 110 g/.test(noraRev) && noraTrack.hash === '#/join/track' && noraTrack.missing.join() === 'protein' && /Choose Yes or No for each habit/.test(noraTrack.alert) && !noraTrack.sheet && noraRow.length === 0, JSON.stringify({ noraTrack, rows: noraRow.length }));
+  check('…Create my account with hydration left unanswered: no account, the habits page with hydration marked',
+    /Protein 110 g/.test(noraRev) && !/Water/.test(noraRev) && noraTrack.hash === '#/join/track' && noraTrack.missing.join() === 'hydration' && /Choose Yes or No for each habit/.test(noraTrack.alert) && !noraTrack.sheet && noraRow.length === 0, JSON.stringify({ noraTrack, rows: noraRow.length }));
   // From Review: a new goal that changes the habits shows the habits page first (Back to review).
   await pgStart('Rhea', 'rhea.goals@example.com');
   await pgGoal('fatloss');
@@ -2153,6 +2162,28 @@ const stayLocal = (route) => {
   await pg.waitForSelector('.review-sec');
   const rv1 = await pg.textContent('.review-sec');
   check('Review lists the Fat Loss habits: protein and 8,000+ steps', /Protein 120 g/.test(rv1) && /8,000\+ steps/.test(rv1), rv1);
+  // Review → Muscle Gain (Other, never tapped, goes back to unanswered) → Back to About → Continue: the
+  // habits page, not Review with a habit unanswered.
+  await pg.click('[data-act="jump"][data-step="goal"]');
+  await pg.waitForSelector('[data-goal="muscle"]');
+  await pg.click('[data-goal="muscle"]');
+  await pg.click('[data-act="back"]');
+  await pg.waitForSelector('[data-field="first"]');
+  await pg.fill('[data-field="password"]', 'koda2027');
+  await pg.click('[data-act="next"]');
+  await pg.waitForSelector('[data-act="track"]');
+  const viaAbout = await habitsOn(pg);
+  await wait(300);
+  const aboutMark = await markedOn(pg);
+  check('a goal changed from Review and left with Back still goes through the habits page (Other unanswered, marked and on screen)',
+    /#\/join\/track$/.test(pg.url()) && viaAbout.h.other.v === '-' && viaAbout.h.protein.v === 'Y' && /recommend for Muscle Gain/.test(viaAbout.lead) &&
+    aboutMark.missing.join() === 'other' && aboutMark.inView, pg.url() + ' ' + JSON.stringify({ other: viaAbout.h.other, aboutMark }));
+  await pgBack();
+  await pg.click('[data-goal="fatloss"]');
+  await pg.click('[data-act="next"]');
+  await pg.waitForSelector('.review-sec');
+  const rv1b = await pg.textContent('.review-sec');
+  check('…and picking Fat Loss again there goes back to Review as it was', rv1b === rv1, rv1b);
   await pg.click('[data-act="jump"][data-step="goal"]');
   await pgGoal('performance');
   const jumped = await pg.evaluate(() => ({ hash: location.hash, next: document.querySelector('[data-act="next"]').textContent }));
@@ -2174,27 +2205,6 @@ const stayLocal = (route) => {
   await pg.click('[data-act="next"]');
   await pg.waitForSelector('.review-sec');
   check('Review → same goal → one tap back to Review', /#\/join\/review$/.test(pg.url()), pg.url());
-  // Review → General Health (protein, never tapped, goes back to unanswered) → Back to About → Continue:
-  // the habits page, not Review with a habit unanswered.
-  await pg.click('[data-act="jump"][data-step="goal"]');
-  await pg.waitForSelector('[data-goal="health"]');
-  await pg.click('[data-goal="health"]');
-  await pg.click('[data-act="back"]');
-  await pg.waitForSelector('[data-field="first"]');
-  await pg.fill('[data-field="password"]', 'koda2027');
-  await pg.click('[data-act="next"]');
-  await pg.waitForSelector('[data-act="track"]');
-  const viaAbout = await habitsOn(pg);
-  await wait(300);
-  const aboutMark = await markedOn(pg);
-  check('a goal changed from Review and left with Back still goes through the habits page (protein unanswered, marked and on screen)',
-    /#\/join\/track$/.test(pg.url()) && viaAbout.h.protein.v === '-' && /recommend for General Health/.test(viaAbout.lead) &&
-    aboutMark.missing.join() === 'protein' && aboutMark.inView, pg.url() + ' ' + JSON.stringify({ protein: viaAbout.h.protein, aboutMark }));
-  await pg.click('[data-act="track"][data-id="protein"][data-val="1"]');
-  await pg.click('[data-act="next"]');
-  await pg.waitForSelector('.review-sec');
-  const rv3 = await pg.textContent('.review-sec');
-  check('…then back to Review with General Health and protein 120 g', /General Health/.test(rv3) && /Protein 120 g/.test(rv3), rv3);
   await pg.click('[data-act="next"]');
   await pg.waitForSelector('#sheet', { timeout: 15000 });
   await pg.click('[data-act="close-sheet"]');
@@ -2209,6 +2219,102 @@ const stayLocal = (route) => {
   const prof = await habitsOn(pg);
   check('Profile: a new main focus leaves the checklist as it was, and Daily checklist marks Muscle Gain’s habits',
     yesOf(prof) === 'nutrition,workout,sleep,protein' && recOf(prof) === 'nutrition,workout,sleep,protein,finishers' && /“Recommended” marks the ones we suggest for Muscle Gain\./.test(prof.lead) && !/start on Yes/.test(prof.lead), JSON.stringify(prof));
+  // (Kevin, 12/9/2026) The details page: the sleep goal is time in bed, the protein range follows the
+  // main focus, and what's coming in the first week (going over the numbers, a macro calculator).
+  const toDetails = async (p, goal) => {
+    for (const id of ['hydration', 'finishers', 'skill', 'mobility', 'recovery', 'other']) await p.click(`[data-act="track"][data-id="${id}"][data-val="0"]`);
+    await p.click('[data-act="track"][data-id="protein"][data-val="1"]');
+    await p.click('[data-act="next"]');
+    await p.waitForSelector('[data-field="proteinG"]');
+    await p.click('[data-plan="macros"]');
+    await p.waitForSelector('[data-field="macros.protein"]');
+  };
+  const cardsOn = (p) => p.evaluate(() => {
+    const card = (h) => { const c = Array.from(document.querySelectorAll('.detail-card')).find((x) => x.querySelector('h3').textContent === h); return c ? c.textContent.replace(/\s+/g, ' ') : ''; };
+    return { plan: card('Your nutrition plan'), sleep: card('Sleep goal'), protein: card('Protein goal'), eg: document.querySelector('[data-field="proteinG"]').placeholder, note: (document.querySelector('.macro-note') || {}).textContent || '', wide: document.documentElement.scrollWidth - screen.width };
+  });
+  const words = {};
+  for (const goal of ['performance', 'fatloss', 'health', 'muscle']) {
+    await pgStart('Wynn', 'wynn.' + goal + '@example.com');
+    await pgGoal(goal);
+    await toDetails(pg, goal);
+    words[goal] = await cardsOn(pg);
+  }
+  const cover = / We’ll cover these numbers at the beginning of the challenge, and you can always adjust yours\./;
+  check('the protein range follows the main focus: Performance 1–1.3 g a pound, Muscle Gain 1–1.5, the others 0.7–1 of goal bodyweight, each with its example',
+    /For Performance, aim for 1–1\.3 g per pound of bodyweight\./.test(words.performance.protein) && /180 lb works out to about 180–235 g a day/.test(words.performance.protein) && words.performance.eg === 'e.g. 180' &&
+    /For Muscle Gain, aim for 1–1\.5 g per pound of bodyweight\./.test(words.muscle.protein) && /180 lb works out to about 180–270 g a day/.test(words.muscle.protein) &&
+    ['fatloss', 'health'].every((g) => /about 0\.7–1 g per pound of your goal bodyweight\./.test(words[g].protein) && /about 125–180 g a day/.test(words[g].protein) && !/aim for 1/.test(words[g].protein)), JSON.stringify(words).slice(0, 1500));
+  check('…and every one says we’ll cover the numbers at the beginning and they can adjust; the sleep goal says time in bed; nothing runs off the screen',
+    Object.values(words).every((w) => cover.test(w.protein) && /This is time in bed, and seven is the minimum\./.test(w.sleep) && w.wide <= 0), JSON.stringify(Object.values(words).map((w) => [w.sleep, w.wide])));
+  check('picking Macros says a macro calculator is coming in the first week, so the numbers can wait',
+    Object.values(words).every((w) => /We’ll give you a macro calculator during the first week\. Already know your numbers\? Add them now, or leave these blank until then\./.test(w.note)), words.muscle.note);
+  await pg.screenshot({ path: path.join(OUT, 'details-muscle-macros.png'), fullPage: true });
+  await pg.click('[data-plan="recommended"]');
+  check('…and only for Macros', !(await pg.$('.macro-note')));
+  await pg.click('[data-plan="macros"]');
+  // 450 g (1.5 g a pound at 300 lb) is fine; 501 isn't.
+  await pg.fill('[data-field="proteinG"]', '501');
+  await pg.click('[data-act="next"]');
+  await pg.waitForSelector('[data-field="proteinG"].is-invalid');
+  const tooMuch = (await cardsOn(pg)).protein;
+  await pg.fill('[data-field="proteinG"]', '450');
+  await pg.click('[data-act="next"]');
+  await pg.waitForSelector('.review-sec, [data-act="next"][data-step="coaches"]');
+  if (await pg.$('[data-act="next"][data-step="coaches"]')) await pg.click('[data-act="next"]');
+  await pg.waitForSelector('.review-sec');
+  if (await pg.$('[data-field="password"]')) await pg.fill('[data-field="password"]', 'koda2027');
+  await get('/dev/time?set=' + encodeURIComponent('2027-01-13T19:30:00-07:00')); // Day 3: the first week
+  await pg.click('[data-act="next"]');
+  await pg.waitForSelector('#sheet', { timeout: 15000 });
+  const wynnSheet = await pg.textContent('#sheet');
+  await pg.click('[data-act="close-sheet"]');
+  await pg.goto(BASE + '/#/today');
+  await pg.waitForFunction(() => /Slept 7\+ hours/.test(document.querySelector('#app').textContent));
+  const wynnToday = await pg.evaluate(() => document.querySelector('#app').textContent.replace(/\s+/g, ' '));
+  await pg.goto(BASE + '/#/nutrition/mine');
+  await pg.waitForSelector('.plan-hero');
+  const wynnPlan = await pg.evaluate(() => document.querySelector('.plan-hero').parentNode.textContent.replace(/\s+/g, ' '));
+  check('501 g of protein is turned down (30 to 500), 450 g signs up; the welcome screen says to check spam; the checklist says Time in bed; the Nutrition tab says the calculator is coming',
+    /Enter your daily protein goal in grams \(30 to 500\)\./.test(tooMuch) && /We sent a welcome email to wynn\.muscle@example\.com\. Don’t see it\? Check your spam folder\./.test(wynnSheet) &&
+    /Slept 7\+ hours ?Time in bed/.test(wynnToday) && /Hit 450 g of protein/.test(wynnToday) && /Add your targets on the Profile tab\. We’ll give you a macro calculator during the first week\./.test(wynnPlan), JSON.stringify({ tooMuch, wynnSheet, wynnToday: wynnToday.slice(0, 700), wynnPlan }));
+  // Asking for help with them: the calculator and a way to ask, not a call nobody was told to make.
+  const helpLine = () => pg.evaluate(() => { const p = document.querySelector('.plan-hero').parentNode.querySelector('p.muted:last-of-type'); return p.textContent + ' [' + Array.from(p.querySelectorAll('a')).map((a) => a.getAttribute('href')).join() + ']'; });
+  await pg.goto(BASE + '/#/edit/track');
+  await pg.waitForSelector('[data-field="macros.wantHelp"]');
+  await pg.check('[data-field="macros.wantHelp"]');
+  await pg.click('[data-act="save-edit"]');
+  await pg.waitForFunction(() => !/#\/edit\//.test(location.hash));
+  await pg.goto(BASE + '/#/nutrition/mine');
+  await pg.waitForSelector('.plan-hero');
+  const help1 = await helpLine();
+  await get('/dev/time?set=' + encodeURIComponent('2027-01-20T19:30:00-07:00'));
+  await pg.reload();
+  await pg.waitForSelector('.plan-hero');
+  const help2 = await helpLine();
+  check('"I’d like help setting my macros": the calculator is coming and where to ask in the first week, just where to ask after it',
+    help1 === 'You asked for help setting your macros. We’ll give you a macro calculator during the first week, and you can ask us a question any time. [#/faqs]' &&
+    help2 === 'You asked for help setting your macros. Ask us a question any time. [#/faqs]', JSON.stringify([help1, help2]));
+  // Someone who joins after the first week isn't promised what it covered.
+  const late = {};
+  for (const [k, at] of [['day7', '2027-01-17T21:00:00-07:00'], ['day8', '2027-01-18T09:00:00-07:00']]) {
+    const cl = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, timezoneId: 'America/Denver' });
+    const pl = watch(await cl.newPage());
+    await pl.clock.setFixedTime(new Date(at));
+    await pl.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=okc#/'));
+    await pl.waitForSelector('[data-type="member"]');
+    await pl.evaluate(() => localStorage.setItem('res27.draft', JSON.stringify({
+      gym: 'okc', memberType: 'member', first: 'Lana', last: 'Late', email: 'lana.late@example.com', shirt: 'tee', size: 'M', goal: 'muscle', plan: 'macros',
+      track: { nutrition: true, workout: true, sleep: true, protein: true, hydration: false, finishers: false, skill: false, mobility: false, recovery: false, other: false },
+      other: [''], coaches: [],
+    })));
+    await pl.goto(BASE + '/?gym=okc&restored=3#/join/details');
+    await pl.waitForSelector('[data-field="proteinG"]');
+    late[k] = await cardsOn(pl);
+    await cl.close();
+  }
+  check('Day 7 still says both; from Day 8 neither the calculator nor “we’ll cover these numbers” is promised, and the range stays',
+    cover.test(late.day7.protein) && late.day7.note && !cover.test(late.day8.protein) && !late.day8.note && /aim for 1–1\.5 g per pound of bodyweight\. You can always adjust it\./.test(late.day8.protein), JSON.stringify(late).slice(0, 1200));
   await cpg.close();
 
   // ---------------------------------------------------------------- screenshots: demo member, light + dark, phone + desktop
@@ -2239,7 +2345,8 @@ const stayLocal = (route) => {
   // Kevin, 12/8/2026: each gym's PushPress link is how people there pay the $99; Downtown, OKC, Norman
   // and Native are one team each, with no coaches to rank; the gyms offer add-ons. The dev world's
   // extras (dev/server.js EXTRAS): Downtown has a Pay Link with a Pay Note, One Team and four add-ons
-  // (one Members-only, one a booking link); Norman a Pay Link, no note and no add-ons. Before Day 1,
+  // (one Members-only, one a booking link); Norman a Pay Link, no note and no add-ons; Native an
+  // included InBody scan and the recovery pass every gym has (1.11.0). Before Day 1,
   // so Today shows the PushPress reminder. Every address here is @example.com.
   await get('/dev/reset?extras=1&at=' + encodeURIComponent('2026-12-20T10:00:00-07:00'));
   await get('/dev/emails?clear=1');
@@ -2301,7 +2408,7 @@ const stayLocal = (route) => {
     leak: /nutrition\.coach@|frontdesk\.downtown@/.test(document.documentElement.innerHTML),
   }));
   check('add-ons step: "Want any extras?" at Koda Downtown, its three request add-ons to pick (Add it, aria-pressed, named for screen readers), More details by id, "Skip — no add-ons"',
-    step.title === 'Want any extras?' && /^Optional extras at Koda Downtown\. Nothing is charged here: we pass your request on when you create your account, and they’ll reach out about details\. You can also add them later from Profile › Add-ons\.$/.test(step.lead) &&
+    step.title === 'Want any extras?' && /^Optional extras at Koda Downtown\. Nothing is charged here: we pass on what you add when you create your account, and they’ll reach out about details\. You can also add them later from Profile › Add-ons\.$/.test(step.lead) &&
     step.toggles.join('|') === 'recovery-pass:false:Add Recovery pass (sauna + cold plunge), all 6 weeks:Add it|nutrition-coaching:false:Add 1-on-1 nutrition coaching:Add it|open-gym:false:Add Extra open-gym sessions:Add it' &&
     step.details.join('|') === 'addon-recovery-pass:More details about Recovery pass (sauna + cold plunge), all 6 weeks|addon-nutrition-coaching:More details about 1-on-1 nutrition coaching' &&
     step.count === '7 of 8' && step.next === 'Skip — no add-ons' && !step.leak, JSON.stringify(step).slice(0, 900));
@@ -2336,9 +2443,9 @@ const stayLocal = (route) => {
   const dana = await row('dana.paylink@example.com');
   const danaReqs = await reqTab('dana.paylink@example.com');
   const danaMail = (await get('/dev/emails')).filter((m) => /Add-on request/.test(m.subject));
-  check('the sign-up on the sheet: Payment PushPress, Price 99, Paid blank; its add-on request row; one email to that add-on’s own Notify Email',
+  check('the sign-up on the sheet: Payment PushPress, Price 99, Paid blank; its add-on request row; an email to that add-on’s own Notify Email, and a copy to the gym’s owner',
     dana.Payment === 'PushPress' && Number(dana.Price) === 99 && String(dana.Paid === undefined || dana.Paid === null ? '' : dana.Paid) === '' && danaReqs.length === 1 && danaReqs[0]['Add-on'] === '1-on-1 nutrition coaching' &&
-    danaMail.length === 1 && danaMail[0].to === 'nutrition.coach@example.com', JSON.stringify({ payment: dana.Payment, price: dana.Price, paid: dana.Paid, requests: danaReqs.length, mails: danaMail.length, toNotify: danaMail.map((m) => m.to === 'nutrition.coach@example.com') }));
+    danaMail.map((m) => m.to).join() === 'nutrition.coach@example.com,hello.downtown@example.com' && !/Just so you know/.test(danaMail[0].htmlBody) && /Just so you know: this also went to the person who runs it, and they’ll reach out to Dana\./.test(danaMail[1].htmlBody), JSON.stringify({ payment: dana.Payment, price: dana.Price, paid: dana.Paid, requests: danaReqs.length, mails: danaMail.length, toNotify: danaMail.map((m) => m.to === 'nutrition.coach@example.com') }));
 
   // (2) Signed in at Downtown before Day 1: Today's PushPress card, the one-team gym, the Profile.
   await p21.click('[data-act="close-sheet"]');
@@ -2416,7 +2523,7 @@ const stayLocal = (route) => {
   await p21.evaluate(() => { location.hash = '#/faqs'; });
   await p21.waitForSelector('.ask-card');
   const askWhere = await p21.textContent('.ask-card p');
-  check('Ask a question at a gym with no coaches: "It goes straight to the Koda Downtown coaches by email."', /^It goes straight to the Koda Downtown coaches by email\. They’ll reply to dana\.paylink@example\.com\.$/.test(askWhere), askWhere);
+  check('Ask a question at a gym with no coaches: "It goes straight to Koda Downtown by email."', /^It goes straight to Koda Downtown by email\. They’ll reply to dana\.paylink@example\.com\.$/.test(askWhere), askWhere);
   // Kevin's PushPress double-pay guard: someone paying by PushPress isn't re-priced by a move.
   await p21.goto(asUrl('dana.paylink@example.com', '#/edit/gym'));
   await p21.waitForSelector('.gym-paid-note');
@@ -2539,6 +2646,60 @@ const stayLocal = (route) => {
   const noelRow = await row('noel.paylink@example.com');
   check('…and then it goes through: Type Member, Payment PushPress, Price 99', noelRow.Type === 'Member' && noelRow.Payment === 'PushPress' && Number(noelRow.Price) === 99, JSON.stringify({ type: noelRow.Type, payment: noelRow.Payment, price: noelRow.Price }));
   await c24.close();
+
+  // (6c) Native includes an InBody scan (Kevin, 12/9/2026: "just write that an inbody scan is included.
+  // Don't say that we'll reach out to set up a time. Don't even have a button"): shown first, with
+  // nothing to tap, at sign-up, on Review and on the Add-ons page; nobody is emailed about it.
+  const c24n = await phone();
+  const p24n = watch(await c24n.newPage());
+  await p24n.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=native#/'));
+  await p24n.waitForSelector('[data-type="member"]');
+  await p24n.click('[data-type="member"]');
+  await gymStep(p24n, 'native');
+  await joinDetails(p24n, 'Nell', 'nell.included@example.com');
+  await p24n.waitForSelector('.addon-incl');
+  const stepCards = () => p24n.evaluate(() => ({
+    lead: document.querySelector('.flow-body .lead').textContent,
+    cards: Array.from(document.querySelectorAll('.flow-body .addon')).map((c) => c.textContent + ' [' + Array.from(c.querySelectorAll('button, a')).map((b) => b.textContent).join() + ']'),
+    tick: !!document.querySelector('.addon-incl .addon-price.is-in svg'), next: document.querySelector('[data-act="next"]').textContent,
+  }));
+  const inc = await stepCards();
+  check('add-ons step at Native: "InBody scan · Included" first, with no button; the recovery pass under it with Add it; Continue, not "Skip — no add-ons"',
+    inc.cards.length === 2 && inc.cards[0] === 'InBody scanIncludedAn InBody body-composition scan at Koda Native is included in your challenge. []' && inc.tick && /^Recovery pass .*\[Add it\]$/.test(inc.cards[1]) && inc.next === 'Continue', JSON.stringify(inc));
+  await p24n.screenshot({ path: path.join(OUT, 'included-01-step.png'), fullPage: true });
+  // A gym with only included extras: nothing to pick, so nothing to skip, and no talk of passing anything on.
+  const onlyIncluded = async (route) => {
+    if (!/"action":"config"/.test(route.request().postData() || '')) return route.fallback();
+    const res = await route.fetch();
+    const data = await res.json();
+    const n = data.config.gyms.filter((g) => g.id === 'native')[0];
+    n.addOns = n.addOns.filter((a) => a.kind === 'included');
+    return route.fulfill({ response: res, json: data });
+  };
+  await p24n.route('**/api', onlyIncluded);
+  await p24n.reload();
+  await p24n.waitForFunction(() => document.querySelectorAll('.flow-body .addon').length === 1);
+  const only = await stepCards();
+  check('…and where that’s all there is: "Optional extras at Koda Native." and Continue, not Skip', only.lead === 'Optional extras at Koda Native.' && only.next === 'Continue' && /^InBody scanIncluded/.test(only.cards[0]), JSON.stringify(only));
+  await p24n.unroute('**/api', onlyIncluded);
+  await p24n.reload();
+  await p24n.waitForFunction(() => document.querySelectorAll('.flow-body .addon').length === 2);
+  await p24n.click('[data-act="next"]');
+  await p24n.waitForSelector('.review-sec');
+  const incRev = await reviewRows(p24n);
+  check('Review: "Add-ons: InBody scan · Included", with nothing said to be sent', incRev.rows['Add-ons'] === 'InBody scan · Included', JSON.stringify(incRev.rows));
+  await p24n.fill('[data-field="password"]', 'koda2027'); // (asked again after the reload)
+  await p24n.click('[data-act="next"]');
+  await p24n.waitForSelector('#sheet', { timeout: 15000 });
+  const incSheet = await p24n.evaluate(() => ({ addons: !!document.querySelector('#sheet .addons-sent'), text: document.getElementById('sheet').textContent }));
+  check('…signed up: no request, no row and no email about it', !incSheet.addons && !/InBody/.test(incSheet.text) && (await reqTab('nell.included@example.com')).length === 0 && !(await get('/dev/emails')).some((m) => /InBody/.test(m.subject + m.htmlBody)), incSheet.text.slice(0, 300));
+  await p24n.click('[data-act="close-sheet"]');
+  await p24n.goto(asUrl('nell.included@example.com', '#/addons'));
+  await p24n.waitForSelector('.addon-list');
+  const incPage = await p24n.evaluate(() => ({ cards: Array.from(document.querySelectorAll('.addon-list .addon')).map((c) => c.textContent + ' [' + c.querySelectorAll('button, a').length + ']'), secs: Array.from(document.querySelectorAll('.addon-sec')).map((h) => h.textContent).join() }));
+  check('Add-ons page: the InBody scan first, only saying it’s included', incPage.secs === 'Extras at Native' && incPage.cards[0] === 'InBody scanIncludedAn InBody body-composition scan at Koda Native is included in your challenge. [0]' && incPage.cards.length === 2 && /\[1\]$/.test(incPage.cards[1]), JSON.stringify(incPage));
+  await p24n.screenshot({ path: path.join(OUT, 'included-02-page.png'), fullPage: true });
+  await c24n.close();
 
   // (7) A remote spot at Downtown doesn't see its Members-only add-on; a member moving to Downtown
   // from Iron View is told its price there and that they're on Team Downtown.

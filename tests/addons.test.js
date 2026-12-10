@@ -4,8 +4,9 @@
  * Add-ons (backend 1.10.0, Kevin 12/8/2026: "Email + list on sheet"): each gym's optional extras on
  * the Add-ons tab, loaded from content/private/addons-2027.json by node dev/live.js addons-load. A
  * request add-on is asked for at sign-up or in the app, goes on the Add-on Requests tab and is
- * emailed to whoever runs it (its Notify Email, else the gym's contact); a link add-on just opens
- * its page. Notify addresses never leave the server.   node --test "tests/*.test.js"
+ * emailed to whoever runs it (its Notify Email, with a copy to the gym's owner; else the owner); a
+ * link add-on just opens its page; an included one is only shown (both 1.11.0, Kevin 12/9/2026).
+ * Notify addresses never leave the server.   node --test "tests/*.test.js"
  */
 
 const test = require('node:test');
@@ -209,7 +210,7 @@ test('each gym’s list: All rows in sheet order, a gym’s own row in its place
 
 /* ------------------------------------------------------------------ signing up with add-ons ---- */
 
-test('sign-up with add-ons: the request rows and the Add-ons cell, then one email per address (requests to the same one together), Notify Email first, else the gym’s Contact Email, else Settings’; the welcome email lists them', () => {
+test('sign-up with add-ons: the request rows and the Add-ons cell, then one email per address (requests to the same one together): each Notify Email, then the gym’s Contact Email with its own and a copy of the rest; a gym with none: Settings’; the welcome email lists them', () => {
   const { gas, post } = loaded({ welcome_email: true });
   const r = joined(post, 'Mia', { addOns: ['recovery-pass', 'nutrition-coaching', 'massage', 'extra-open-gym-sessions', 'body-scan', 'recovery-pass'] });
   assert.deepEqual(r.addOnRequests, [
@@ -227,16 +228,16 @@ test('sign-up with add-ons: the request rows and the Add-ons cell, then one emai
     [id + '|downtown|extra-open-gym-sessions', id, 'Mia Adder', 'mia@example.com', 'Downtown', 'Member', 'Free', 'Sent'],
     [id + '|downtown|body-scan', id, 'Mia Adder', 'mia@example.com', 'Downtown', 'Member', '$25', 'Sent'],
   ]);
-  assert.deepEqual(rows.map((x) => x['Sent To']), [DT_CONTACT + ' (fallback)', NUTRITION, FRONT, DT_CONTACT + ' (fallback)']);
+  assert.deepEqual(rows.map((x) => x['Sent To']), [DT_CONTACT, NUTRITION + ', copy to ' + DT_CONTACT, FRONT + ', copy to ' + DT_CONTACT, DT_CONTACT]);
   assert.equal(row(gas, 'mia@example.com')['Add-ons'], RECOVERY + ' ($99); 1-on-1 nutrition coaching ($125 for 6 weeks); Extra open-gym sessions (Free); InBody scan ($25)');
   assert.deepEqual(r.me.person.addOns.map((a) => [a.key, a.gym, a.at]).sort(), [['body-scan', 'downtown', '2026-12-08'], ['extra-open-gym-sessions', 'downtown', '2026-12-08'], ['nutrition-coaching', 'downtown', '2026-12-08'], ['recovery-pass', 'downtown', '2026-12-08']]);
 
-  // Three emails (the gym's two together), all before the welcome email.
+  // Three emails (the gym's last, its own two and copies of the others together), all before the welcome email.
   const sent = providerMail(gas);
   assert.deepEqual(sent.map((m) => [m.to, m.subject]), [
-    [DT_CONTACT, '[Downtown] Add-on requests (2) · Mia Adder'],
     [NUTRITION, '[Downtown] Add-on request: 1-on-1 nutrition coaching · Mia Adder'],
     [FRONT, '[Downtown] Add-on request: Extra open-gym sessions · Mia Adder'],
+    [DT_CONTACT, '[Downtown] Add-on requests (4) · Mia Adder'],
   ]);
   assert.ok(gas.state.mail.findIndex((m) => m.to === 'mia@example.com') > gas.state.mail.indexOf(sent[2]), 'the welcome email goes last');
   for (const m of sent) {
@@ -245,18 +246,158 @@ test('sign-up with add-ons: the request rows and the Add-ons cell, then one emai
     assert.match(m.htmlBody, /Mia Adder \(mia@example\.com\) at Koda Downtown \(Member\) asked for:/);
     assert.match(m.body, /Reply to this email to reach them\. Please confirm with Mia before billing or booking\./);
   }
-  assert.match(sent[0].body, /- Recovery pass \(sauna \+ cold plunge\), all 6 weeks — \$99\n- InBody scan — \$25/);
-  assert.match(sent[0].body, /Recovery pass \(sauna \+ cold plunge\), all 6 weeks and InBody scan have no Notify Email yet, so this came to you\. It’s also listed on the Add-on Requests tab\./);
-  assert.ok(!/no Notify Email/.test(sent[1].body), 'not on an add-on with its own');
+  assert.match(sent[2].body, /- Recovery pass \(sauna \+ cold plunge\), all 6 weeks — \$99\n- InBody scan — \$25\n- 1-on-1 nutrition coaching — \$125 for 6 weeks\n- Extra open-gym sessions — Free\n/);
+  for (const part of [sent[2].body, sent[2].htmlBody]) assert.match(part, /1-on-1 nutrition coaching and Extra open-gym sessions also went to the people who run them, so those are just so you know\./);
+  for (const m of sent.slice(0, 2)) assert.doesNotMatch(m.body + m.htmlBody, /just so you know|also went/i, 'whoever runs one reads only about theirs');
+  for (const m of sent) assert.doesNotMatch(m.body, /Notify Email|Contact Email|came to you/, 'no sheet talk in an email to a gym');
   const welcome = gas.state.mail.find((m) => m.to === 'mia@example.com').htmlBody;
   assert.match(welcome, /<b>Add-ons you asked for:<\/b><br>Recovery pass \(sauna \+ cold plunge\), all 6 weeks — \$99<br>1-on-1 nutrition coaching — \$125 for 6 weeks/);
-  assert.match(welcome, /Downtown will reach out by email about the details\. To cancel, email hello\.downtown@example\.com\./);
+  assert.match(welcome, /You’ll hear back by email about the details\. To cancel, email hello\.downtown@example\.com\./);
   assert.match(gas.rows('Log').find((l) => l.What === 'Signed up').Detail, / · Downtown · add-ons: Recovery pass .*, InBody scan$/);
 
-  // With no Contact Email at the gym: Settings' contact_email.
+  // With no Contact Email at the gym: Settings' contact_email, and the email says why.
   assert.equal(post({ action: 'adminGymSet', key: ADMIN, gym: 'okc', column: 'Contact Email', value: '' }).ok, true);
   joined(post, 'Ola', { gym: 'okc', addOns: ['recovery-pass'] });
   assert.deepEqual(requests(gas).filter((x) => x.Email === 'ola@example.com').map((x) => x['Sent To']), ['hello@example.com (fallback)']);
+  assert.match(providerMail(gas).find((m) => m.to === 'hello@example.com').body, /Please confirm with Ola before billing or booking\.\nKoda OKC has no working Contact Email on the Gyms tab, so this came to you\. It’s also listed on the Add-on Requests tab\./);
+});
+
+test('a Contact Email typed wrong on the sheet: the app and the gyms list show the address the mail does go to', () => {
+  const { gas, post } = world();
+  const contact = () => post({ action: 'config' }).config.gyms.find((g) => g.id === 'okc').contactEmail;
+  const typed = (value) => setCell(gas, 'Gyms', (r) => r.Gym === 'okc', 'Contact Email', value);
+  for (const value of ['owner@example', 'owner@example.com, front@example.com', 'The Owner <owner@example.com>']) {
+    typed(value);
+    assert.equal(contact(), 'hello@example.com', value);
+  }
+  typed(' Owner@Example.com ');
+  assert.equal(contact(), 'owner@example.com');
+});
+
+/* ------------------------------------------------------------------ the gym owner's copy (1.11.0) ---- */
+
+test('the gym’s owner gets a copy of a request somebody else runs: one of its own, saying so; none when the owner runs it, the gym has no Contact Email, or the person is a Test account', () => {
+  const { gas, post } = loaded();
+  const r = joined(post, 'Mia', { addOns: ['nutrition-coaching'] });
+  assert.deepEqual(r.addOnRequests.map((a) => a.status), ['sent']);
+  const [theirs, copy, more] = providerMail(gas);
+  assert.equal(more, undefined);
+  assert.deepEqual([theirs.to, copy.to, copy.subject, copy.replyTo, copy.name], [NUTRITION, DT_CONTACT, '[Downtown] Add-on request: 1-on-1 nutrition coaching · Mia Adder', 'mia@example.com', 'Koda Downtown Resolutions']);
+  for (const part of [copy.body, copy.htmlBody]) {
+    assert.match(part, /Mia Adder \(mia@example\.com\) at Koda Downtown \(Member\) asked for:/);
+    assert.match(part, /Just so you know: this also went to the person who runs it, and they’ll reach out to Mia\. Replying to this email reaches Mia too\./);
+    assert.doesNotMatch(part, /Please confirm|nutrition\.coach@/, 'nothing for them to do, and no address of whoever runs it');
+  }
+  // Two of them, run by two people: one copy of both.
+  const pat = joined(post, 'Pat', { addOns: ['nutrition-coaching', 'extra-open-gym-sessions'] });
+  const both = providerMail(gas).filter((m) => m.replyTo === 'pat@example.com');
+  assert.deepEqual(both.map((m) => m.to), [NUTRITION, FRONT, DT_CONTACT]);
+  assert.match(both[2].body, /Just so you know: these also went to the people who run them, and they’ll reach out to Pat\./);
+  assert.equal(pat.addOnRequests.length, 2);
+  // From the app later on, the same.
+  const open = post({ action: 'requestAddOn', token: r.token, addOn: 'extra-open-gym-sessions' });
+  assert.equal(open.status, 'sent');
+  assert.deepEqual(providerMail(gas).slice(-2).map((m) => m.to), [FRONT, DT_CONTACT]);
+  assert.equal(requests(gas).find((x) => x.Email === 'mia@example.com' && /open-gym/.test(x.Key))['Sent To'], FRONT + ', copy to ' + DT_CONTACT);
+
+  // The owner runs it: one email, the usual one.
+  assert.equal(post({ action: 'adminGymSet', key: ADMIN, gym: 'downtown', column: 'Contact Email', value: 'Nutrition.Coach@Example.com' }).ok, true);
+  joined(post, 'Own', { addOns: ['nutrition-coaching'] });
+  const own = providerMail(gas).filter((m) => m.replyTo === 'own@example.com');
+  assert.deepEqual(own.map((m) => m.to), [NUTRITION]);
+  assert.match(own[0].body, /Reply to this email to reach them\. Please confirm with Own before billing or booking\./);
+  assert.equal(requests(gas).find((x) => x.Email === 'own@example.com')['Sent To'], NUTRITION);
+  // No Contact Email at the gym: no copy (Settings' contact isn't that gym's owner).
+  assert.equal(post({ action: 'adminGymSet', key: ADMIN, gym: 'downtown', column: 'Contact Email', value: '' }).ok, true);
+  joined(post, 'Non', { addOns: ['nutrition-coaching'] });
+  assert.deepEqual(providerMail(gas).filter((m) => m.replyTo === 'non@example.com').map((m) => m.to), [NUTRITION]);
+  // A Test account's request emails nobody, the owner included.
+  assert.equal(post({ action: 'adminGymSet', key: ADMIN, gym: 'downtown', column: 'Contact Email', value: DT_CONTACT }).ok, true);
+  assert.equal(post({ action: 'adminSetup', key: ADMIN, settings: { beta_start: '2026-12-07', beta_days: 7 } }).ok, true);
+  const before = providerMail(gas).length;
+  const tess = joined(post, 'Tess', { beta: true, addOns: ['nutrition-coaching'] });
+  assert.deepEqual([tess.me.person.type, tess.addOnRequests[0].status, providerMail(gas).length], ['Test', 'test', before]);
+});
+
+test('a copy never gets in the way: the owner hears once whoever runs it has been sent it (a later resend included), and a copy that fails, or one past the hour’s emails, leaves the request Sent', () => {
+  const { gas, post } = loaded();
+  const statusOf = (email) => requests(gas).filter((x) => x.Email === email).map((x) => [x.Emailed, x['Sent To']]);
+  // Whoever runs it couldn't be reached: the owner isn't told they were.
+  gas.state.beforeMail = (mail) => {
+    if (mail.to === NUTRITION) throw new Error('down');
+  };
+  assert.deepEqual(joined(post, 'Mia', { addOns: ['nutrition-coaching'] }).addOnRequests.map((a) => a.status), ['not_sent']);
+  assert.deepEqual(providerMail(gas).map((m) => m.to), []);
+  assert.deepEqual(statusOf('mia@example.com'), [['NOT SENT (see Log)', NUTRITION]]);
+  gas.state.beforeMail = null;
+  const dry = post({ action: 'adminAddOnResend', key: ADMIN, dryRun: true });
+  assert.deepEqual(dry.requests.map((x) => x.to), ['set, copy to gym contact']);
+  const sent = post({ action: 'adminAddOnResend', key: ADMIN, keys: dry.requests.map((x) => x.key) });
+  assert.deepEqual([sent.ok, sent.sent, sent.notSent], [true, 1, 0]);
+  assert.deepEqual(providerMail(gas).map((m) => m.to), [NUTRITION, DT_CONTACT]);
+  assert.deepEqual(statusOf('mia@example.com'), [['Sent', NUTRITION + ', copy to ' + DT_CONTACT]]);
+
+  // The copy fails: the request went out all the same, and Sent To only says what did.
+  gas.state.beforeMail = (mail) => {
+    if (mail.to === DT_CONTACT) throw new Error('down');
+  };
+  assert.deepEqual(joined(post, 'Bo', { addOns: ['nutrition-coaching'] }).addOnRequests.map((a) => a.status), ['sent']);
+  assert.deepEqual(statusOf('bo@example.com'), [['Sent', NUTRITION]]);
+  // (One of the owner's own in the same email does wait for it.)
+  assert.deepEqual(joined(post, 'Cy', { addOns: ['nutrition-coaching', 'body-scan'] }).addOnRequests.map((a) => a.status), ['sent', 'not_sent']);
+  gas.state.beforeMail = null;
+  assert.deepEqual(post({ action: 'adminSummary', key: ADMIN }).addOnUnsent, ['Cy Adder <cy@example.com> · Downtown · InBody scan: NOT SENT (see Log)']);
+
+  // One add-on email left in the hour: it goes to whoever runs it; the owner's own waits, its copy doesn't.
+  gas.run((ctx) => {
+    while (ctx.res27Count_('res27:aomail:' + ctx.res27HourKey_()) < 29) ctx.res27Bump_('res27:aomail:' + ctx.res27HourKey_(), 3700);
+  });
+  assert.deepEqual(joined(post, 'Di', { addOns: ['body-scan', 'nutrition-coaching'] }).addOnRequests.map((a) => a.status), ['held', 'sent']);
+  const di = providerMail(gas).filter((m) => m.replyTo === 'di@example.com');
+  assert.deepEqual(di.map((m) => m.to), [NUTRITION, DT_CONTACT]);
+  assert.doesNotMatch(di[1].body, /InBody/, 'only the copy: the held one goes when it’s resent');
+  assert.match(di[1].body, /Just so you know: this also went to the person who runs it/);
+  assert.deepEqual(statusOf('di@example.com'), [['HELD (hourly limit)', DT_CONTACT], ['Sent', NUTRITION + ', copy to ' + DT_CONTACT]]);
+});
+
+/* ------------------------------------------------------------------ included add-ons (1.11.0) ---- */
+
+test('an add-on priced “Included” (InBody scans at Native and Norman) is only shown: no button, no request, no email; the loader turns down a button or a Notify Email on one', () => {
+  const { gas, post } = world({ welcome_email: true });
+  const SCAN = { gym: 'native', addOn: 'InBody scan', price: 'Included', summary: 'An InBody body-composition scan at Koda Native is included in your challenge.' };
+  const bad = load(post, [Object.assign({ button: 'Request it' }, SCAN), Object.assign({ notify: FRONT }, SCAN, { gym: 'norman' })]);
+  assert.deepEqual([bad.ok, bad.errors], [false, [
+    'row 1: button isn’t for an included add-on (there’s nothing to ask for, so it has none)',
+    'row 2: notify is only for request add-ons (this one is included, so there’s nothing to ask for)',
+  ]]);
+  const rows = [
+    { gym: 'All', key: 'coaching', addOn: 'Nutrition coaching', price: '$125', notify: NUTRITION }, SCAN,
+    { gym: 'norman', addOn: 'InBody scan', price: 'included with your spot' },
+    { gym: 'tulsa', addOn: 'DEXA scan', price: 'Included for new members', link: 'https://dexa.example.com/book' },
+    { gym: 'okc', addOn: 'Towels', price: 'Not included' },
+  ];
+  const dry = load(post, rows, { dryRun: true });
+  assert.deepEqual(dry.byGym.native.list.map((a) => [a.key, a.kind, a.notify]), [['coaching', 'request', 'set'], ['inbody-scan', 'included', '']]);
+  assert.equal(load(post, rows).ok, true);
+  const gym = (id) => post({ action: 'config' }).config.gyms.find((g) => g.id === id).addOns.filter((a) => a.key !== 'coaching').map((a) => [a.kind, a.button, a.link, a.price]);
+  assert.deepEqual(gym('native'), [['included', '', '', 'Included']]);
+  assert.deepEqual(gym('norman'), [['included', '', '', 'included with your spot']]);
+  assert.deepEqual(gym('tulsa'), [['link', 'Learn more', 'https://dexa.example.com/book', 'Included for new members']], 'one with a Link still opens its page');
+  assert.deepEqual(gym('okc'), [['request', 'Request it', '', 'Not included']]);
+
+  // A page from before can still ask for it: nothing is written or sent, and the sign-up isn't refused.
+  const nia = joined(post, 'Nia', { gym: 'native', addOns: ['inbody-scan', 'coaching'] });
+  assert.deepEqual(nia.addOnRequests.map((a) => a.key), ['coaching']);
+  assert.deepEqual(requests(gas).map((x) => x['Add-on']), ['Nutrition coaching']);
+  const ask = post({ action: 'requestAddOn', token: nia.token, addOn: 'inbody-scan' });
+  assert.deepEqual([ask.ok, ask.code], [false, 'addons']);
+  assert.ok(!gas.state.mail.some((m) => /InBody/.test(m.subject + m.body + m.htmlBody)), 'nobody is emailed about it');
+  const s = post({ action: 'adminSummary', key: ADMIN });
+  assert.deepEqual([s.addOnRequests, s.addOnUnsent, s.addOnProblems], [['Native · Nutrition coaching: Nia Adder'], [], []]);
+  const listed = post({ action: 'adminAddOnList', key: ADMIN }).gyms.find((g) => g.id === 'native').addOns;
+  assert.deepEqual(listed.map((a) => [a.key, a.kind, a.notify, a.requests]), [['coaching', 'request', 'set', 1], ['inbody-scan', 'included', '', 0]]);
+  const t = post({ action: 'adminAddOnTest', key: ADMIN, gym: 'native', addOn: 'inbody-scan' });
+  assert.deepEqual([t.ok, t.code, t.error], [false, 'addons', 'That one is included: nothing is emailed for it.']);
 });
 
 test('sign-up add-ons the page shouldn’t have offered (unknown, hidden, members-only for a remote spot, too many) refuse the sign-up with code addons; nothing is written', () => {
@@ -318,7 +459,7 @@ test('an add-on email that fails doesn’t stop the sign-up (NOT SENT, and the n
   const dry = post({ action: 'adminAddOnResend', key: ADMIN, dryRun: true });
   assert.deepEqual(dry.requests.map((x) => [x.name, x.email, x.gym, x.addOn, x.emailed, x.to]), [
     ['Bo Adder', 'bo@example.com', 'downtown', 'InBody scan', 'HELD (hourly limit)', 'gym contact'],
-    ['Zed Adder', 'zed@example.com', 'downtown', '1-on-1 nutrition coaching', 'HELD (hourly limit)', 'set'],
+    ['Zed Adder', 'zed@example.com', 'downtown', '1-on-1 nutrition coaching', 'HELD (hourly limit)', 'set, copy to gym contact'],
   ]);
   assert.equal(post({ action: 'adminAddOnResend', key: ADMIN, keys: [dry.requests[0].key] }).code, 'changed');
   const sent = post({ action: 'adminAddOnResend', key: ADMIN, keys: dry.requests.map((x) => x.key) });
@@ -496,15 +637,19 @@ test('the summary lists requests by gym and add-on (not Test, cancelled or Remov
 
   const list = post({ action: 'adminAddOnList', key: ADMIN });
   assert.deepEqual(list.gyms.find((g) => g.id === 'downtown').addOns.map((a) => [a.key, a.kind, a.notify, a.requests]), [
-    ['recovery-pass', 'request', 'gym contact', 2], ['nutrition-coaching', 'request', 'set', 1], ['extra-open-gym-sessions', 'request', 'set', 0], ['massage', 'link', '', 0], ['body-scan', 'request', 'gym contact', 0],
+    ['recovery-pass', 'request', 'gym contact', 2], ['nutrition-coaching', 'request', 'set, copy to gym contact', 1], ['extra-open-gym-sessions', 'request', 'set, copy to gym contact', 0], ['massage', 'link', '', 0], ['body-scan', 'request', 'gym contact', 0],
   ]);
   assert.deepEqual(list.gyms.find((g) => g.id === 'okc').addOns.map((a) => a.notify), ['settings contact']);
 
   const before = requests(gas).length;
   const t = post({ action: 'adminAddOnTest', key: ADMIN, gym: 'Downtown', addOn: 'nutrition-coaching' });
-  assert.deepEqual(t, { ok: true, gym: 'downtown', addOn: 'nutrition-coaching', name: '1-on-1 nutrition coaching', to: 'set', sent: 1, failed: 0 });
-  const sample = gas.state.mail[gas.state.mail.length - 1];
+  assert.deepEqual(t, { ok: true, gym: 'downtown', addOn: 'nutrition-coaching', name: '1-on-1 nutrition coaching', to: 'set, copy to gym contact', sent: 2, failed: 0 });
+  const [sample, copy] = gas.state.mail.slice(-2);
   assert.deepEqual([sample.to, sample.subject], [NUTRITION, '[TEST] [Downtown] Add-on request: 1-on-1 nutrition coaching · Sample Person']);
+  // The gym's copy is a sample of what its owner gets (1.11.0).
+  assert.deepEqual([copy.to, copy.subject], [DT_CONTACT, sample.subject]);
+  assert.match(copy.body, /^This is a test.*\n\n[\s\S]*Just so you know: this also went to the person who runs it, and they’ll reach out to the person who asked\.$/);
+  assert.doesNotMatch(copy.body, /Please confirm|Sample too|on file/);
   // Its readers run the add-on: plain words, and no promise that a reply reaches a made-up person (1.10.1).
   assert.match(sample.body, /^This is a test, so you can see what a request looks like\. Nobody asked for anything, and there’s nothing to do\./);
   for (const part of [sample.body, sample.htmlBody]) {
@@ -550,5 +695,5 @@ test('privacy: no reply ever carries a Notify Email address (config, me, sign-up
     assert.ok(r.ok !== undefined, JSON.stringify(r).slice(0, 200));
     assert.ok(!SECRET.test(JSON.stringify(r)), 'a notify address in: ' + JSON.stringify(r).slice(0, 300));
   }
-  assert.ok(requests(gas).some((x) => x['Sent To'] === NUTRITION), 'it is on the sheet, where it belongs');
+  assert.ok(requests(gas).some((x) => x['Sent To'] === NUTRITION + ', copy to ' + DT_CONTACT), 'it is on the sheet, where it belongs');
 });

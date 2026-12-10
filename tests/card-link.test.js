@@ -76,7 +76,7 @@ test('one checkout page with both prices (Iron View’s Zen Planner event): $99 
   signUp(post, 'Full');
   signUp(post, 'Half', SPOUSE);
   assert.deepEqual(payBox(mailTo(gas, 'full@example.com')), { text: 'Your $99 remote spot: pay by card (choose the $99 price at checkout). Pay $99 by card Already paid? You’re all set: we’ll mark it in the app.', href: EVENT });
-  assert.deepEqual(payBox(mailTo(gas, 'half@example.com')), { text: 'Your $49.50 remote spot: pay by card (choose the $49.50 price at checkout). Pay $49.50 by card Already paid? You’re all set: we’ll mark it in the app. Spouse discount with Whole Price.', href: EVENT });
+  assert.deepEqual(payBox(mailTo(gas, 'half@example.com')), { text: 'Your $49.50 remote spot: pay by card (choose the $49.50 price at checkout). Pay $49.50 by card Already paid? You’re all set: we’ll mark it in the app. Spouse or family discount with Whole Price.', href: EVENT });
   assert.ok(!/secure link/.test(mailTo(gas, 'full@example.com') + mailTo(gas, 'half@example.com')), 'nobody is told to wait for a link');
   assert.deepEqual(gas.rows('Participants').map((r) => [r.Type, r.Payment, r.Price, r.Paid]), [['Remote', 'Credit Card', 99, ''], ['Remote', 'Credit Card', 49.5, '']]);
   assert.deepEqual(post({ action: 'adminSummary', key: ADMIN }).remoteUnpaid, ['Full Card ($99 Credit Card)', 'Half Card ($49.50 Credit Card, spouse discount: Whole Price)']);
@@ -113,7 +113,7 @@ test('a link of their own for spouses: each goes to theirs, with nothing to choo
   signUp(post, 'Full');
   signUp(post, 'Half', SPOUSE);
   assert.deepEqual(payBox(mailTo(gas, 'full@example.com')), { text: 'Your $99 remote spot: pay by card. Pay $99 by card Already paid? You’re all set: we’ll mark it in the app.', href: EVENT });
-  assert.deepEqual(payBox(mailTo(gas, 'half@example.com')), { text: 'Your $49.50 remote spot: pay by card. Pay $49.50 by card Already paid? You’re all set: we’ll mark it in the app. Spouse discount with Whole Price.', href: OTHER });
+  assert.deepEqual(payBox(mailTo(gas, 'half@example.com')), { text: 'Your $49.50 remote spot: pay by card. Pay $49.50 by card Already paid? You’re all set: we’ll mark it in the app. Spouse or family discount with Whole Price.', href: OTHER });
 });
 
 test('only one of the two links set: the other person waits for a secure link by email, never sent to the wrong price', () => {

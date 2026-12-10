@@ -44,6 +44,26 @@
   }
   /** The Other habit typed in for this goal ('' for a goal with none). */
   function presetOtherText(goal) { var g = goalInfo(goal); return g && presetOn(goal, 'other') ? String(g.presetOther || '') : ''; }
+  /**
+   * The Protein goal's range and example for a main focus (Kevin 12/9/2026): Performance and Muscle
+   * Gain have their own, per pound of bodyweight (content.js `protein`); the others get the range for
+   * most people who train, per pound of goal bodyweight.
+   */
+  function proteinGuide(goal) {
+    var g = goalInfo(goal), r = g && g.protein;
+    if (!r) return { aim: 'A good target for most people who train is about 0.7–1 g per pound of your goal bodyweight.', example: 'Example: a 180-lb goal works out to about 125–180 g a day.', eg: 140 };
+    var grams = r.map(function (x) { return Math.round(180 * x / 5) * 5; });
+    return { aim: 'For ' + g.label + ', aim for ' + r.join('–') + ' g per pound of bodyweight.', example: 'Example: 180 lb works out to about ' + grams.join('–') + ' g a day.', eg: grams[0] };
+  }
+  /**
+   * Whether the challenge's first week is still ahead or under way. What we say is coming then (the
+   * macro calculator, going over the protein numbers: Kevin 12/9/2026) isn't said to someone who
+   * joins, or edits their checklist, later.
+   */
+  function firstWeekOpen() {
+    var p = S.me && S.me.program;
+    return diffDays(p ? p.start : S.config.startDate || '2027-01-11', p ? p.today : mountainToday()) < 7;
+  }
   function planInfo(id) { return C.plans.filter(function (x) { return x.id === id; })[0] || null; }
   function trackInfo(id) { return C.tracking.filter(function (x) { return x.id === id; })[0] || null; }
   /**
@@ -168,29 +188,33 @@
   /** A link the page may use: https only, no spaces or quotes ('' otherwise). */
   function httpsOnly(v) { var s = String(v || '').trim(); return /^https:\/\/[^\s"'<>]+$/i.test(s) ? s : ''; }
   /**
-   * A gym's add-ons as the page uses them (1.10.0): a request one (sent on to the gym) or a link one
-   * (booked on another site). A link add-on whose link isn't https is left out, never turned into a
-   * request; Who is Everyone unless it says Members.
+   * A gym's add-ons as the page uses them (1.10.0): a request one (sent on to the gym), a link one
+   * (booked on another site) or one that's included (1.11.0: only shown, with no button). A link
+   * add-on whose link isn't https is left out, never turned into a request; Who is Everyone unless it
+   * says Members.
    */
   function cleanAddOns(list) {
     return (Array.isArray(list) ? list : []).filter(function (a) {
       return a && typeof a.key === 'string' && /^[a-z0-9-]{1,60}$/.test(a.key) && String(a.name || '').trim();
     }).map(function (a) {
-      var kind = a.kind === 'link' ? 'link' : 'request';
+      var kind = a.kind === 'link' || a.kind === 'included' ? a.kind : 'request';
       return {
         key: a.key, name: String(a.name).trim(), price: String(a.price || '').trim(), who: a.who === 'Members' ? 'Members' : 'Everyone',
         link: kind === 'link' ? httpsOnly(a.link) : '', kind: kind,
-        button: String(a.button || '').trim() || (kind === 'link' ? 'Learn more' : 'Request it'),
+        button: kind === 'included' ? '' : String(a.button || '').trim() || (kind === 'link' ? 'Learn more' : 'Request it'),
         summary: String(a.summary || '').trim(),
         details: (Array.isArray(a.details) ? a.details : []).map(function (x) { return String(x || '').trim(); }).filter(Boolean).slice(0, 8),
       };
-    }).filter(function (a) { return a.kind === 'request' || a.link; });
+    }).filter(function (a) { return a.kind !== 'link' || a.link; });
   }
-  /** The add-ons someone of this type can see at a gym: Members-only ones are hidden from Remote people. */
+  /** The add-ons someone of this type can see at a gym, included ones first: Members-only ones are hidden from Remote people. */
   function addOnsFor(g, type) {
     var remote = type === 'remote' || type === 'Remote';
-    return g.addOns.filter(function (a) { return !(remote && a.who === 'Members'); });
+    var seen = g.addOns.filter(function (a) { return !(remote && a.who === 'Members'); });
+    return seen.filter(isIncluded).concat(seen.filter(function (a) { return !isIncluded(a); }));
   }
+  /** An add-on that comes with the challenge (Kevin, 12/9/2026: "just write that an inbody scan is included"). */
+  function isIncluded(a) { return a.kind === 'included'; }
   // The most add-ons one sign-up can ask for: the server's RES27_ADDON_PICKS (it refuses more with
   // code 'addons', which would send them back to the step again and again: review, 12/8/2026).
   var ADDON_PICKS = 10;
@@ -1232,7 +1256,13 @@
     else if (step === 'track') body = stepTrack(d);
     else if (step === 'details') body = stepDetails(d);
     else if (step === 'coaches') { body = stepCoaches(d); nextLabel = d.coaches.length ? 'Continue' : 'Skip — no preference'; }
-    else if (step === 'addons') { body = stepAddOns(d); nextLabel = pickedAddOns(d).length ? 'Continue' : 'Skip — no add-ons'; }
+    else if (step === 'addons') {
+      // ("Skip — no add-ons" under an included one would read as giving it up, and with nothing to pick
+      // there's nothing to skip.)
+      var offered = addOnsFor(gymInfo(d.gym), d.memberType);
+      body = stepAddOns(d);
+      nextLabel = pickedAddOns(d).length || offered.some(isIncluded) || !offered.some(function (a) { return a.kind === 'request'; }) ? 'Continue' : 'Skip — no add-ons';
+    }
     else if (step === 'review') { body = stepReview(d); nextLabel = 'Create my account'; S.returnToReview = false; }
     // (Plain Continue when it will show the habits first: a new goal changed them, or one needs an answer.)
     if (S.returnToReview && step !== 'review' && !habitsFirst(step, d)) nextLabel = 'Back to review';
@@ -1244,8 +1274,9 @@
 
   /**
    * The spouse discount (Kevin, 12/5/2026: "spouses get 50% off", $49.50 at Iron View), at a gym that
-   * offers one: the regular price, or the discount with the spouse's name. One of a couple pays the
-   * full price and the other picks the discount.
+   * offers one: the regular price, or the discount with the name of who's paying it. It's for a
+   * spouse or anyone in the family, as Iron View's Zen Planner event says (Kevin, 12/9/2026): the
+   * first to sign up pays the full price and the others pick the discount.
    */
   function spouseChoice(d, g) {
     if (!g.spouseDiscount) return '';
@@ -1254,13 +1285,13 @@
       var is = on === val;
       return '<button class="option' + (is ? ' is-on' : '') + '" data-act="spouse" data-on="' + (val ? '1' : '0') + '" aria-pressed="' + is + '"><span class="o-icon">' + icon(ic) + '</span><span class="o-text"><span class="o-title">' + esc(title) + '</span><span class="o-sub">' + esc(sub) + '</span></span><span class="radio"></span></button>';
     };
-    return '<div class="kicker" style="margin-bottom:10px">Is your spouse doing it too?</div>' +
+    return '<div class="kicker" style="margin-bottom:10px">Is your spouse or family doing it too?</div>' +
       '<div class="option-list spouse-list">' +
-        opt(false, 'Regular price · ' + full, 'Just me, or my spouse is taking the discount', 'user') +
-        opt(true, 'Spouse discount · ' + less, g.spouseDiscount + '% off: my spouse is signing up too, at ' + full, 'users') +
+        opt(false, 'Regular price · ' + full, 'Just me, or the first in my family to sign up', 'user') +
+        opt(true, 'Spouse or family discount · ' + less, g.spouseDiscount + '% off: my spouse or a family member is signing up at ' + full, 'users') +
       '</div>' +
-      (on ? '<label class="field" style="margin-top:14px"><span class="label">Your spouse’s name</span><input class="input' + (S.errors.spouseName ? ' is-invalid' : '') + '" data-field="spouseName" value="' + esc(d.spouseName) + '" autocomplete="off" autocapitalize="words" maxlength="60" placeholder="First and last name">' +
-        (S.errors.spouseName ? fieldErr('spouseName') : '<span class="hint">One of you pays ' + esc(full) + ' and the other gets ' + esc(g.spouseDiscount) + '% off, so only one of you picks this.</span>') + '</label>' : '');
+      (on ? '<label class="field" style="margin-top:14px"><span class="label">Their name</span><input class="input' + (S.errors.spouseName ? ' is-invalid' : '') + '" data-field="spouseName" value="' + esc(d.spouseName) + '" autocomplete="off" autocapitalize="words" maxlength="60" placeholder="First and last name">' +
+        (S.errors.spouseName ? fieldErr('spouseName') : '<span class="hint">Name the person paying ' + esc(full) + '. Everyone else in your family gets ' + esc(g.spouseDiscount) + '% off.</span>') + '</label>' : '');
   }
 
   function stepPayment(d) {
@@ -1416,12 +1447,13 @@
    * The sign-up's Add-ons step (1.10.0, Kevin 12/8/2026: the gyms' optional extras). Request ones
    * can be picked: they're sent on when the account is made, and nothing is charged here. Link ones
    * are only listed, to book after joining: no link out of the sign-up halfway through (design
-   * review, 12/8/2026).
+   * review, 12/8/2026). What the gym includes is listed first, with nothing to tap (12/9/2026).
    */
   function stepAddOns(d) {
     var g = gymInfo(d.gym), list = addOnsFor(g, d.memberType), picked = d.addOns || [];
-    var asks = list.filter(function (a) { return a.kind === 'request'; }), links = list.filter(function (a) { return a.kind === 'link'; });
-    return '<h1>Want any extras?</h1><p class="lead">Optional extras at ' + esc(g.name) + '. Nothing is charged here: we pass your request on when you create your account, and they’ll reach out about details. You can also add them later from Profile › Add-ons.</p>' +
+    var asks = list.filter(function (a) { return a.kind === 'request'; }), links = list.filter(function (a) { return a.kind === 'link'; }), included = list.filter(isIncluded);
+    return '<h1>Want any extras?</h1><p class="lead">Optional extras at ' + esc(g.name) + '.' + (asks.length ? ' Nothing is charged here: we pass on what you add when you create your account, and they’ll reach out about details. You can also add them later from Profile › Add-ons.' : '') + '</p>' +
+      (included.length ? '<div class="addon-list addon-incl">' + included.map(function (a) { return '<div class="card addon">' + addOnHead(a, 'h2') + addOnDetails(a) + '</div>'; }).join('') + '</div>' : '') +
       (asks.length ? '<div class="addon-list">' + asks.map(function (a) {
         var on = picked.indexOf(a.key) >= 0;
         return '<div class="card addon' + (on ? ' is-on' : '') + '">' + addOnHead(a, 'h2') + addOnDetails(a) +
@@ -1433,7 +1465,7 @@
   }
   /** An add-on's name and price, then its one-line summary. */
   function addOnHead(a, tag) {
-    return '<div class="addon-head"><' + tag + ' class="addon-name">' + esc(a.name) + '</' + tag + '>' + (a.price ? '<span class="addon-price">' + esc(a.price) + '</span>' : '') + '</div>' +
+    return '<div class="addon-head"><' + tag + ' class="addon-name">' + esc(a.name) + '</' + tag + '>' + (a.price ? '<span class="addon-price' + (isIncluded(a) ? ' is-in">' + icon('check', 'ico-sm') : '">') + esc(a.price) + '</span>' : '') + '</div>' +
       (a.summary ? '<p class="addon-sum">' + esc(a.summary) + '</p>' : '');
   }
   /** "More details" (the add-on's name for screen readers), with its lines as a list. Its id keeps it open through a repaint. */
@@ -1515,7 +1547,8 @@
     var t = d.track, parts = [];
     if (t.nutrition) {
       var macros = d.plan === 'macros'
-        ? '<div class="row-4" style="margin-top:14px">' + [['protein', 'Protein (g)'], ['carbs', 'Carbs (g)'], ['fat', 'Fat (g)'], ['calories', 'Calories']].map(function (m) {
+        ? (firstWeekOpen() ? '<div class="note macro-note" style="margin-top:14px">' + icon('info', 'ico-sm') + ' We’ll give you a macro calculator during the first week. Already know your numbers? Add them now, or leave these blank until then.</div>' : '') +
+          '<div class="row-4" style="margin-top:14px">' + [['protein', 'Protein (g)'], ['carbs', 'Carbs (g)'], ['fat', 'Fat (g)'], ['calories', 'Calories']].map(function (m) {
             return '<label class="field" style="margin:0"><span class="label">' + m[1] + '</span><input class="input" inputmode="numeric" data-field="macros.' + m[0] + '" value="' + esc(d.macros[m[0]]) + '" placeholder="optional"></label>';
           }).join('') + '</div><label class="check-line" style="margin-top:12px"><input type="checkbox" data-field="macros.wantHelp"' + (d.macros.wantHelp ? ' checked' : '') + '><span>I’d like help setting my macros</span></label>'
         : '';
@@ -1527,13 +1560,14 @@
         }).join('') + '</div>' + fieldErr('plan') + macros + other + '</section>');
     }
     if (t.sleep) {
-      parts.push('<section class="card detail-card"><h3>' + icon('moon') + 'Sleep goal</h3><p class="lead-sm">How many hours a night are you aiming for? Seven is the minimum.</p><div class="chips">' +
+      parts.push('<section class="card detail-card"><h3>' + icon('moon') + 'Sleep goal</h3><p class="lead-sm">How many hours a night are you aiming for? This is time in bed, and seven is the minimum.</p><div class="chips">' +
         sleepChoices().map(function (h) { return '<button class="chip' + (Number(d.sleepHours) === h ? ' is-on' : '') + '" data-act="sleep" data-val="' + h + '">' + h + (h === 9 ? '+' : '') + ' hrs</button>'; }).join('') + '</div></section>');
     }
     if (t.protein) {
-      parts.push('<section class="card detail-card"><h3>' + icon('protein') + 'Protein goal</h3><p class="lead-sm">Your daily minimum, in grams. A good target for most people who train is about 0.7–1 g per pound of your goal bodyweight.</p>' +
-        '<label class="field" style="margin:0"><span class="label">Grams of protein a day</span><input class="input' + (S.errors.proteinG ? ' is-invalid' : '') + '" inputmode="numeric" data-field="proteinG" value="' + esc(d.proteinG || '') + '" placeholder="e.g. 140" maxlength="3">' +
-        (S.errors.proteinG ? fieldErr('proteinG') : '<span class="hint">Example: a 180-lb goal works out to about 125–180 g a day.</span>') + '</label></section>');
+      var guide = proteinGuide(d.goal);
+      parts.push('<section class="card detail-card"><h3>' + icon('protein') + 'Protein goal</h3><p class="lead-sm">Your daily minimum, in grams. ' + esc(guide.aim) + (firstWeekOpen() ? ' We’ll cover these numbers at the beginning of the challenge, and you can always adjust yours.' : ' You can always adjust it.') + '</p>' +
+        '<label class="field" style="margin:0"><span class="label">Grams of protein a day</span><input class="input' + (S.errors.proteinG ? ' is-invalid' : '') + '" inputmode="numeric" data-field="proteinG" value="' + esc(d.proteinG || '') + '" placeholder="e.g. ' + guide.eg + '" maxlength="3">' +
+        (S.errors.proteinG ? fieldErr('proteinG') : '<span class="hint">' + esc(guide.example) + '</span>') + '</label></section>');
     }
     if (t.hydration) {
       var calc = d.bodyweight && Number(d.bodyweight) > 50 ? Math.round(Number(d.bodyweight) / 2) : 0;
@@ -1625,7 +1659,7 @@
     // on file there; a spouse sees the discount and who they named. In a beta nobody is charged, so
     // neither one shows a price (as the price step says: "Beta test: nothing to pay").
     var spouse = spouseOn(d, g), due = priceFor(g, d.memberType, spouse);
-    var spouseSub = spouse && !beta ? '<span class="sub">Spouse discount (' + esc(g.spouseDiscount) + '% off) · spouse: ' + esc(String(d.spouseName || '').trim()) + '</span>' : '';
+    var spouseSub = spouse && !beta ? '<span class="sub">Spouse or family discount (' + esc(g.spouseDiscount) + '% off) · with ' + esc(String(d.spouseName || '').trim()) + '</span>' : '';
     // At a gym with a Pay Link (1.10.0): paid in its PushPress, with the gym's Pay Note under it.
     var ppNote = g.payLink && g.payNote ? '<span class="sub pay-note">' + esc(g.payNote) + '</span>' : '';
     var joining = d.memberType === 'remote' && beta ? 'Remote participant<span class="sub">Beta test: nothing to pay</span>'
@@ -1647,8 +1681,8 @@
     if (g.coaches.length) rows.push(['Coaches', d.coaches.length ? d.coaches.map(function (x, i) { return (i + 1) + '. ' + esc(x); }).join('<br>') : 'No preference', 'coaches']);
     // (The gym's add-ons, when it has a step for them: 1.10.0.)
     if (joinSteps(d).indexOf('addons') >= 0) {
-      var extras = pickedAddOns(d);
-      rows.push(['Add-ons', extras.length ? extras.map(function (a) { return esc(a.name) + (a.price ? ' · ' + esc(a.price) : ''); }).join('<br>') + '<span class="sub">Sent when you create your account. Nothing is charged here.</span>' : 'None', 'addons']);
+      var extras = pickedAddOns(d), shown = addOnsFor(g, d.memberType).filter(isIncluded).concat(extras);
+      rows.push(['Add-ons', shown.length ? shown.map(function (a) { return esc(a.name) + (a.price ? ' · ' + esc(a.price) : ''); }).join('<br>') + (extras.length ? '<span class="sub">Sent when you create your account. Nothing is charged here.</span>' : '') : 'None', 'addons']);
     }
     return '<h1>Look good?</h1><p class="lead">' + (g.coaches.length ? 'You can change your checklist, coaches and shirt any time after you join.' : 'You can change your checklist and shirt any time after you join.') + '</p>' +
       '<div class="card review-sec">' + rows.map(function (r) {
@@ -1665,7 +1699,7 @@
     // to pick). Member or remote, the spouse discount needs the spouse's name.
     // (A gym with a Pay Link has nothing to pick: its PushPress, 1.10.0.)
     if (step === 'payment' && d.memberType === 'remote' && !gymInfo(d.gym).payLink && payMethods(gymInfo(d.gym)).indexOf(d.payment) < 0) e.payment = 'Choose how you’d like to pay.';
-    if (step === 'payment' && d.spouse && gymInfo(d.gym).spouseDiscount && !String(d.spouseName || '').trim()) e.spouseName = 'Enter your spouse’s name, or choose the regular price.';
+    if (step === 'payment' && d.spouse && gymInfo(d.gym).spouseDiscount && !String(d.spouseName || '').trim()) e.spouseName = 'Enter their name, or choose the regular price.';
     if (step === 'about') {
       if (!String(d.first).trim()) e.first = 'Enter your first name.';
       if (!String(d.last).trim()) e.last = 'Enter your last name.';
@@ -1688,7 +1722,7 @@
       var grams = Number(d.proteinG);
       if (t.nutrition && !d.plan) e.plan = 'Choose your nutrition plan.';
       if (t.nutrition && d.plan === 'other' && !String(d.planOther).trim()) e.planOther = 'Tell us a little about your plan.';
-      if (t.protein && !(grams >= 30 && grams <= 400)) e.proteinG = 'Enter your daily protein goal in grams (30 to 400).';
+      if (t.protein && !(grams >= 30 && grams <= 500)) e.proteinG = 'Enter your daily protein goal in grams (30 to 500).';
       if (t.hydration && hydrationOz(d) < 24) e.hydrationOz = d.hydrationMode === 'custom' ? 'Enter your daily goal in ounces.' : 'Enter your bodyweight to set your goal.';
       if (t.skill && !String(d.skill).trim()) e.skill = 'Name the skill you’ll work on.';
       if (t.mobility && !String(d.mobility).trim()) e.mobility = 'Name the area you’ll work on.';
@@ -1884,7 +1918,7 @@
         '<span class="pp-already">Already paid in PushPress? You\u2019re all set.</span></span></div>';
     }
     return '<div class="grab"></div><div class="center" style="margin-bottom:8px"><span class="avatar avatar-lg" style="margin:0 auto 12px">' + icon('check', 'ico-lg') + '</span></div>' +
-      '<h2 class="center">You\u2019re in, ' + esc(p.first) + '!</h2><p class="muted center" style="margin:0 0 18px">' + esc(when) + ' ' + (emailed ? 'We sent a welcome email to ' + esc(p.email) + '.' : 'Bookmark this page so you can find it again.') + '</p>' + pay + addOnsSent(reply, g) +
+      '<h2 class="center">You\u2019re in, ' + esc(p.first) + '!</h2><p class="muted center" style="margin:0 0 18px">' + esc(when) + ' ' + (emailed ? 'We sent a welcome email to ' + esc(p.email) + '. Don’t see it? Check your spam folder.' : 'Bookmark this page so you can find it again.') + '</p>' + pay + addOnsSent(reply, g) +
       '<div class="note" style="margin-bottom:16px"><b>Tip:</b> add this app to your home screen so it\u2019s one tap away. Sign in once there and it remembers you.</div>' +
       '<button class="btn btn-primary btn-block" data-act="close-sheet">Let\u2019s go</button>';
   }
@@ -2284,7 +2318,7 @@
     var settled = person.paid && person.payState && person.payState !== 'paid';
     var pay = person.type === 'Remote' && !person.paid
       ? '<div class="callout callout-warn" style="margin-top:16px">' + icon('info') + '<span><b style="color:inherit">Payment pending.</b> ' + esc(payPendingText(person)) +
-        (payBtn ? '<span style="display:block;margin-top:10px">' + payBtn + '</span>' : '') + '</span></div>'
+        (payBtn ? '<span style="display:block;margin-top:10px">' + payBtn + '</span>' : '') + cardNoteHtml(person, gymInfo(person.gym)) + '</span></div>'
       : person.type === 'Remote' && settled ? '<div class="callout callout-good" style="margin-top:16px">' + icon('check') + '<span><b style="color:inherit">You’re all set.</b> Nothing to pay for your remote spot.</span></div>'
       : (person.type === 'Remote' ? '<div class="callout callout-good" style="margin-top:16px">' + icon('check') + '<span><b style="color:inherit">Payment received.</b> You’re all set.</span></div>' : '');
     // A gym with a Pay Link (1.10.0 design review, 12/8/2026): member or remote, a reminder to pay in
@@ -2732,7 +2766,9 @@
 
   function macrosLine(m) {
     var parts = [['Protein', m.protein, 'g'], ['Carbs', m.carbs, 'g'], ['Fat', m.fat, 'g'], ['Calories', m.calories, '']].filter(function (x) { return x[1]; });
-    if (!parts.length) return '<p class="muted" style="margin:14px 0 0;font-size:14px">' + (m.wantHelp ? 'You asked for help setting your macros — your coach will reach out.' : 'Add your targets on the Profile tab.') + '</p>';
+    if (!parts.length) return '<p class="muted" style="margin:14px 0 0;font-size:14px">' + (m.wantHelp
+      ? 'You asked for help setting your macros. ' + (firstWeekOpen() ? 'We’ll give you a macro calculator during the first week, and you can <a href="#/faqs">ask us a question</a> any time.' : '<a href="#/faqs">Ask us a question</a> any time.')
+      : 'Add your targets on the Profile tab.' + (firstWeekOpen() ? ' We’ll give you a macro calculator during the first week.' : '')) + '</p>';
     return '<div class="stats" style="margin-top:16px">' + parts.map(function (x) { return '<div class="card stat" style="box-shadow:none"><div class="k">' + x[0] + '</div><div class="v">' + esc(x[1]) + '<small>' + x[2] + '</small></div></div>'; }).join('') + '</div>';
   }
 
@@ -2965,11 +3001,11 @@
     // (12/5/2026 review) Settled some other way than TRUE (comp, a date: payState 'settled', or n/a)
     // is "All set": nothing to pay, without saying it was paid. The spouse line only while it's a
     // discount (the name stays on the row through a move to a gym without one).
-    var spouseLine = p.spouse && (p.spouseApplied === undefined || p.spouseApplied) ? ' Spouse discount (spouse: ' + p.spouse + ').' : '';
+    var spouseLine = p.spouse && (p.spouseApplied === undefined || p.spouseApplied) ? ' Spouse or family discount (with ' + p.spouse + ').' : '';
     var settled = p.paid && p.payState && p.payState !== 'paid';
     var payment = p.type === 'Remote' ? '<section class="card" style="margin-top:16px"><div class="card-head"><h3>Payment</h3><span class="badge ' + (p.paid ? 'badge-good' : 'badge-warn') + '">' + (settled ? 'All set' : p.paid ? 'Received' : 'Pending') + '</span></div><div class="card-body"><p class="muted" style="margin:0;font-size:14px">' +
       esc((settled ? 'Your remote spot is all set: nothing to pay.' : p.paid ? 'Thanks! Your ' + money(owed(p, g)) + ' remote spot is paid.' : payPendingText(p)) + (settled ? '' : spouseLine)) + '</p>' +
-      (p.paid ? '' : (function () { var b = payButtons(p, true); return b ? '<div style="margin-top:12px">' + b + '</div>' : ''; })()) + '</div></section>'
+      (p.paid ? '' : (function () { var b = payButtons(p, true); return b ? '<div style="margin-top:12px">' + b + '</div>' : ''; })() + cardNoteHtml(p, g)) + '</div></section>'
       // A member who owes their gym (Iron View: $99 on the card on file in Zen Planner, 12/5/2026).
       // The server sends paid null for a Price left on a member at a gym that doesn't charge members
       // (typed by hand: Kevin's priceCheck), so no charge shows for it.
@@ -3038,10 +3074,10 @@
    */
   function askCard() {
     var person = S.me.person, coach = String(person.coach || '').trim(), toCoach = !!(coach && person.askToCoach), g = gymInfo(person.gym);
-    // (A gym that lists no coaches: its coaches answer, and nobody waits for one: 1.10.0 design review.)
+    // (A gym that lists no coaches: its owner gets it, and nobody waits for a coach: 1.11.0.)
     var where = toCoach ? 'It goes straight to your coach, ' + coach + ', by email.'
       : coach ? 'It goes to the Koda team by email, and they’ll pass it to ' + coach + '.'
-      : !g.coaches.length ? 'It goes straight to the ' + g.name + ' coaches by email.'
+      : !g.coaches.length ? 'It goes straight to ' + g.name + ' by email.'
       : 'It goes straight to the Koda team by email (you’ll get a coach soon).';
     var done = S.askSent;
     var sent = done ? '<div class="callout ' + (done.sent ? 'callout-good' : 'callout-info') + ' ask-sent" role="status">' + icon(done.sent ? 'check' : 'info') + '<span><b style="color:inherit">' +
@@ -3083,7 +3119,8 @@
    * The Add-ons page (1.10.0, Kevin 12/8/2026; design review 12/8/2026): what they've asked for
    * first (at any gym: a move keeps it), then what their gym offers them now. A request add-on asks
    * "Send a request?" right on its card, then the server emails the gym, who reach out; a link one
-   * opens its own site. Nothing is charged in the app, and cancelling is by email.
+   * opens its own site; an included one only says so. Nothing is charged in the app, and cancelling
+   * is by email.
    */
   function viewAddOns() {
     var p = S.me.person, g = gymInfo(p.gym), mine = Array.isArray(p.addOns) ? p.addOns : [], offers = addOnsFor(g, p.type);
@@ -3096,7 +3133,9 @@
     }).join('') + '</ul></section>' : '';
     var card = function (a) {
       var had = a.kind === 'request' ? asked(a.key) : null, foot;
-      if (a.kind === 'link') {
+      if (isIncluded(a)) {
+        foot = '';
+      } else if (a.kind === 'link') {
         foot = '<a class="btn btn-secondary btn-sm" href="' + esc(a.link) + '" target="_blank" rel="noopener">' + icon('external', 'ico-sm') + esc(a.button) + '<span class="sr-only">: ' + esc(a.name) + ' (opens in a new tab)</span></a>';
       } else if (had) {
         foot = '<p class="addon-done" tabindex="-1" data-done="' + esc(a.key) + '">' + icon('check', 'ico-sm') + 'Requested' + (day(had.at) ? ' ' + esc(day(had.at)) : '') + '</p>';
@@ -3109,7 +3148,7 @@
       } else {
         foot = '<button class="btn btn-secondary btn-sm" data-act="addon-ask" data-key="' + esc(a.key) + '">' + esc(a.button) + '<span class="sr-only">: ' + esc(a.name) + '</span></button>';
       }
-      return '<div class="card addon' + (had ? ' is-done' : '') + '">' + addOnHead(a, 'h3') + addOnDetails(a) + '<div class="addon-foot">' + foot + '</div></div>';
+      return '<div class="card addon' + (had ? ' is-done' : '') + '">' + addOnHead(a, 'h3') + addOnDetails(a) + (foot ? '<div class="addon-foot">' + foot + '</div>' : '') + '</div>';
     };
     var offered = offers.length ? '<h2 class="addon-sec">Extras at ' + esc(g.short) + '</h2><div class="addon-list">' + offers.map(card).join('') + '</div>'
       : '<section class="card card-pad addon-none" style="margin-top:16px"><p class="muted" style="margin:0">No add-ons at ' + esc(g.short) + ' right now.</p></section>';

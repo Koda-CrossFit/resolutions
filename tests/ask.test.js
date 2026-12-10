@@ -78,9 +78,9 @@ test('coach_emails formats, first-name matches, and the gym when there’s no co
     const mail = gas.state.mail[gas.state.mail.length - 1];
     assert.equal(mail.to, to, first + ' → ' + to);
     assert.equal(out.to, to === 'kodaironview@gmail.com' ? 'gym' : 'coach');
-    if (first === 'Eve') assert.match(mail.htmlBody, /No coach is assigned yet, so this came to the gym/);
+    if (first === 'Eve') assert.match(mail.htmlBody, /Eve doesn’t have a coach assigned yet, so this came to you\./);
     // Coach emails are each gym's (Gyms tab) since 11/23/2026; Iron View's row started from coach_emails.
-    if (first === 'Fay') assert.match(mail.htmlBody, /Coach Nate has no email in Coach Emails on the Gyms tab \(Iron View\)/);
+    if (first === 'Fay') assert.match(mail.htmlBody, /We don’t have an email address for Coach Nate yet \(Coach Emails on the Gyms tab\), so this came to you\./);
   }
   assert.equal(gas.rows('Questions').length, 6, 'Maggie Smith is not Maggie Kerr');
 });

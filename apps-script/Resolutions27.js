@@ -46,7 +46,14 @@
  * their credit card payment"): Iron View's checkout is a Zen Planner event with both its prices on
  * the page ($99, and $49.50 for a spouse). Card URL is still only for the full remote price; the new
  * Spouse Card URL is the link for the spouse price. The same link in both cells means the page has
- * both, so people are told which one to choose.
+ * both, so people are told which one to choose. The discount is for a spouse or anyone in the family,
+ * as the event says (Kevin, 12/9/2026); the columns keep their Spouse names.
+ *
+ * Gym owners (1.11.0, Kevin 12/9/2026: "any add ons or automations go to the gym owner of each gym"):
+ * a gym's Contact Email is its owner's. The app shows it under "Questions?", replies to the app's
+ * emails go there, and so do questions with no coach's email to go to. It now hears about every
+ * add-on request at the gym: its own to handle, and a copy of the ones a Notify Email handles. An
+ * add-on whose Price says Included (InBody scans at Native and Norman) is only shown, with no button.
  *
  * Data lives in its own spreadsheet, "Koda Resolutions 2027" (id in the script property
  * RES27_SHEET_ID), made by the adminSetup request. Columns are found by header name.
@@ -245,8 +252,8 @@ var RES27_TABS = {
   // or Contact Email: the one in Settings. Blank Coaches: that gym's sign-up skips ranking coaches.
   // Member Price (1.9.0, 12/5/2026): what a member pays, charged by the gym itself on the card on
   // file in its Member Billing system (Kevin: "Zen Planner, like 2026"); blank = members pay nothing
-  // through the app. Spouse Discount: percent off for a participant's spouse, member or remote
-  // (Iron View: 50%); blank = no spouse option. Plain text, so a typed "50%" stays 50 (a number
+  // through the app. Spouse Discount: percent off for a participant's spouse or family, member or
+  // remote (Iron View: 50%); blank = no spouse option. Plain text, so a typed "50%" stays 50 (a number
   // cell would turn it into 0.5, which is read as 50% too).
   // Pay Link (1.10.0, Kevin 12/8/2026: "each gym's PushPress link is how people there pay the
   // $99"): the gym's own PushPress checkout (https, a pushpress.com address). With it, PushPress is
@@ -269,10 +276,12 @@ var RES27_TABS = {
   // Add-ons (1.10.0, Kevin 12/8/2026): each gym's optional extras, one row each, in the order the
   // app shows them. Gym: an id or name, or All (every gym; a gym's own row with the same Key takes
   // its place there). Key: what the app and the requests know it by (blank: made from the name).
-  // A row with a Link opens that page; one without is a request, emailed to its Notify Email (or
-  // the gym's Contact Email, or Settings' contact_email), which never leaves the server. Who:
-  // Everyone or Members. Show: blank or TRUE shows it. Loaded from content/private/addons-2027.json
-  // by node dev/live.js addons-load, which replaces the whole tab.
+  // A row with a Link opens that page; one without is a request, emailed to its Notify Email (which
+  // never leaves the server) with a copy to the gym's Contact Email, or to the Contact Email itself
+  // (none: Settings' contact_email). One whose Price says Included, with no Link, is only shown: no
+  // button, nothing to ask for (1.11.0). Who: Everyone or Members. Show: blank or TRUE shows it.
+  // Loaded from content/private/addons-2027.json by node dev/live.js addons-load, which replaces the
+  // whole tab.
   addons: {
     name: 'Add-ons',
     headers: ['Gym', 'Key', 'Add-on', 'Price', 'Who', 'Link', 'Button', 'Summary', 'Details', 'Notify Email', 'Show', 'Notes'],
@@ -1175,7 +1184,8 @@ function res27Gyms_() {
       city: res27CleanText_(cell('City'), 60) || g.city,
       address: res27CleanText_(cell('Address'), 160),
       tz: res27ValidTz_(cell('Time Zone')) || g.tz,
-      contactEmail: cell('Contact Email') || String(cfg.contact_email || ''),
+      // (Typed wrong, no email can go to it, so the app shows the one the mail does go to: 1.11.0.)
+      contactEmail: res27CleanEmail_(cell('Contact Email')) || String(cfg.contact_email || ''),
       coaches: res27Coaches_(cell('Coaches')),
       coachEmails: cell('Coach Emails'),
       venmo: cell('Venmo'),
@@ -1832,7 +1842,8 @@ function res27CleanSetup_(raw, cfg, gym) {
   }
   if (s.track.protein) {
     var grams = Number(raw.proteinG);
-    if (!isFinite(grams) || grams < 30 || grams > 400) res27Fail_('Set a daily protein goal between 30 and 400 grams.');
+    // (500 since 1.11.0: Muscle Gain's 1.5 g per pound is more than 400 for anyone over 266 lb.)
+    if (!isFinite(grams) || grams < 30 || grams > 500) res27Fail_('Set a daily protein goal between 30 and 500 grams.');
     s.proteinG = Math.round(grams);
   }
   if (s.track.hydration) {
@@ -1966,7 +1977,7 @@ function res27Checklist_(person, day) {
     });
   }
   if (t.workout) items.push({ id: 'workout', label: 'Daily workout', sub: 'Koda Workout, run, bike, swim, walk, hike, sports…', icon: 'dumbbell', units: [['workout', RES27_POINTS.workout, 0]] });
-  if (t.sleep) items.push({ id: 'sleep', label: 'Slept ' + (s.sleepHours || 7) + '+ hours', sub: '', icon: 'moon', units: [['sleep', RES27_POINTS.sleep, 0]] });
+  if (t.sleep) items.push({ id: 'sleep', label: 'Slept ' + (s.sleepHours || 7) + '+ hours', sub: 'Time in bed', icon: 'moon', units: [['sleep', RES27_POINTS.sleep, 0]] });
   if (t.protein) items.push({ id: 'protein', label: 'Hit ' + (s.proteinG || 0) + ' g of protein', sub: 'Your daily minimum', icon: 'protein', units: [['protein', RES27_POINTS.protein, 0]] });
   if (t.hydration) items.push({ id: 'hydration', label: 'Drank ' + (s.hydrationOz || 0) + ' oz of water', sub: '', icon: 'drop', units: [['hydration', RES27_POINTS.hydration, 0]] });
   if (t.finishers) {
@@ -2395,8 +2406,8 @@ function res27Register_(d) {
   // has no price to discount, so a spouse choice left in the page from another gym or a remote
   // draft is ignored rather than refused (review, 12/5/2026: it left the sign-up stuck).
   if (price && spouse) {
-    if (!gym.spouseDiscount) res27Fail_(gym.name + ' doesn’t have a spouse discount. Go back and choose the regular price.', 'price');
-    if (!spouseName) res27Fail_('Enter your spouse’s name for the spouse discount.', 'spouse');
+    if (!gym.spouseDiscount) res27Fail_(gym.name + ' doesn’t have a spouse or family discount. Go back and choose the regular price.', 'price');
+    if (!spouseName) res27Fail_('Enter the name of your spouse or family member for the discount.', 'spouse');
     price = res27PriceFor_(gym, type, true);
   }
   // The page sends the price it showed. If the gym's price changed since it loaded, they choose
@@ -3214,8 +3225,9 @@ function res27CoachEmail_(coachEmails, coach) {
 /**
  * "Ask a question" on the FAQs page (Kevin, 11/11/2026): the question is emailed to the person's
  * coach, with Reply-To set to the person so the coach just answers it. No coach yet (or no email
- * for that coach): it goes to the gym's contact email. Every question is also kept on the
- * Questions tab. The coach's address never goes back to the app. Since 11/23/2026 both come from
+ * for that coach): it goes to the gym's contact email, its owner's, and says why (a gym with no
+ * coaches listed, like the one-team ones, needs no reason: 1.11.0). Every question is also kept on
+ * the Questions tab. The coach's address never goes back to the app. Since 11/23/2026 both come from
  * the person's gym (Gyms tab: Coach Emails, Contact Email; a blank Contact Email is Settings').
  */
 function res27Ask_(d, auth) {
@@ -3249,7 +3261,8 @@ function res27Ask_(d, auth) {
   var name = p.first + ' ' + p.last;
   var program = res27Program_(cfg, p, d.today);
   var when = program.phase === 'during' ? 'Day ' + program.dayNumber + ' of ' + program.length : program.phase === 'before' ? 'before Day 1' : 'after the challenge';
-  var note = coachEmail ? '' : coach ? 'Coach ' + coach + ' has no email in Coach Emails on the Gyms tab (' + gym.short + ') yet, so this came to the gym.' : 'No coach is assigned yet, so this came to the gym.';
+  var note = coachEmail ? '' : coach ? 'We don’t have an email address for Coach ' + coach + ' yet (Coach Emails on the Gyms tab), so this came to you.'
+    : gym.coaches.length ? p.first + ' doesn’t have a coach assigned yet, so this came to you.' : '';
   // Reply-To is the person, so the coach just hits Reply. An address from before the stricter check
   // ("jess@gmail.com.") can't be a Reply-To (res27Mail_ would put Settings' contact, Iron View's, in
   // its place), so replies go to the person's own gym, and the email says so instead of promising
@@ -3285,6 +3298,11 @@ function res27Slug_(value) {
   return String(value === null || value === undefined ? '' : value).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').slice(0, 60).replace(/-+$/, '');
 }
 
+/** Whether an add-on's Price says it's part of the challenge ("Included"): with no Link, it's only shown. */
+function res27IsIncluded_(price) {
+  return /^included\b/i.test(String(price || '').trim());
+}
+
 /** The Add-ons tab's rows, [] before setup adds the tab. */
 function res27AddOnRows_() {
   return res27Book_().getSheetByName(RES27_TABS.addons.name) ? res27AllRows_('addons') : [];
@@ -3298,11 +3316,12 @@ function res27AddOnRows_() {
  * Each cell loses a leading apostrophe before = + - @ (the one that keeps it text). Who: Members,
  * Everyone or blank; anything else hides the row (fail closed). Show: blank or TRUE shows it,
  * anything else hides it. A Link that isn't a clean https link hides the row (it never becomes a
- * request). A gym's list is the rows for that gym or All in sheet order; a gym's own row with an
- * All row's Key takes its place there (before Show, so Show FALSE on it hides the All row for that
- * gym); a second row with the same Key for the same gym is skipped.
+ * request). A Price that says Included, with no Link, is only shown (1.11.0, Kevin 12/9/2026: "just
+ * write that an inbody scan is included"). A gym's list is the rows for that gym or All in sheet
+ * order; a gym's own row with an All row's Key takes its place there (before Show, so Show FALSE on
+ * it hides the All row for that gym); a second row with the same Key for the same gym is skipped.
  * An item: { key, gym ('all' or an id), name, price, who ('Everyone'|'Members'), link, button,
- * summary, details: [lines], kind ('link'|'request'), notify: [addresses], notifyState ('set',
+ * summary, details: [lines], kind ('link'|'request'|'included'), notify: [addresses], notifyState ('set',
  * 'invalid' or ''), show, why (what hides it), row }.
  */
 function res27ParseAddOns_(rows) {
@@ -3335,8 +3354,10 @@ function res27ParseAddOns_(rows) {
       item.kind = 'link';
       item.link = res27CleanLink_(cell('Link'));
       if (!item.link) item.why = item.why || 'Link isn’t a clean https:// link';
+    } else if (res27IsIncluded_(item.price)) {
+      item.kind = 'included';
     }
-    item.button = res27CleanText_(cell('Button'), 40) || (item.kind === 'link' ? 'Learn more' : 'Request it');
+    item.button = item.kind === 'included' ? '' : res27CleanText_(cell('Button'), 40) || (item.kind === 'link' ? 'Learn more' : 'Request it');
     item.details = cell('Details').slice(0, 1200).split(/\r?\n/).map(function (line) {
       return res27CleanText_(line, 1200).replace(/^[-•*]+\s*/, '');
     }).filter(Boolean).slice(0, 8);
@@ -3426,27 +3447,39 @@ function res27PublicAddOn_(item) {
 }
 
 /**
- * Where an add-on's requests are emailed (1.10.0): its Notify Email(s); else the gym's Contact Email;
- * else Settings' contact_email (fallback: true, so the email and Sent To say so). An invalid Notify
- * Email falls back the same way. { to: [addresses], via: 'set'|'gym contact'|'settings contact'|'', fallback }.
+ * Where an add-on's requests are emailed (1.10.0): its Notify Email(s), with a copy to the gym's
+ * Contact Email, its owner's (1.11.0, Kevin 12/9/2026: "any add ons ... go to the gym owner of each
+ * gym"); with no Notify Email (or one that isn't valid), the Contact Email itself; a gym with none:
+ * Settings' contact_email (fallback: true, so the email and Sent To say so). { to: [addresses],
+ * copy: the gym's address when it's only copied (else ''), via: 'set'|'gym contact'|
+ * 'settings contact'|'', fallback }.
  */
 function res27AddOnRoute_(cfg, gym, item) {
-  if (item.notify && item.notify.length) return { to: item.notify.slice(), via: 'set', fallback: false };
-  var row = res27GymRows_()[gym.id] || {};
-  var gymContact = res27CleanEmail_(row['Contact Email']);
-  if (gymContact) return { to: [gymContact], via: 'gym contact', fallback: true };
+  var gymContact = res27CleanEmail_((res27GymRows_()[gym.id] || {})['Contact Email']);
+  if (item.notify && item.notify.length) {
+    return { to: item.notify.slice(), copy: gymContact && item.notify.indexOf(gymContact) < 0 ? gymContact : '', via: 'set', fallback: false };
+  }
+  if (gymContact) return { to: [gymContact], copy: '', via: 'gym contact', fallback: false };
   var contact = res27CleanEmail_(cfg.contact_email);
-  return contact ? { to: [contact], via: 'settings contact', fallback: true } : { to: [], via: '', fallback: true };
+  return { to: contact ? [contact] : [], copy: '', via: contact ? 'settings contact' : '', fallback: true };
 }
 
 /**
- * Where an add-on's requests go, as admin replies and live.js say it: 'set' (its own Notify Email),
- * 'gym contact', 'settings contact', 'invalid' (a Notify Email that isn't valid, so the gym's
- * contact gets them) or 'none' (no address anywhere). Never the address. '' for a link add-on.
+ * A route in words, never the address: 'set' (its own Notify Email; ', copy to gym contact' when the
+ * gym hears too), 'gym contact', 'settings contact' or 'none' (no address anywhere).
+ */
+function res27RouteWord_(route) {
+  return (route.via || 'none') + (route.copy ? ', copy to gym contact' : '');
+}
+
+/**
+ * Where an add-on's requests go, as admin replies and live.js say it: res27RouteWord_, or 'invalid'
+ * (a Notify Email that isn't valid, so the gym's contact gets them). '' for an add-on nobody asks for
+ * (a link or an included one).
  */
 function res27NotifyWord_(cfg, gym, item) {
   if (item.kind !== 'request') return '';
-  return item.notifyState === 'invalid' ? 'invalid' : res27AddOnRoute_(cfg, gym, item).via || 'none';
+  return item.notifyState === 'invalid' ? 'invalid' : res27RouteWord_(res27AddOnRoute_(cfg, gym, item));
 }
 
 /** A cell as text: trimmed, without the apostrophe res27SafeCell_ puts before = + - @ (a plain-text cell may keep it). */
@@ -3614,13 +3647,16 @@ function res27JoinNames_(names) {
 }
 
 /**
- * The email to whoever runs some add-ons (1.10.0, Kevin 12/8/2026: "Email + list on sheet"): who
- * asked, for what, and that Reply reaches them (Reply-To is the person). entries: [{ item, key }],
- * all going to this address; fallback: the names that came here only because they have no Notify
- * Email. sample: addons-test's made-up request, marked TEST, in words for the people who run the
- * add-on (they've never heard of live.js, and a reply to it reaches the gym, not a person: 1.10.1).
+ * The email about some add-on requests (1.10.0, Kevin 12/8/2026: "Email + list on sheet"): who
+ * asked, for what, and that Reply reaches them (Reply-To is the person). theirs: [{ item, key }], the
+ * ones this address handles; copies (1.11.0): ones somebody else handles, that the gym's owner is
+ * only told about. opts.fallback: it came here because the gym has no working Contact Email. opts.sample:
+ * addons-test's made-up request, marked TEST, in words for the people who run the add-on (they've
+ * never heard of live.js, and a reply to it reaches the gym, not a person: 1.10.1).
  */
-function res27RequestEmail_(cfg, who, gym, entries, fallback, sample) {
+function res27RequestEmail_(cfg, who, gym, theirs, copies, opts) {
+  var sample = !!(opts && opts.sample);
+  var entries = theirs.concat(copies);
   var name = (who.first + ' ' + who.last).trim();
   var n = entries.length;
   var subject = (sample ? '[TEST] ' : '') + '[' + gym.short + '] ' + (n === 1 ? 'Add-on request: ' + entries[0].item.name : 'Add-on requests (' + n + ')') + ' · ' + name;
@@ -3629,19 +3665,35 @@ function res27RequestEmail_(cfg, who, gym, entries, fallback, sample) {
   });
   var reply = res27CleanEmail_(who.email);
   var intro = name + (who.email ? ' (' + who.email + ')' : '') + ' at ' + gym.name + ' (' + (who.type === 'Remote' ? 'Remote' : 'Member') + ') asked for:';
-  var replyLine = sample ? 'On a real one, your reply goes straight to the person who asked. Please confirm with them before billing or booking.' :
-    (reply ? 'Reply to this email to reach them.' : 'Their email address on file isn’t one a reply can reach, so look it up on Participants.') + ' Please confirm with ' + who.first + ' before billing or booking.';
-  var fallbackLine = fallback.length ? res27JoinNames_(fallback) + (fallback.length === 1 ? ' has' : ' have') + ' no Notify Email yet, so this came to you. It’s also listed on the Add-on Requests tab.' : '';
+  var noReply = 'Their email address on file isn’t one a reply can reach, so look it up on Participants.';
+  var one = copies.length === 1;
+  var replyLine;
+  var copyLine = '';
+  if (theirs.length) {
+    replyLine = sample ? 'On a real one, your reply goes straight to the person who asked. Please confirm with them before billing or booking.' :
+      (reply ? 'Reply to this email to reach them.' : noReply) + ' Please confirm with ' + who.first + ' before billing or booking.';
+    if (copies.length) {
+      copyLine = res27JoinNames_(copies.map(function (e) {
+        return e.item.name;
+      })) + ' also went to ' + (one ? 'the person who runs it, so that one is' : 'the people who run them, so those are') + ' just so you know.';
+    }
+  } else {
+    // The gym's copy: somebody else handles it.
+    replyLine = 'Just so you know: ' + (one ? 'this also went to the person who runs it' : 'these also went to the people who run them') + ', and they’ll reach out to ' + (sample ? 'the person who asked' : who.first) + '.' +
+      (sample ? '' : ' ' + (reply ? 'Replying to this email reaches ' + who.first + ' too.' : noReply));
+  }
+  var fallbackLine = opts && opts.fallback ? gym.name + ' has no working Contact Email on the Gyms tab, so this came to you. It’s also listed on the Add-on Requests tab.' : '';
   var sampleLine = sample ? 'This is a test, so you can see what a request looks like. Nobody asked for anything, and there’s nothing to do.' : '';
   var html = res27EmailFrame_(cfg, (sample ? 'TEST: ' : '') + (n === 1 ? 'Add-on request' : 'Add-on requests'),
     (sampleLine ? '<p style="margin:0 0 14px;color:#B42318"><b>' + res27Html_(sampleLine) + '</b></p>' : '') +
     '<p style="margin:0 0 12px">' + res27Html_(intro) + '</p>' +
     '<div style="background:#F0F2F5;border-radius:12px;padding:14px 16px;margin:0 0 16px;font-size:15px;color:#0F1925">' + lines.map(res27Html_).join('<br>') + '</div>' +
     '<p style="margin:0">' + res27Html_(replyLine) + '</p>' +
+    (copyLine ? '<p style="margin:12px 0 0">' + res27Html_(copyLine) + '</p>' : '') +
     (fallbackLine ? '<p style="margin:12px 0 0;color:#5F6B7A">' + res27Html_(fallbackLine) + '</p>' : ''), gym);
   var text = (sampleLine ? sampleLine + '\n\n' : '') + intro + '\n' + lines.map(function (l) {
     return '- ' + l;
-  }).join('\n') + '\n\n' + replyLine + (fallbackLine ? '\n' + fallbackLine : '');
+  }).join('\n') + '\n\n' + replyLine + (copyLine ? '\n' + copyLine : '') + (fallbackLine ? '\n' + fallbackLine : '');
   return { subject: subject, html: html, text: text, replyTo: reply || gym.contactEmail };
 }
 
@@ -3650,7 +3702,10 @@ function res27RequestEmail_(cfg, who, gym, entries, fallback, sample) {
  * person's requests that go to it, then each row's Emailed and Sent To say what happened ('Sent',
  * 'HELD (hourly limit)', 'NOT SENT (see Log)'). A Test account's are never emailed. Past
  * RES27_ADDON_MAIL_PER_HOUR in the hour (the whole app) a request waits: node dev/live.js
- * addons-resend sends it. opts.admin (Kevin's addons-resend) skips that limit. entries: [{ item, key }].
+ * addons-resend sends it. opts.admin (Kevin's addons-resend) skips that limit. The gym's own address
+ * goes last: it's copied (1.11.0) on the requests whoever runs them has been sent, in the same email
+ * as any of its own. A copy never holds a request up: one that fails is only on the Log, and one
+ * on its own doesn't count toward the hour. entries: [{ item, key }].
  * Returns { key: 'sent'|'held'|'not_sent'|'test' }.
  */
 function res27SendRequests_(cfg, who, gym, entries, opts) {
@@ -3663,38 +3718,55 @@ function res27SendRequests_(cfg, who, gym, entries, opts) {
     return status;
   }
   var routes = {};
-  var groups = {};
   var order = [];
+  var gymCopy = '';
   entries.forEach(function (e) {
-    routes[e.key] = res27AddOnRoute_(cfg, gym, e.item);
-    routes[e.key].to.forEach(function (to) {
-      if (!groups[to]) {
-        groups[to] = [];
-        order.push(to);
-      }
-      groups[to].push(e);
+    var route = routes[e.key] = res27AddOnRoute_(cfg, gym, e.item);
+    gymCopy = gymCopy || route.copy;
+    route.to.forEach(function (to) {
+      if (order.indexOf(to) < 0) order.push(to);
     });
   });
+  if (gymCopy) {
+    order = order.filter(function (to) {
+      return to !== gymCopy;
+    }).concat(gymCopy);
+  }
   var hourKey = 'res27:aomail:' + res27HourKey_();
   var result = {};
+  var copied = {};
   order.forEach(function (to) {
-    if (!opts.admin && res27Count_(hourKey) >= RES27_ADDON_MAIL_PER_HOUR) {
+    var theirs = entries.filter(function (e) {
+      return routes[e.key].to.indexOf(to) >= 0;
+    });
+    var copies = entries.filter(function (e) {
+      return routes[e.key].copy === to && routes[e.key].to.every(function (t) {
+        return result[t] === 'sent';
+      });
+    });
+    if (theirs.length && !opts.admin && res27Count_(hourKey) >= RES27_ADDON_MAIL_PER_HOUR) {
       result[to] = 'held';
       try {
         if (res27Bump_('res27:aoheld:' + res27HourKey_(), 3700) === 1) {
           res27Log_('(add-ons)', 'Add-on emails held', 'More than ' + RES27_ADDON_MAIL_PER_HOUR + ' add-on emails this hour: the rest are saved with Emailed "HELD (hourly limit)". Send them with node dev/live.js addons-resend.');
         }
       } catch (ignore) {}
-      return;
+      theirs = [];
     }
-    if (!opts.admin) res27Bump_(hourKey, 3700);
-    var fallback = groups[to].filter(function (e) {
-      return routes[e.key].fallback;
-    }).map(function (e) {
-      return e.item.name;
+    if (!theirs.length && !copies.length) return;
+    if (theirs.length && !opts.admin) res27Bump_(hourKey, 3700);
+    var mail = res27RequestEmail_(cfg, who, gym, theirs, copies, {
+      fallback: theirs.some(function (e) {
+        return routes[e.key].fallback;
+      }),
     });
-    var mail = res27RequestEmail_(cfg, who, gym, groups[to], fallback, false);
-    result[to] = res27Mail_(cfg, to, mail.subject, mail.html, mail.text, RES27_MAIL_RESERVE, mail.replyTo, res27FromName_(gym)) ? 'sent' : 'failed';
+    var ok = res27Mail_(cfg, to, mail.subject, mail.html, mail.text, RES27_MAIL_RESERVE, mail.replyTo, res27FromName_(gym));
+    if (theirs.length) result[to] = ok ? 'sent' : 'failed';
+    if (ok) {
+      copies.forEach(function (e) {
+        copied[e.key] = to;
+      });
+    }
   });
   RES27_REQ_.requestRows = null;
   var mine = res27PersonRequests_(who.id, who.email);
@@ -3710,7 +3782,7 @@ function res27SendRequests_(cfg, who, gym, entries, opts) {
     try {
       res27AssertRow_('addonrequests', row._row, 'Key', e.key);
       res27UpdateRow_('addonrequests', row._row, {
-        'Sent To': route.to.join(', ') + (route.fallback && route.to.length ? ' (fallback)' : ''),
+        'Sent To': route.to.join(', ') + (route.fallback && route.to.length ? ' (fallback)' : '') + (copied[e.key] ? ', copy to ' + copied[e.key] : ''),
         'Emailed': s === 'sent' ? 'Sent' : s === 'held' ? 'HELD (hourly limit)' : route.to.length ? 'NOT SENT (see Log)' : 'NOT SENT (no address)',
       });
     } catch (err) {
@@ -3983,6 +4055,7 @@ function res27AdminAddOns_(d) {
     var link = linkText ? res27CleanLink_(linkText) : '';
     if (linkText && !link) bad('link isn’t a clean https:// link');
     var button = text('button', 40);
+    if (button && !linkText && res27IsIncluded_(price)) bad('button isn’t for an included add-on (there’s nothing to ask for, so it has none)');
     var summary = text('summary', 160);
     var details = '';
     if (Array.isArray(raw.details)) {
@@ -4004,6 +4077,8 @@ function res27AdminAddOns_(d) {
         bad('notify needs one to ' + RES27_ADDON_NOTIFY_MAX + ' valid email addresses');
       } else if (linkText) {
         bad('notify is only for request add-ons (this one has a link, so nothing is emailed)');
+      } else if (res27IsIncluded_(price)) {
+        bad('notify is only for request add-ons (this one is included, so there’s nothing to ask for)');
       } else {
         notify = clean.filter(function (e, j) {
           return clean.indexOf(e) === j;
@@ -4159,9 +4234,9 @@ function res27AdminAddOnList_(d) {
  * whose email didn't go (the summary's addOnUnsent: failed, held by the hourly limit, or never
  * tried) to where each add-on's requests go now, one email per person and address, and marks
  * Emailed and Sent To. The hourly limit doesn't apply: Kevin is the one sending. dryRun: the list
- * ({ key, name, email, gym, addOn, emailed, to }: to is 'set', 'gym contact', 'settings contact'
- * or 'none', never the address). Otherwise keys must be exactly that list's (else code 'changed',
- * nothing sent). Reply: { ok, sent, notSent, people }.
+ * ({ key, name, email, gym, addOn, emailed, to }: to is res27RouteWord_'s, never the address).
+ * Otherwise keys must be exactly that list's (else code 'changed', nothing sent). Reply: { ok, sent,
+ * notSent, people }.
  */
 function res27AdminAddOnResend_(d) {
   if (!res27Book_().getSheetByName(RES27_TABS.addonrequests.name)) res27Fail_('The Add-on Requests tab isn’t there yet: run node dev/live.js setup first.', 'not_ready');
@@ -4174,7 +4249,7 @@ function res27AdminAddOnResend_(d) {
     return { r: r, gym: gym, item: item, route: res27AddOnRoute_(cfg, gym, item) };
   });
   var list = routed.map(function (x) {
-    return { key: x.r.key, name: x.r.name, email: x.r.email, gym: x.gym.id, addOn: x.r.addOn, emailed: x.r.emailed || 'not sent yet', to: x.route.via || 'none' };
+    return { key: x.r.key, name: x.r.name, email: x.r.email, gym: x.gym.id, addOn: x.r.addOn, emailed: x.r.emailed || 'not sent yet', to: res27RouteWord_(x.route) };
   });
   if (d.dryRun === true) return { ok: true, dryRun: true, requests: list };
   var want = [].concat(d.keys === undefined || d.keys === null ? [] : d.keys).map(function (k) {
@@ -4235,9 +4310,9 @@ function res27AdminAddOnResend_(d) {
 
 /**
  * adminAddOnTest { gym, addOn } (1.10.0, node dev/live.js addons-test): one made-up request for that
- * add-on, marked TEST, to wherever its requests go now (shown or not), so the people who run it can
- * see what they'll get. Nothing is written to the tabs. Reply: { ok, gym, addOn, name, to ('set',
- * 'gym contact' or 'settings contact'), sent, failed }: never the address.
+ * add-on, marked TEST, to wherever its requests go now (shown or not), the gym's copy included, so
+ * they can see what they'll get. Nothing is written to the tabs. Reply: { ok, gym, addOn, name, to
+ * (res27RouteWord_'s), sent, failed }: never the address.
  */
 function res27AdminAddOnTest_(d) {
   if (!res27Book_().getSheetByName(RES27_TABS.addons.name)) res27Fail_('The Add-ons tab isn’t there yet: run node dev/live.js setup first.', 'not_ready');
@@ -4247,21 +4322,23 @@ function res27AdminAddOnTest_(d) {
   RES27_REQ_.addOns = res27ParseAddOns_(res27AddOnRows_());
   var item = key ? res27AnyAddOn_(gym.id, key, null) : null;
   if (!item) res27Fail_('No add-on with that key at ' + gym.short + ': node dev/live.js addons lists them.', 'addons');
-  if (item.kind !== 'request') res27Fail_('That one is a link add-on: nothing is emailed for it.', 'addons');
+  if (item.kind !== 'request') res27Fail_('That one is ' + (item.kind === 'included' ? 'included' : 'a link add-on') + ': nothing is emailed for it.', 'addons');
   var route = res27AddOnRoute_(cfg, gym, item);
   if (!route.to.length) res27Fail_('There’s nowhere to send it: no Notify Email, no Contact Email for ' + gym.short + ' and no contact_email in Settings.', 'value');
   var who = { id: 'TEST', first: 'Sample', last: 'Person', email: '', type: 'Member' };
-  var mail = res27RequestEmail_(cfg, who, gym, [{ item: item, key: 'TEST' }], route.fallback ? [item.name] : [], true);
+  var entry = [{ item: item, key: 'TEST' }];
   var sent = 0;
   var failed = 0;
-  route.to.forEach(function (to) {
+  route.to.concat(route.copy || []).forEach(function (to) {
+    var copy = to === route.copy;
+    var mail = res27RequestEmail_(cfg, who, gym, copy ? [] : entry, copy ? entry : [], { fallback: route.fallback, sample: true });
     if (res27Mail_(cfg, to, mail.subject, mail.html, mail.text, RES27_MAIL_RESERVE, mail.replyTo, res27FromName_(gym))) sent += 1;
     else failed += 1;
   });
   try {
-    res27Log_('(admin)', 'Add-on test email', gym.short + ' · ' + item.name + ' · to ' + route.via + ' · ' + sent + ' sent' + (failed ? ', ' + failed + ' not sent' : ''));
+    res27Log_('(admin)', 'Add-on test email', gym.short + ' · ' + item.name + ' · to ' + res27RouteWord_(route) + ' · ' + sent + ' sent' + (failed ? ', ' + failed + ' not sent' : ''));
   } catch (e) {}
-  return { ok: true, gym: gym.id, addOn: item.key, name: item.name, to: route.via, sent: sent, failed: failed };
+  return { ok: true, gym: gym.id, addOn: item.key, name: item.name, to: res27RouteWord_(route), sent: sent, failed: failed };
 }
 
 /* ================================================================ leaderboard ==== */
@@ -4531,7 +4608,7 @@ function res27SendWelcome_(cfg, p) {
   // What they owe (1.9.0): register's price (a spouse's is less); the gym's remote price for a call
   // that doesn't say.
   var price = res27Money_(p.price || gym.remotePrice);
-  var spouseLine = p.spouse ? ' Spouse discount with ' + res27Html_(p.spouse) + '.' : '';
+  var spouseLine = p.spouse ? ' Spouse or family discount with ' + res27Html_(p.spouse) + '.' : '';
   var beta = p.beta ? res27Beta_(cfg) : null;
   var payHtml = '';
   var box = function (html) {
@@ -4570,13 +4647,13 @@ function res27SendWelcome_(cfg, p) {
     payHtml = box('<b>Your ' + price + ' spot:</b> we’ll charge it to the card on file in your ' + res27Html_(gym.memberBilling || gym.name) +
       ' account, so there’s nothing to pay now.' + spouseLine);
   }
-  // The add-ons they asked for at sign-up (1.10.0): passed on to the gym, which reaches out.
+  // The add-ons they asked for at sign-up (1.10.0): passed on to whoever runs each one, who reaches out.
   var addOns = (p.addOns || []).filter(function (a) {
     return a && a.name;
   });
   var addOnHtml = addOns.length ? box('<b>Add-ons you asked for:</b><br>' + addOns.map(function (a) {
     return res27Html_(a.name) + (a.price ? ' — ' + res27Html_(a.price) : '');
-  }).join('<br>') + '<br>' + (p.type === 'Test' ? 'This is a test account, so nobody was emailed.' : res27Html_(gym.short) + ' will reach out by email about the details. To cancel, email ' + res27Html_(gym.contactEmail) + '.')) : '';
+  }).join('<br>') + '<br>' + (p.type === 'Test' ? 'This is a test account, so nobody was emailed.' : 'You’ll hear back by email about the details. To cancel, email ' + res27Html_(gym.contactEmail) + '.')) : '';
   var addOnText = addOns.length ? ' Add-ons you asked for: ' + addOns.map(function (a) {
     return a.name;
   }).join(', ') + '.' + (p.type === 'Test' ? '' : ' To cancel, email ' + gym.contactEmail + '.') : '';
@@ -6519,6 +6596,11 @@ function res27AdminGymSet_(d) {
   if (value && money && !res27Price_(value)) res27Fail_(column + ' needs a dollar amount, like 99.', 'value');
   if (value && column === 'Spouse Discount' && !res27Percent_(value)) res27Fail_('Spouse Discount needs a percent between 0 and 100, like 50%.', 'value');
   if (value && column === 'Time Zone' && !res27ValidTz_(value)) res27Fail_('Time Zone needs one of: ' + RES27_TIME_ZONES.join(', ') + '.', 'value');
+  // (1.11.0) The gym owner's: add-on requests, questions and replies go there, and the app shows it.
+  if (value && column === 'Contact Email') {
+    value = res27CleanEmail_(value);
+    if (!value) res27Fail_('Contact Email needs one email address, like owner@example.com. Nothing was changed.', 'value');
+  }
   // (1.10.0) The same check the app makes when it reads the link, so what Kevin sets is what people get.
   var unwrapped = false;
   if (value && (column === 'Pay Link' || column === 'Card URL' || column === 'Spouse Card URL')) {

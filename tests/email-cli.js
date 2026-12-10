@@ -271,6 +271,7 @@ const join = (email, gym, extra) => api(Object.assign({ action: 'register', gym,
     { gym: 'All', key: 'recovery-pass', addOn: 'Recovery pass', price: '$99' },
     { gym: 'downtown', key: 'nutrition', addOn: 'Nutrition coaching', price: '$125 for 6 weeks', notify: PROVIDER },
     { gym: 'downtown', key: 'massage', addOn: 'Massage', price: '$45', link: 'https://massage.example.com/book' },
+    { gym: 'native', key: 'inbody', addOn: 'InBody scan', price: 'Included' },
   ] }, null, 2));
   const badFile = path.join(dir, 'bad.json');
   fs.writeFileSync(badFile, '{\n  "rows": [\n    { "gym": "okc", "notify": "' + PROVIDER + '" x }\n  ]\n}\n');
@@ -278,16 +279,17 @@ const join = (email, gym, extra) => api(Object.assign({ action: 'register', gym,
   check('addons-load: a file that isn’t JSON says which line, and nothing from the file (exit 1)', r.code === 1 && /bad\.json is not valid JSON \(line 3\)\. Nothing was sent\./.test(r.out) && !r.out.includes(PROVIDER), r.out);
   r = cli(['addons-load', addOnsFile, '--dry']);
   check('addons-load --dry: each gym’s list and what changes, where requests go in words; nothing is written',
-    r.code === 0 && /Would load 3 row\(s\)/.test(r.out) && /downtown: 3 add-ons · added recovery-pass, nutrition, massage/.test(r.out) && /- Nutrition coaching · request, emailed to its Notify Email · everyone {2}\[nutrition\]/.test(r.out) &&
+    r.code === 0 && /Would load 4 row\(s\)/.test(r.out) && /downtown: 3 add-ons · added recovery-pass, nutrition, massage/.test(r.out) && /- Nutrition coaching · request, emailed to its Notify Email · everyone {2}\[nutrition\]/.test(r.out) &&
     /okc: 1 add-on · added recovery-pass/.test(r.out) && !r.out.includes(PROVIDER) && (await rows('Add-ons')).length === 0, r.out);
   r = cli(['addons-load', addOnsFile]);
-  check('addons-load writes the tab', r.code === 0 && /Loaded 3 row\(s\)/.test(r.out) && (await rows('Add-ons')).length === 3 && !r.out.includes(PROVIDER), r.out);
+  check('addons-load writes the tab', r.code === 0 && /Loaded 4 row\(s\)/.test(r.out) && (await rows('Add-ons')).length === 4 && !r.out.includes(PROVIDER), r.out);
   await join('dee@example.com', 'downtown', { addOns: ['nutrition', 'recovery-pass'] });
   r = cli(['addons']);
   check('addons: each gym’s add-ons, where requests go (in words) and how many so far',
     r.code === 0 && /Downtown \(downtown\): 3 add-ons\n {6}- Recovery pass · \$99 · request, emailed to Settings’ contact_email [^\n]* · everyone · 1 request {2}\[recovery-pass\]/.test(r.out) &&
     /- Nutrition coaching · \$125 for 6 weeks · request, emailed to its Notify Email · everyone · 1 request/.test(r.out) && /- Massage · \$45 · link \(opens its page; nothing is recorded\)/.test(r.out) &&
     /Iron View \(ironview\): 1 add-on\n {6}- Recovery pass · \$99 · request, emailed to the gym’s Contact Email/.test(r.out) && !r.out.includes(PROVIDER), r.out);
+  check('…and an included one is only shown (1.11.0)', /Native \(native\): 2 add-ons\n[^\n]*Recovery pass[^\n]*\n {6}- InBody scan · Included · included \(only shown: no button, nothing to ask for\) · everyone {2}\[inbody\]/.test(r.out), r.out);
   // Nowhere to send one: no Notify Email, no Contact Email at OKC, and contact_email cleared.
   cli(['setting', 'contact_email', '--clear']);
   await join('eli@example.com', 'okc', { addOns: ['recovery-pass'] });
@@ -307,6 +309,17 @@ const join = (email, gym, extra) => api(Object.assign({ action: 'register', gym,
   mail = await get('/dev/emails?clear=1');
   check('addons-test sends one sample marked TEST to where that add-on’s requests go, and says where in words',
     r.code === 0 && /Sent a sample request for Nutrition coaching \(downtown\), marked TEST, to its Notify Email\. Nothing was written to the tabs\./.test(r.out) && !r.out.includes(PROVIDER) && mail.length === 1 && mail[0].to === PROVIDER && /^\[TEST\] \[Downtown\] Add-on request: Nutrition coaching · Sample Person$/.test(mail[0].subject), r.out);
+  // With the owner's address in Contact Email, the owner gets a copy (1.11.0, Kevin 12/9/2026).
+  r = cli(['gym-set', 'downtown', 'Contact Email', 'owner@example']);
+  check('gym-set Contact Email refuses an address no email can go to (exit 1)', r.code === 1 && /Contact Email needs one email address, like owner@example\.com\. Nothing was changed\./.test(r.out), r.out);
+  cli(['gym-set', 'downtown', 'Contact Email', 'owner.downtown@example.com']);
+  r = cli(['addons']);
+  check('addons says the gym’s owner gets a copy', /- Nutrition coaching · \$125 for 6 weeks · request, emailed to its Notify Email, with a copy to the gym’s Contact Email · everyone · 1 request/.test(r.out) && !r.out.includes(PROVIDER), r.out);
+  r = cli(['addons-test', 'downtown', 'nutrition']);
+  mail = await get('/dev/emails?clear=1');
+  check('…and addons-test sends the owner’s copy too', r.code === 0 && /marked TEST, to its Notify Email, with a copy to the gym’s Contact Email\. Nothing was written/.test(r.out) && mail.map((m) => m.to).join() === PROVIDER + ',owner.downtown@example.com' && /Just so you know: this also went to the person who runs it/.test(mail[1].htmlBody), r.out);
+  r = cli(['addons-test', 'native', 'inbody']);
+  check('…but not for an included one (exit 1)', r.code === 1 && /That one is included: nothing is emailed for it\./.test(r.out), r.out);
   r = cli(['addons-test', 'downtown', 'massage']);
   check('…but not for a link add-on (exit 1)', r.code === 1 && /That one is a link add-on/.test(r.out), r.out);
   // A Pay Link: copied out of Gmail it's a Google redirect, stored as the link inside it.

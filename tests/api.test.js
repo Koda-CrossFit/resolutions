@@ -292,6 +292,20 @@ test('setup rules: protein goal required, finishers 1-3 a week, sleep from 7 hou
   const ids = ok.me.preview.map((i) => i.id);
   assert.ok(ids.includes('protein') && ids.includes('recovery'));
   assert.match(ok.me.preview.find((i) => i.id === 'protein').label, /150 g/);
+  // The sleep goal is time in bed, and the checklist says so (Kevin, 12/9/2026).
+  assert.deepEqual(ok.me.preview.filter((i) => i.id === 'sleep').map((i) => [i.label, i.sub]), [['Slept 7+ hours', 'Time in bed']]);
+});
+
+test('the protein goal goes up to 500 g (Muscle Gain’s 1.5 g per pound is more than 400 over 266 lb)', () => {
+  const { post } = world();
+  const most = register(post, { email: 'p3@b.co', setup: Object.assign({}, SETUP, { goal: 'muscle', proteinG: 500 }) });
+  assert.equal(most.ok, true, most.error);
+  assert.equal(most.me.person.setup.proteinG, 500);
+  for (const grams of [501, 29]) {
+    const no = register(post, { email: 'p4@b.co', setup: Object.assign({}, SETUP, { goal: 'muscle', proteinG: grams }) });
+    assert.equal(no.ok, false, grams + ' g');
+    assert.match(no.error, /between 30 and 500 grams/);
+  }
 });
 
 test('an empty Check-ins tab drops Max Points for the new columns; other tabs keep columns Kevin adds', () => {

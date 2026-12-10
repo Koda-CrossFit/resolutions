@@ -181,11 +181,15 @@ const COMMANDS = {
 const NOTIFY_WORDS = {
   set: 'its Notify Email',
   'gym contact': 'the gym’s Contact Email (it has no Notify Email)',
-  'settings contact': 'Settings’ contact_email (no Notify Email, and the gym has no Contact Email)',
+  'settings contact': 'Settings’ contact_email (no Notify Email, and the gym has no working Contact Email)',
   invalid: 'the gym’s contact: its Notify Email ISN’T VALID (fix it in the add-ons file)',
   none: 'NOWHERE: no Notify Email, gym Contact Email or contact_email',
 };
-const notifyWords = (word) => NOTIFY_WORDS[word] || word || '?';
+// (1.11.0: 'set, copy to gym contact' when the gym's owner gets a copy too.)
+const notifyWords = (word) => {
+  const [to, copy] = String(word || '?').split(', copy to ');
+  return (NOTIFY_WORDS[to] || to) + (copy ? ', with a copy to the gym’s Contact Email' : '');
+};
 
 /**
  * The line a JSON mistake is on. JSON.parse's own message can quote the text around it, which in
@@ -232,8 +236,8 @@ function readAddOnsFile(file) {
 
 /** One gym's add-ons as addons-load and addons print them. */
 function printAddOn(x) {
-  const how = x.kind === 'link' ? 'link (opens its page; nothing is recorded)' : 'request, emailed to ' + notifyWords(x.notify);
-  const count = x.requests === undefined || x.kind === 'link' ? '' : ' · ' + x.requests + ' request' + (x.requests === 1 ? '' : 's');
+  const how = x.kind === 'link' ? 'link (opens its page; nothing is recorded)' : x.kind === 'included' ? 'included (only shown: no button, nothing to ask for)' : 'request, emailed to ' + notifyWords(x.notify);
+  const count = x.requests === undefined || x.kind !== 'request' ? '' : ' · ' + x.requests + ' request' + (x.requests === 1 ? '' : 's');
   console.log('      - ' + x.name + (x.price !== undefined ? ' · ' + (x.price || 'no price') : '') + ' · ' + how + ' · ' + (x.who === 'Members' ? 'members only' : 'everyone') + count + '  [' + x.key + ']');
 }
 

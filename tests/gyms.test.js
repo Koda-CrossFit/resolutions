@@ -690,10 +690,23 @@ test('Ask a question goes to the person’s gym: its coach emails, else its cont
   setCell(gas, 'bea@example.com', 'Coach', 'Riley'); // an Iron View coach: not OKC's
   [to, mail] = ask(b);
   assert.deepEqual([to, mail.to], ['gym', 'hello@okc.example.com']);
-  assert.match(mail.htmlBody, /Coach Riley has no email in Coach Emails on the Gyms tab \(OKC\) yet/);
+  assert.match(mail.htmlBody, /We don’t have an email address for Coach Riley yet \(Coach Emails on the Gyms tab\), so this came to you\./);
   const c = join(post, 'Cal', 'tulsa');
   [to, mail] = ask(c);
   assert.deepEqual([to, mail.to], ['gym', 'kodaironview@gmail.com'], 'Tulsa has no contact email of its own: Settings’');
+  // A gym with no coaches listed: its owner needs no reason for getting it (1.11.0, Kevin 12/9/2026).
+  assert.equal(gas.rows('Gyms').find((g) => g.Gym === 'tulsa').Coaches, '');
+  assert.match(mail.htmlBody, /<b>Cal Gymmer<\/b>/);
+  assert.doesNotMatch(mail.htmlBody + mail.body, /came to you|coach assigned|email address for Coach/);
+  // The owner's address must be one the emails can go to: a typo is turned down, not quietly sent to Iron View.
+  for (const value of ['Owner', 'owner@example', 'a@example.com, b@example.com', 'owner@example.com.']) {
+    const r = post({ action: 'adminGymSet', key: ADMIN, gym: 'tulsa', column: 'Contact Email', value });
+    assert.deepEqual([r.ok, r.code, r.error], [false, 'value', 'Contact Email needs one email address, like owner@example.com. Nothing was changed.'], value);
+  }
+  const set = post({ action: 'adminGymSet', key: ADMIN, gym: 'tulsa', column: 'Contact Email', value: ' Owner.Tulsa@Example.com ' });
+  assert.deepEqual([set.ok, set.value, set.now.contactEmail], [true, 'owner.tulsa@example.com', 'owner.tulsa@example.com']);
+  [to, mail] = ask(c);
+  assert.deepEqual([to, mail.to, mail.replyTo], ['gym', 'owner.tulsa@example.com', 'cal@example.com'], 'its owner’s now');
   const d = join(post, 'Dee', 'ironview');
   setCell(gas, 'dee@example.com', 'Coach', 'Riley');
   [to, mail] = ask(d);

@@ -164,7 +164,7 @@ test('the spouse discount: $49.50 with the spouse’s name, member or remote; re
   assert.equal(signUp(post, 'Wrong', { price: 99, spouse: true, spouseName: 'Sam Price' }).code, 'price', 'the page showed $99 but asked for the discount');
   // OKC has no spouse discount: a remote spot there (something to discount) that asks for one chooses again...
   const okcRemote = signUp(post, 'Okie', { gym: 'okc', memberType: 'remote', payment: 'card', price: 49.5, spouse: true, spouseName: 'Sam Price' });
-  assert.deepEqual([okcRemote.code, /Koda OKC doesn’t have a spouse discount/.test(okcRemote.error)], ['price', true], 'OKC has no spouse discount');
+  assert.deepEqual([okcRemote.code, /Koda OKC doesn’t have a spouse or family discount\. Go back and choose the regular price\./.test(okcRemote.error)], ['price', true], 'OKC has no spouse discount');
   // ...but a member there owes nothing, so a spouse choice left in the page from another gym or a
   // remote draft is ignored (review, 12/5/2026: refusing it left the sign-up stuck).
   const okcMember = signUp(post, 'Okie', { gym: 'okc', price: 0, spouse: true, spouseName: 'Sam Price' });
@@ -177,7 +177,7 @@ test('the spouse discount: $49.50 with the spouse’s name, member or remote; re
   const l = row(gas, 'liz@example.com');
   assert.deepEqual([l.Payment, l.Paid, l.Price, l.Spouse], ['Zen Planner', '', 49.5, 'Kev Price']);
   assert.deepEqual([liz.me.person.price, liz.me.person.spouse], [49.5, 'Kev Price']);
-  assert.match(gas.state.mail.find((x) => x.to === 'liz@example.com').htmlBody, /Your \$49\.50 spot:.*Spouse discount with Kev Price\./);
+  assert.match(gas.state.mail.find((x) => x.to === 'liz@example.com').htmlBody, /Your \$49\.50 spot:.*Spouse or family discount with Kev Price\./);
 
   // A remote couple: the Venmo link and the welcome email ask for $49.50.
   const rem = signUp(post, 'Remy', { memberType: 'remote', payment: 'venmo', price: 49.5, spouse: true, spouseName: 'Rae Price' });
