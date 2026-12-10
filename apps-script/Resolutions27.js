@@ -42,6 +42,12 @@
  * ask for one at sign-up or from Profile, the request goes on the Add-on Requests tab and is
  * emailed to whoever runs it there (Notify Email, which never leaves the server).
  *
+ * A card link for spouses too (1.11.0, Kevin 12/9/2026: "add this zen planner link to non members as
+ * their credit card payment"): Iron View's checkout is a Zen Planner event with both its prices on
+ * the page ($99, and $49.50 for a spouse). Card URL is still only for the full remote price; the new
+ * Spouse Card URL is the link for the spouse price. The same link in both cells means the page has
+ * both, so people are told which one to choose.
+ *
  * Data lives in its own spreadsheet, "Koda Resolutions 2027" (id in the script property
  * RES27_SHEET_ID), made by the adminSetup request. Columns are found by header name.
  *
@@ -58,7 +64,7 @@
  * everywhere") bumps Token Version, which ends every older token.
  */
 
-var RES27_VERSION = '1.10.1 (2026-12-09)';
+var RES27_VERSION = '1.11.0 (2026-12-09)';
 var RES27_TZ = 'America/Denver';
 var RES27_SHEET_PROP = 'RES27_SHEET_ID';
 var RES27_SECRET_PROP = 'RES27_SECRET';
@@ -234,8 +240,9 @@ var RES27_TABS = {
   // way to pay isn't offered at that gym (never another gym's). A card is offered at every gym
   // (Kevin: "put a placeholder for the card link, we'll add one later"): Card URL is where each gym's
   // checkout link goes, and until it's pasted in, card payers are told we'll email them a secure
-  // link. Blank Remote Price or Contact Email: the one in Settings. Blank Coaches: that gym's sign-up
-  // skips ranking coaches.
+  // link. Spouse Card URL (1.11.0): the checkout link for the spouse price; blank: those spouses are
+  // emailed a secure link. The same link in both: that page has both prices on it. Blank Remote Price
+  // or Contact Email: the one in Settings. Blank Coaches: that gym's sign-up skips ranking coaches.
   // Member Price (1.9.0, 12/5/2026): what a member pays, charged by the gym itself on the card on
   // file in its Member Billing system (Kevin: "Zen Planner, like 2026"); blank = members pay nothing
   // through the app. Spouse Discount: percent off for a participant's spouse, member or remote
@@ -244,18 +251,19 @@ var RES27_TABS = {
   // Pay Link (1.10.0, Kevin 12/8/2026: "each gym's PushPress link is how people there pay the
   // $99"): the gym's own PushPress checkout (https, a pushpress.com address). With it, PushPress is
   // the only way to pay there, for members (its Member Price) and remote people (its Remote Price);
-  // Venmo, Zelle, Card URL and Member Billing are left alone but not used. Anything that isn't a
+  // Venmo, Zelle, both card links and Member Billing are left alone but not used. Without one, the Pay
+  // Note goes under the card button (1.11.0). Anything that isn't a
   // clean PushPress link is ignored (the gym pays as before) and the summary says "invalid". Pay
   // Note: one short line shown under every PushPress button (Downtown's sales tax). One Team: TRUE
   // makes everyone at the gym one team, "Team <short name>" (a typed Team still wins).
   gyms: {
     name: 'Gyms',
-    headers: ['Gym', 'Name', 'City', 'Address', 'Time Zone', 'Contact Email', 'Coaches', 'Coach Emails', 'One Team', 'Venmo', 'Zelle', 'Card URL',
+    headers: ['Gym', 'Name', 'City', 'Address', 'Time Zone', 'Contact Email', 'Coaches', 'Coach Emails', 'One Team', 'Venmo', 'Zelle', 'Card URL', 'Spouse Card URL',
       'Pay Link', 'Pay Note', 'Remote Price', 'Member Price', 'Member Billing', 'Spouse Discount', 'Notes'],
-    after: { 'One Team': 'Coach Emails', 'Pay Link': 'Card URL', 'Pay Note': 'Pay Link', 'Member Price': 'Remote Price', 'Member Billing': 'Member Price', 'Spouse Discount': 'Member Billing' },
+    after: { 'One Team': 'Coach Emails', 'Spouse Card URL': 'Card URL', 'Pay Link': 'Spouse Card URL', 'Pay Note': 'Pay Link', 'Member Price': 'Remote Price', 'Member Billing': 'Member Price', 'Spouse Discount': 'Member Billing' },
     dates: [],
     numbers: ['Remote Price', 'Member Price'],
-    widths: { 'Gym': 90, 'Name': 150, 'City': 140, 'Address': 280, 'Time Zone': 140, 'Contact Email': 210, 'Coaches': 220, 'Coach Emails': 320, 'One Team': 90, 'Venmo': 150, 'Zelle': 190, 'Card URL': 240, 'Pay Link': 260, 'Pay Note': 260, 'Member Billing': 140, 'Spouse Discount': 120, 'Notes': 240 },
+    widths: { 'Gym': 90, 'Name': 150, 'City': 140, 'Address': 280, 'Time Zone': 140, 'Contact Email': 210, 'Coaches': 220, 'Coach Emails': 320, 'One Team': 90, 'Venmo': 150, 'Zelle': 190, 'Card URL': 240, 'Spouse Card URL': 240, 'Pay Link': 260, 'Pay Note': 260, 'Member Billing': 140, 'Spouse Discount': 120, 'Notes': 240 },
     hidden: [],
   },
   // Add-ons (1.10.0, Kevin 12/8/2026): each gym's optional extras, one row each, in the order the
@@ -580,7 +588,7 @@ function res27RedirectInner_(url) {
 }
 
 /**
- * A link that becomes a button (a gym's Card URL or Pay Link, an add-on's Link), cleaned the one
+ * A link that becomes a button (a gym's card links or Pay Link, an add-on's Link), cleaned the one
  * way everywhere so the app, the emails and the summary agree (1.10.0 design review, 12/8/2026):
  * trimmed; a Google redirect unwrapped to the link inside it; then only https://, no spaces or
  * quote marks, no name@ before the host (https://pay.example.com@evil.example opens evil.example)
@@ -1017,13 +1025,25 @@ function res27SpouseFor_(p, gym) {
 }
 
 /**
- * The gym's card checkout link for someone who owes `price`: only for its full remote price, since
- * a checkout link charges its own fixed amount. A spouse's $49.50 gets a secure link by email
+ * The gym's card checkout link for someone who owes `price`: its Card URL for the full remote price,
+ * its Spouse Card URL (1.11.0) for the spouse price, since a checkout charges its own amounts. Anyone
+ * else (a spouse at a gym with no Spouse Card URL, a Price Kevin typed) gets a secure link by email
  * instead, as at a gym with no Card URL yet. '' when there's no link to use.
  */
 function res27CardUrlFor_(gym, price) {
   var due = res27Price_(price);
-  return gym.cardUrl && (!due || due === gym.remotePrice) ? gym.cardUrl : '';
+  if (!due || due === gym.remotePrice) return gym.cardUrl || '';
+  return due === res27PriceFor_(gym, 'Remote', true) ? gym.cardSpouseUrl || '' : '';
+}
+
+/**
+ * Which price to choose, when the gym's checkout page has both on it (the same link in Card URL and
+ * Spouse Card URL, 1.11.0: Iron View's Zen Planner event lists $99 and $49.50): " (choose the $49.50
+ * price at checkout)". '' when there's nothing to choose, or no link for what they owe.
+ */
+function res27CardPick_(gym, price) {
+  return res27CardUrlFor_(gym, price) && gym.cardUrl === gym.cardSpouseUrl
+    ? ' (choose the ' + res27Money_(res27Price_(price) || gym.remotePrice) + ' price at checkout)' : '';
 }
 
 /**
@@ -1083,6 +1103,7 @@ function res27GymSeed_(g, cfg) {
     'Venmo': from('venmo'),
     'Zelle': from('zelle'),
     'Card URL': from('card_url'),
+    'Spouse Card URL': '',
     'Pay Link': '',
     'Pay Note': '',
     'Remote Price': from('remote_price'),
@@ -1131,7 +1152,7 @@ function res27GymRows_() {
  * there, and a blank Card URL means the card (offered at every gym) has no checkout link yet, so
  * card payers there are emailed a secure link. A blank Remote Price or Contact Email is the one in
  * Settings; a blank Name, City or Time Zone is the gym's own from RES27_GYMS. coachEmails stays on
- * the server. Card URL and Pay Link only as clean https links (res27CleanLink_, 1.10.0): anything
+ * the server. The card links and Pay Link only as clean https links (res27CleanLink_, 1.10.0): anything
  * else is no link. payLinkState says what the Pay Link cell holds for the summary: 'set', 'invalid'
  * (typed, but not a clean PushPress link, so ignored) or ''.
  */
@@ -1160,6 +1181,7 @@ function res27Gyms_() {
       venmo: cell('Venmo'),
       zelle: cell('Zelle'),
       cardUrl: res27CleanLink_(cell('Card URL')),
+      cardSpouseUrl: res27CleanLink_(cell('Spouse Card URL')),
       payLink: payLink,
       payLinkState: payLink ? 'set' : cell('Pay Link') ? 'invalid' : '',
       payNote: res27CleanText_(cell('Pay Note'), 100),
@@ -1237,7 +1259,7 @@ function res27VenmoPayUrl_(gym, note, amount) {
 /**
  * What the app may know about a gym (never its coaches' email addresses, nor who its add-ons'
  * requests are emailed to). At a gym with a Pay Link its PushPress is the only way to pay (1.10.0,
- * Kevin 12/8/2026), so its Venmo, Zelle and Card URL stay off the page there.
+ * Kevin 12/8/2026), so its Venmo, Zelle and card links stay off the page there.
  */
 function res27PublicGym_(g) {
   var link = !!g.payLink;
@@ -1251,6 +1273,7 @@ function res27PublicGym_(g) {
     venmo: link ? '' : g.venmo,
     zelle: link ? '' : g.zelle,
     cardUrl: link ? '' : g.cardUrl,
+    cardSpouseUrl: link ? '' : g.cardSpouseUrl,
     remotePrice: g.remotePrice,
     contactEmail: g.contactEmail,
     memberPrice: g.memberPrice,
@@ -4528,14 +4551,20 @@ function res27SendWelcome_(cfg, p) {
       '<br>Already paid? You’re all set.' + spouseLine);
   } else if (p.type === 'Remote') {
     // p.pay is always one of the gym's ways to pay (register checks): its Venmo or Zelle, or a card.
-    var venmo = res27VenmoPayUrl_(gym, 'Koda Resolutions 2027 - ' + p.first + ' ' + p.last, p.price);
-    var how = p.pay === 'venmo' ? 'pay on Venmo to <b>' + res27Html_(gym.venmo) + '</b>' + (venmo ? '<br>' + res27MailButton_(gym, venmo, 'Pay ' + price + ' on Venmo', true) : '')
+    // The sentence, then the button when there's one, on its own line.
+    var venmo = p.pay === 'venmo' ? res27VenmoPayUrl_(gym, 'Koda Resolutions 2027 - ' + p.first + ' ' + p.last, p.price) : '';
+    var card = p.pay === 'card' ? res27CardUrlFor_(gym, p.price) : '';
+    var how = p.pay === 'venmo' ? 'pay on Venmo to <b>' + res27Html_(gym.venmo) + '</b>'
       : p.pay === 'zelle' ? 'pay with Zelle to <b>' + res27Html_(gym.zelle) + '</b>, with your name in the memo'
-      : res27CardUrlFor_(gym, p.price) ? 'pay by card:<br>' + res27MailButton_(gym, res27CardUrlFor_(gym, p.price), 'Pay ' + price + ' by card', true)
-      // No card link at the gym yet (Kevin, 11/23/2026: "put a placeholder for the card link, we'll
-      // add one later"): the line Iron View's welcome email had before it had one.
+      : card ? 'pay by card' + res27CardPick_(gym, p.price)
+      // No card link for what they owe yet (Kevin, 11/23/2026: "put a placeholder for the card link,
+      // we'll add one later"): the line Iron View's welcome email had before it had one.
       : 'pay by card. We’ll email you a secure link within a day';
-    payHtml = box('<b>Your ' + price + ' remote spot:</b> ' + how + '. We’ll mark you paid in the app.' + spouseLine);
+    var button = venmo ? res27MailButton_(gym, venmo, 'Pay ' + price + ' on Venmo', true) : card ? res27MailButton_(gym, card, 'Pay ' + price + ' by card', true) : '';
+    // On a card checkout, the gym's Pay Note under the button, and a line for someone who paid already.
+    payHtml = box('<b>Your ' + price + ' remote spot:</b> ' + how + '.' + (button ? '<br>' + button + '<br>' : ' ') +
+      (card && gym.payNote ? '<span style="font-size:13px;color:#5F6B7A">' + res27Html_(gym.payNote) + '</span><br>' : '') +
+      (card ? 'Already paid? You’re all set: we’ll mark it in the app.' : 'We’ll mark you paid in the app.') + spouseLine);
   } else if (p.type === 'Member' && p.price) {
     // A member at a gym that charges members (Iron View: Zen Planner, Kevin 12/5/2026): nothing to do.
     payHtml = box('<b>Your ' + price + ' spot:</b> we’ll charge it to the card on file in your ' + res27Html_(gym.memberBilling || gym.name) +
@@ -6465,11 +6494,12 @@ function res27AdminSetGym_(d) {
  * Member Billing and Spouse Discount). Any column but Gym itself; a blank value clears the cell.
  * Prices must read as dollars and Spouse Discount as a percent, so a typo can't quietly make a
  * gym free. Logged (without the value for Coach Emails). Returns what the app now sees.
- * (1.10.0) Pay Link and Card URL go in clean or not at all (res27CleanLink_; a Pay Link must be a
- * pushpress.com address), a link copied out of Gmail or a Doc (a Google redirect) as the link inside
+ * (1.10.0) Pay Link and the card links go in clean or not at all (res27CleanLink_; a Pay Link must be
+ * a pushpress.com address), a link copied out of Gmail or a Doc (a Google redirect) as the link inside
  * it (unwrapped: true). One Team takes TRUE, FALSE, yes or no; Pay Note up to 100 characters.
  * Member Price needs the gym's Pay Link or Member Billing first, and clearing the one a Member
- * Price relies on comes back with a warning.
+ * Price relies on comes back with a warning. So does changing one card link while the other still has
+ * the old one (1.11.0: one checkout page in both cells).
  */
 function res27AdminGymSet_(d) {
   var gym = res27AdminGym_(d.gym);
@@ -6491,12 +6521,12 @@ function res27AdminGymSet_(d) {
   if (value && column === 'Time Zone' && !res27ValidTz_(value)) res27Fail_('Time Zone needs one of: ' + RES27_TIME_ZONES.join(', ') + '.', 'value');
   // (1.10.0) The same check the app makes when it reads the link, so what Kevin sets is what people get.
   var unwrapped = false;
-  if (value && (column === 'Pay Link' || column === 'Card URL')) {
+  if (value && (column === 'Pay Link' || column === 'Card URL' || column === 'Spouse Card URL')) {
     var clean = column === 'Pay Link' ? res27PayLink_(value) : res27CleanLink_(value);
     if (!clean) {
       res27Fail_(column === 'Pay Link'
         ? 'Pay Link needs the gym’s PushPress checkout link: https:// and a pushpress.com address, like https://yourgym.pushpress.com/landing/... Nothing was changed.'
-        : 'Card URL needs a secure checkout link starting https://. Nothing was changed.', 'value');
+        : column + ' needs a secure checkout link starting https://. Nothing was changed.', 'value');
     }
     unwrapped = res27IsGoogleRedirect_(value);
     value = clean;
@@ -6532,6 +6562,11 @@ function res27AdminGymSet_(d) {
     }
     if (!value && was && res27Price_(rowText('Member Price')) && (column === 'Pay Link' ? !rowText('Member Billing') : column === 'Member Billing' && !res27PayLink_(rowText('Pay Link')))) {
       warning = gym.short + ' still has a Member Price, but now no Pay Link or Member Billing, so members there are told it’s charged to their gym account. Set one of them again, or clear Member Price too.';
+    }
+    // One checkout page in both card cells: a new link in one leaves the other on the old page.
+    var twin = column === 'Card URL' ? 'Spouse Card URL' : column === 'Spouse Card URL' ? 'Card URL' : '';
+    if (twin && was && was !== value && rowText(twin) === was) {
+      warning = gym.short + '’s ' + twin + ' still has the link that was here. If that one changed too, set it as well.';
     }
     var cell = {};
     cell[column] = value && money ? res27Price_(value) : value;

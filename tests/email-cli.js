@@ -60,6 +60,22 @@ const join = (email, gym, extra) => api(Object.assign({ action: 'register', gym,
   check('gyms lists the six with their people, ways to pay (a card everywhere, no link yet) and the daily email’s state', r.code === 0 && /6 gyms/.test(r.out) && /OKC \(okc\) · Koda OKC · Oklahoma City, OK · 7016 Ozzy Ave/.test(r.out) && /2 people · daily email on 2, off 0/.test(r.out) &&
     /Downtown \(downtown\)[^\n]*NO ADDRESS/.test(r.out) && /pays by Venmo @kevin-schuetz-5, Zelle kodaironview@gmail\.com, card \(NO LINK YET: email card payers a secure link\)/.test(r.out) &&
     /\$99 remote · pays by card \(NO LINK YET: email card payers a secure link\) · members pay nothing in the app · coaches: none/.test(r.out) && !/NOTHING YET/.test(r.out) && !/spouses/.test(r.out) && /Daily email: off · provider mailapp/.test(r.out), r.out);
+  // Card links (1.11.0): one checkout page for both prices, then a spouse's own, then only the full price.
+  const EVENT = 'https://dev-ironview.sites.zenplanner.com/event.cfm?eventId=1111-2222';
+  const ivPays = () => (/Iron View \(ironview\)[^\n]*\n[^\n]*pays by ([^\n]*?) · members/.exec(cli(['gyms']).out) || [])[1];
+  cli(['gym-set', 'ironview', 'Card URL', EVENT]);
+  const oneLink = ivPays();
+  cli(['gym-set', 'ironview', 'Spouse Discount', '50%']);
+  const spouseWaits = ivPays();
+  r = cli(['gym-set', 'ironview', 'Spouse Card URL', EVENT]);
+  const bothHere = ivPays();
+  const changed = cli(['gym-set', 'ironview', 'Spouse Card URL', 'https://pay.example.com/iv']);
+  const ownLink = ivPays();
+  check('gym-set takes the two card links, and gyms says where each price is paid by card',
+    r.code === 0 && r.out.includes('ironview · Spouse Card URL: (blank) → ' + EVENT + '\n') && changed.code === 0 && /Warning: Iron View’s Card URL still has the link that was here\./.test(changed.out) &&
+    [[oneLink, ''], [spouseWaits, '; spouses: NO LINK, email them one'], [bothHere, '; spouses: same page'], [ownLink, '; spouses: pay.example.com']].every(([got, tail]) => String(got).endsWith('card (dev-ironview.sites.zenplanner.com' + tail + ')')),
+    JSON.stringify({ oneLink, spouseWaits, bothHere, ownLink, out: r.out, changed: changed.out }));
+  for (const column of ['Card URL', 'Spouse Card URL', 'Spouse Discount']) cli(['gym-set', 'ironview', column, '--clear']);
   // Member price + spouse discount (1.9.0, Kevin 12/5/2026: "Zen Planner, like 2026"): one Gyms-tab cell at a time.
   // (1.10.0) Member Billing first: a Member Price needs a way to pay (a Pay Link or Member Billing).
   r = cli(['gym-set', 'ironview', 'Member Price', '99']);

@@ -375,7 +375,7 @@ test('priceCheck: a Gym typed by hand, or a member from before the price, is lis
   assert.deepEqual([h.Gym, h.Payment, h.Paid, h.Price], ['OKC', '', 'n/a', '']);
 });
 
-test('a remote spouse paying by card isn’t sent to the gym’s fixed-price checkout: the secure link comes by email', () => {
+test('a remote spouse paying by card isn’t sent to the gym’s full-price checkout: with no Spouse Card URL (1.11.0, card-link.test.js), the secure link comes by email', () => {
   const { gas, post } = world({ welcome_email: true });
   ironViewPricing(post);
   assert.equal(post({ action: 'adminGymSet', key: ADMIN, gym: 'ironview', column: 'Card URL', value: 'https://pay.example.com/iv' }).ok, true);

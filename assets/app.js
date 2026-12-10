@@ -6,7 +6,7 @@
   var C = window.RES27_CONTENT;
   var PROD_API_URL = 'https://script.google.com/macros/s/AKfycbwWjHrhE6k3vVPDXD4qi3VLxZVAXMykAFIKocoUiq0BtXdv2XLy7Oo0GRfrP48fHytnyw/exec';
   var API_URL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '/api' : PROD_API_URL;
-  var APP_VERSION = '1.6.0';
+  var APP_VERSION = '1.7.0';
 
   /* ============================================================ small helpers */
 
@@ -146,8 +146,9 @@
       city: live.city || def.city,
       address: typeof live.address === 'string' ? live.address : def.address || '',
       coaches: Array.isArray(live.coaches) ? live.coaches : [],
-      // (The card checkout link is https only, like the PushPress and add-on links below: 1.10.0.)
-      venmo: live.venmo || '', zelle: live.zelle || '', cardUrl: httpsOnly(live.cardUrl),
+      // (The card checkout links are https only, like the PushPress and add-on links below: 1.10.0.
+      // cardSpouseUrl, 1.11.0: the one for the spouse price.)
+      venmo: live.venmo || '', zelle: live.zelle || '', cardUrl: httpsOnly(live.cardUrl), cardSpouseUrl: httpsOnly(live.cardSpouseUrl),
       remotePrice: live.remotePrice || c.remotePrice || 99,
       contactEmail: live.contactEmail || c.contactEmail || '',
       // (12/5/2026) A member's price, charged by the gym on the card on file in its Member Billing
@@ -221,10 +222,20 @@
   function hasPriceStep(d) { return d.memberType === 'remote' || (d.memberType === 'member' && (!S.configOk || gymInfo(d.gym).memberPrice > 0)); }
   /** What a signed-up person owes: the price saved at sign-up, else (older rows) their gym's remote price. */
   function owed(p, g) { return Number(p && p.price) || (p && p.type === 'Remote' ? g.remotePrice : 0); }
-  // The gym's card checkout link for someone who owes `due` (12/5/2026 review): only for its full
-  // remote price, since a checkout link charges its own fixed amount. A spouse's $49.50 gets a
-  // secure link by email instead, as at a gym with no Card URL yet (res27CardUrlFor_ on the server).
-  function cardUrlFor(g, due) { return g.cardUrl && (!due || Number(due) === Number(g.remotePrice)) ? g.cardUrl : ''; }
+  // The gym's card checkout link for someone who owes `due` (12/5/2026 review): its Card URL for the
+  // full remote price, its Spouse Card URL (1.11.0) for the spouse price, since a checkout charges its
+  // own amounts. Anyone else gets a secure link by email, as at a gym with no Card URL yet
+  // (res27CardUrlFor_ on the server).
+  function cardUrlFor(g, due) {
+    if (!due || Number(due) === Number(g.remotePrice)) return g.cardUrl;
+    return Number(due) === priceFor(g, 'remote', true) ? g.cardSpouseUrl : '';
+  }
+  /**
+   * Which price to choose, when the gym's checkout page has both on it (the same link for both,
+   * 1.11.0: Iron View's Zen Planner event lists $99 and $49.50): "choose the $49.50 price at
+   * checkout". '' when there's nothing to choose, or no link for what they owe (res27CardPick_).
+   */
+  function cardPick(g, due) { return cardUrlFor(g, due) && g.cardUrl === g.cardSpouseUrl ? 'choose the ' + money(due || g.remotePrice) + ' price at checkout' : ''; }
   // The gym's PushPress link for someone of `type` who owes `due` (1.10.0 design review, 12/8/2026):
   // only when that's the gym's own price for the type, since the PushPress plan charges its own
   // amount, as with cardUrlFor (res27PayLinkFor_ on the server). '' otherwise: the gym sends a link.
@@ -237,8 +248,12 @@
     return '<a class="' + cls + '" href="' + esc(g.payLink) + '" target="_blank" rel="noopener" data-pushpress>' + icon('external', 'ico-sm') +
       esc(g.payNote ? 'Pay in PushPress' : 'Pay ' + money(due) + ' in PushPress') + '<span class="sr-only"> (opens in a new tab)</span></a>';
   }
-  /** The gym's Pay Note in small text, under every PushPress line and button. */
+  /** The gym's Pay Note in small text, under every PushPress line and button (and a card link's: cardNoteHtml). */
   function payNoteHtml(g) { return g.payNote ? '<span class="pay-note">' + esc(g.payNote) + '</span>' : ''; }
+  /** Whether a signed-up person pays on their gym's card checkout page: they get its button. */
+  function paysByLink(p, g) { return !!p && p.type === 'Remote' && !g.payLink && p.payment === 'Credit Card' && !!cardUrlFor(g, owed(p, g)); }
+  /** For them, the gym's Pay Note (1.11.0: Iron View's says which form to fill in on its Zen Planner event). */
+  function cardNoteHtml(p, g) { return paysByLink(p, g) ? payNoteHtml(g) : ''; }
   // Whether this sign-up takes the spouse discount: picked, offered at the gym, and something to
   // discount (a member where the gym takes nothing from members has no price step, so a choice left
   // over from another gym or a remote draft doesn't count; the server ignores it too).
@@ -1284,8 +1299,9 @@
     }
     // The gym's own ways to pay (the Gyms tab), never another gym's: a blank Venmo or Zelle isn't
     // offered. A card is, at every gym (Kevin, 11/23/2026: "put a placeholder for the card link,
-    // we'll add one later"): with the gym's Card URL, its checkout button; without one yet, we email
-    // them a secure link, as Iron View did before it had one. A spouse pays the discounted price.
+    // we'll add one later"): with the gym's card link (Iron View's Zen Planner event, 12/9/2026), its
+    // checkout, once their account is made; without one yet, we email them a secure link, as Iron View
+    // did before it had one. A spouse pays the discounted price.
     var offered = payMethods(g), price = money(priceFor(g, 'remote', d.spouse)), priceNum = priceFor(g, 'remote', d.spouse), cardUrl = cardUrlFor(g, priceNum);
     var methods = [
       { id: 'venmo', title: 'Venmo', sub: g.venmo, icon: 'phone' },
@@ -1307,8 +1323,11 @@
     } else if (cardLater) {
       detail = '<div class="pay-detail card-later"><p style="margin:0;font-size:14px"><b>We’ll email you a secure link to pay ' + esc(price) + ' by card.</b> You can finish signing up now; your spot is confirmed once your payment comes in.</p></div>';
     } else if (picked === 'card') {
-      detail = '<div class="pay-detail"><div class="kicker">Pay ' + esc(price) + ' by card</div>' + (beta ? ''
-        : '<p class="muted" style="margin:6px 0 12px;font-size:14px">Checkout opens in a new tab. Come back here to finish signing up.</p><a class="btn btn-secondary btn-sm" href="' + esc(cardUrl) + '" target="_blank" rel="noopener">' + icon('external', 'ico-sm') + 'Pay securely</a>') + '</div>';
+      // No link out of the sign-up halfway through (1.11.0, as at a gym with a Pay Link): a checkout
+      // page can look like the sign-up itself (Iron View's says "Sign Up Now"), and someone who pays
+      // there and stops has no account. Its button comes on the welcome screen, then the welcome
+      // email, Today and the Profile.
+      detail = '<div class="pay-detail card-checkout"><div class="kicker">Pay ' + esc(price) + ' by card</div><p class="muted" style="margin:6px 0 0;font-size:14px">You’ll get the button to our secure checkout as soon as you create your account.</p></div>';
     }
     if (beta && picked) {
       detail = '<div class="pay-detail"><div class="kicker">Beta test: nothing to pay</div><p class="muted" style="margin:6px 0 0;font-size:14px">In the real challenge, this is where you’d send ' + esc(price) + ' ' +
@@ -1844,11 +1863,15 @@
     // by email (Kevin, 11/23/2026: "put a placeholder for the card link, we'll add one later").
     var g = gymInfo(p.gym), how = payHow(p, g), due = money(owed(p, g));
     var btn = p.type === 'Remote' && !p.paid ? payButtons(p, false) : '';
-    var tail = p.payment === 'Zelle' ? ', with your name in the memo'
-      : p.payment === 'Credit Card' ? (cardUrlFor(g, owed(p, g)) ? ' \u2014 use the button below' : ' \u2014 we\u2019ll email you a secure link') : '';
+    var tail = p.payment === 'Zelle' ? ', with your name in the memo' : p.payment === 'Credit Card' ? ' \u2014 we\u2019ll email you a secure link' : '';
+    var pick = cardPick(g, owed(p, g));
+    var step = !how ? 'we\u2019ll email you how to pay the ' + due
+      : p.payment === 'Credit Card' && cardUrlFor(g, owed(p, g)) ? 'pay your ' + due + ' by card with the button below' + (pick ? ', and ' + pick : '')
+      : 'send your ' + due + ' ' + how + tail;
     var pay = p.type === 'Remote' && !p.paid ? '<div class="callout callout-warn" style="margin-bottom:14px">' + icon('info') + '<span><b style="color:inherit">One more step:</b> ' +
-      esc(how ? 'send your ' + due + ' ' + how + tail + '.' : 'we\u2019ll email you how to pay the ' + due + '.') +
-      (btn ? '<span style="display:block;margin-top:10px">' + btn + '</span>' : '') + '</span></div>'
+      esc(step + '.') +
+      (btn ? '<span style="display:block;margin-top:10px">' + btn + '</span>' : '') + cardNoteHtml(p, g) +
+      (paysByLink(p, g) ? '<span class="pp-already">Already paid there? You\u2019re all set.</span>' : '') + '</span></div>'
       // A member at a gym that charges members (Iron View, 12/5/2026): nothing to do, it goes on their card on file.
       : p.type === 'Member' && p.price && p.paid === false ? '<div class="note member-charge-note" style="margin-bottom:14px">' + icon('info', 'ico-sm') + ' Your ' + esc(due) + ' goes on the card on file in your ' + esc(billingName(g)) + ' account. Nothing to pay here.</div>' : '';
     // A gym with a Pay Link (1.10.0, design review 12/8/2026): this is the main place to pay, member
@@ -2210,9 +2233,9 @@
   /**
    * How a remote participant pays their gym, in words. A card works at every gym (Kevin, 11/23/2026:
    * "put a placeholder for the card link, we'll add one later"): by the gym's checkout button, or
-   * until the gym has a Card URL by a secure link we email them. '' when we'll email them how to pay:
-   * a Venmo or Zelle their gym doesn't have (say, after a gym change), or a Payment the app doesn't
-   * know (like "Email them how to pay", from before every gym offered a card).
+   * until the gym has a link for what they owe (cardUrlFor) by a secure link we email them. '' when
+   * we'll email them how to pay: a Venmo or Zelle their gym doesn't have (say, after a gym change), or
+   * a Payment the app doesn't know (like "Email them how to pay", from before every gym offered a card).
    */
   function payHow(p, g) {
     // A gym with a Pay Link takes it in its PushPress, whatever the Payment cell says (1.10.0 design review).
@@ -2242,7 +2265,12 @@
     if (g.payLink) return payLinkFor(g, p.type, owed(p, g)) ? 'If you haven’t yet, pay your ' + due + ' in ' + g.name + '’s PushPress.' : g.short + ' will send you a PushPress link for ' + due + '.';
     if (p.payment === 'PushPress') return 'Already paid in PushPress? You’re all set: we’ll sort it out.';
     if (!how) return 'We’ll email you how to pay the ' + due + '. We’ll mark it here when it comes in.';
-    if (p.payment === 'Credit Card') return 'Send ' + due + ' by card' + (cardUrlFor(g, owed(p, g)) ? '' : ' — watch your email for a secure link') + '. We’ll mark it here when it comes in.';
+    if (p.payment === 'Credit Card') {
+      var pick = cardPick(g, owed(p, g));
+      // (Kevin marks card payments by hand, so someone who just paid is told it isn't lost: review, 12/9/2026.)
+      return cardUrlFor(g, owed(p, g)) ? 'Pay ' + due + ' by card' + (pick ? ' (' + pick + ')' : '') + '. Already paid? You’re all set: we’ll mark it here once we see it.'
+        : 'Send ' + due + ' by card — watch your email for a secure link. We’ll mark it here when it comes in.';
+    }
     return 'Send ' + due + ' ' + how + ' with your name in the note. We’ll mark it here when it comes in.';
   }
 

@@ -1494,7 +1494,8 @@ const stayLocal = (route) => {
   // (8c2) A card at every gym (Kevin, 11/23/2026: "put a placeholder for the card link, we'll add one
   // later"), still before Day 1. Payment pending on Today and the Profile: at Tulsa (no Card URL) they
   // watch their email for the secure link, with no card button; at Native, once it has a Card URL,
-  // the "Pay $99 by card" button as before (payment step and welcome email too).
+  // the "Pay $99 by card" button (the payment step says it comes with the account, 1.11.0; the
+  // welcome email has it).
   const payView = async (email) => {
     await p18.goto(asUrl(email, '#/today'));
     await p18.waitForSelector('.callout-warn');
@@ -1531,17 +1532,17 @@ const stayLocal = (route) => {
   await p18.waitForSelector('[data-method="card"]');
   const nativeSub = await p18.textContent('[data-method="card"] .o-sub');
   await p18.click('[data-method="card"]');
-  const nativeDetail = await p18.evaluate(() => ({ text: document.querySelector('.pay-detail').textContent, href: (document.querySelector('.pay-detail a') || {}).href || '', later: !!document.querySelector('.card-later') }));
+  const nativeDetail = await p18.evaluate(() => ({ text: document.querySelector('.pay-detail').textContent, links: document.querySelectorAll('.pay-detail a').length, outside: document.querySelectorAll('.flow-body a[target="_blank"]').length, later: !!document.querySelector('.card-later') }));
   const nate = await api({ action: 'register', gym: 'native', memberType: 'remote', payment: 'card', first: 'Nate', last: 'Card', email: 'nate.native@example.com', password: 'koda2027', shirt: 'tee', size: 'M', setup: GYM_SETUP });
   const nateMail = (await get('/dev/emails')).filter((m) => m.to === 'nate.native@example.com').pop() || {};
   const natePay = await payView('nate.native@example.com');
   await gymCell('native', 'Card URL', '');
   const nateButton = 'https://pay.example.com/native Pay $99 by card';
-  check('with a Card URL (Native) the card is that checkout, as before: “Secure online checkout”, “Pay securely” to it, and a “Pay $99 by card” button in the welcome email, on Today and the Profile',
-    nativeSub === 'Secure online checkout' && /Pay \$99 by card/.test(nativeDetail.text) && nativeDetail.href === 'https://pay.example.com/native' && !nativeDetail.later &&
-    nate.ok && /pay by card:<br><a href="https:\/\/pay\.example\.com\/native"[^>]*>Pay \$99 by card<\/a>\. We’ll mark you paid in the app\./.test(nateMail.htmlBody || '') && !/secure link/.test(nateMail.htmlBody || '') &&
-    /Payment pending\. Send \$99 by card\. We’ll mark it here when it comes in\./.test(natePay.today.text) && natePay.today.links.join('|') === nateButton &&
-    !!natePay.profile && natePay.profile.text === 'Send $99 by card. We’ll mark it here when it comes in.' && natePay.profile.links.join('|') === nateButton,
+  check('with a Card URL (Native) the card is that checkout: “Secure online checkout”, the button once the account is made (no link out of the sign-up), then “Pay $99 by card” in the welcome email, on Today and the Profile',
+    nativeSub === 'Secure online checkout' && nativeDetail.text === 'Pay $99 by cardYou’ll get the button to our secure checkout as soon as you create your account.' && nativeDetail.links === 0 && nativeDetail.outside === 0 && !nativeDetail.later &&
+    nate.ok && /pay by card\.<br><a href="https:\/\/pay\.example\.com\/native"[^>]*>Pay \$99 by card<\/a><br>Already paid\? You’re all set: we’ll mark it in the app\./.test(nateMail.htmlBody || '') && !/secure link/.test(nateMail.htmlBody || '') &&
+    /Payment pending\. Pay \$99 by card\. Already paid\? You’re all set: we’ll mark it here once we see it\./.test(natePay.today.text) && natePay.today.links.join('|') === nateButton &&
+    !!natePay.profile && natePay.profile.text === 'Pay $99 by card. Already paid? You’re all set: we’ll mark it here once we see it.' && natePay.profile.links.join('|') === nateButton,
     JSON.stringify({ nativeSub, nativeDetail, err: nate.error, natePay }).slice(0, 600));
 
   // (8d) Day 1 by each gym's own clock: 11:30 PM in Denver on Jan 10 is 12:30 AM on Day 1 in Oklahoma.
@@ -1812,6 +1813,70 @@ const stayLocal = (route) => {
   check('remote spouse: the lead still says $99, the Venmo detail and button ask for $49.50',
     /\$99 for all 6 weeks/.test(mpVenmo.lead) && mpVenmo.kicker === 'Send $49.50 on Venmo to' && /&amount=49\.50&/.test(mpVenmo.href), JSON.stringify(mpVenmo));
   await pmp.screenshot({ path: path.join(OUT, 'member-price-remote-spouse.png'), fullPage: true });
+  // (1.11.0, Kevin 12/9/2026: "add this zen planner link to non members as their credit card payment")
+  // Iron View's checkout page has both prices, so the same link is in Card URL and Spouse Card URL. A
+  // remote spouse goes all the way through with a card: no link out of the sign-up, then the button
+  // with the $49.50 price to choose on the welcome sheet, in the email, on Today and the Profile.
+  const ZP = 'https://dev-ironview.sites.zenplanner.com/event.cfm?eventId=11111111-2222-3333-4444-555555555555';
+  await pmp.click('[data-act="pay"][data-method="card"]');
+  await pmp.waitForSelector('.card-later');
+  const noSpouseLink = await pmp.textContent('.pay-detail');
+  await gymCell('ironview', 'Card URL', ZP);
+  await gymCell('ironview', 'Spouse Card URL', ZP);
+  const ZPNOTE = 'On that page, scroll down to Sign Up Now and enter your own name and email.';
+  await gymCell('ironview', 'Pay Note', ZPNOTE);
+  await pmp.reload();
+  await pmp.waitForSelector('.card-checkout');
+  const zpStep = await pmp.evaluate(() => ({ text: document.querySelector('.pay-detail').textContent, sub: document.querySelector('[data-method="card"] .o-sub').textContent, outside: document.querySelectorAll('.flow-body a[target="_blank"]').length }));
+  await pmp.screenshot({ path: path.join(OUT, 'card-link-step.png'), fullPage: true });
+  check('a remote spouse picking the card: a secure link by email until Iron View has its links, then “Secure online checkout” and the button once the account is made',
+    /^We’ll email you a secure link to pay \$49\.50 by card\./.test(noSpouseLink) && zpStep.sub === 'Secure online checkout' && zpStep.outside === 0 &&
+    zpStep.text === 'Pay $49.50 by cardYou’ll get the button to our secure checkout as soon as you create your account.', JSON.stringify({ noSpouseLink, zpStep }));
+  const zpDraft = { gym: 'ironview', memberType: 'remote', payment: 'card', last: 'Event', password: 'koda2027', shirt: 'tee', size: 'M', setup: GYM_SETUP };
+  const zpView = async () => pmp.evaluate(() => {
+    const c = document.querySelector('.callout-warn') || document.createElement('i');
+    return { text: c.textContent, links: Array.from(c.querySelectorAll('a')).map((a) => a.getAttribute('href') + ' ' + a.textContent.trim() + ' ' + a.target + ' ' + a.rel) };
+  });
+  const zpSeen = {};
+  for (const [first, price, extra] of [['Fay', '$99', { price: 99 }], ['Hal', '$49.50', { price: 49.5, spouse: true, spouseName: 'Fay Event' }]]) {
+    const email = first.toLowerCase() + '.event@example.com';
+    const reg = await api(Object.assign({ action: 'register', first, email }, zpDraft, extra));
+    await pmp.goto(asUrl(email, '#/today'));
+    await pmp.waitForSelector('.callout-warn');
+    const today = await zpView();
+    await pmp.screenshot({ path: path.join(OUT, 'card-link-today-' + first.toLowerCase() + '.png') });
+    await pmp.goto(asUrl(email, '#/profile'));
+    await pmp.waitForSelector('#gymRow');
+    const profile = await pmp.evaluate(() => {
+      const s = Array.from(document.querySelectorAll('#main section.card')).find((x) => (x.querySelector('h3') || {}).textContent === 'Payment');
+      return s ? { text: s.querySelector('.card-body p').textContent, note: (s.querySelector('.pay-note') || {}).textContent, links: Array.from(s.querySelectorAll('a')).map((a) => a.getAttribute('href') + ' ' + a.textContent.trim() + ' ' + a.target + ' ' + a.rel) } : null;
+    });
+    const mail = ((await get('/dev/emails')).filter((m) => m.to === email).pop() || {}).htmlBody || '';
+    zpSeen[first] = { err: reg.error, today, profile, mail: (/remote spot:<\/b>([\s\S]*?)<\/div>/.exec(mail) || [])[1] };
+    const btn = ZP + ' Pay ' + price + ' by card _blank noopener', line = 'Pay ' + price + ' by card (choose the ' + price + ' price at checkout). Already paid? You’re all set: we’ll mark it here once we see it.';
+    check('a ' + price + ' card payer at Iron View: the same page on Today, the Profile and the welcome email, each saying to choose the ' + price + ' price and where the form is',
+      today.text.indexOf(ZPNOTE) > 0 && !!profile && profile.note === ZPNOTE && mail.indexOf('>' + ZPNOTE + '</span>') > 0 && mail.indexOf('Already paid? You’re all set') > 0 &&
+      reg.ok && today.text.indexOf('Payment pending. ' + line) === 0 && today.links.join('|') === btn && !!profile && profile.text.indexOf(line) === 0 && profile.links.join('|') === btn &&
+      mail.indexOf(' pay by card (choose the ' + price + ' price at checkout).<br><a href="' + ZP + '"') > 0 && mail.indexOf('>Pay ' + price + ' by card</a>') > 0, JSON.stringify(zpSeen[first]).slice(0, 900));
+  }
+  // The welcome sheet, from a real run through the last step.
+  await pmp.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=ironview#/'));
+  await pmp.waitForSelector('[data-type="remote"]');
+  await pmp.evaluate((d) => localStorage.setItem('res27.draft', JSON.stringify(d)), Object.assign({}, oldDraft, { gym: 'ironview', memberType: 'remote', payment: 'card', first: 'Wes', last: 'Event', email: 'wes.event@example.com', spouse: true, spouseName: 'Fay Event' }));
+  await pmp.goto(BASE + '/?restored=zp#/join/review');
+  await pmp.waitForSelector('[data-field="password"]');
+  const zpReview = await pmp.evaluate(() => Array.from(document.querySelectorAll('.review-row')).map((r) => r.textContent).find((t) => /Joining as/.test(t)) || '');
+  await pmp.fill('[data-field="password"]', 'koda2027');
+  await pmp.click('[data-act="next"]');
+  await pmp.waitForSelector('#sheet', { timeout: 15000 });
+  const zpSheet = await pmp.evaluate(() => ({ text: document.querySelector('#sheet .callout').textContent, links: Array.from(document.querySelectorAll('#sheet .callout a')).map((a) => a.getAttribute('href') + ' ' + a.textContent.trim()) }));
+  await wait(600); // (the sheet slides up)
+  await pmp.screenshot({ path: path.join(OUT, 'card-link-welcome.png') });
+  check('Review says “$49.50 by credit card” (no link to wait for), and the welcome sheet has the button and the price to choose',
+    /Remote participant\$49\.50 by credit card(?! ·)/.test(zpReview) && /^One more step: pay your \$49\.50 by card with the button below, and choose the \$49\.50 price at checkout\./.test(zpSheet.text) && zpSheet.text.indexOf(ZPNOTE) > 0 && /Already paid there\? You’re all set\.$/.test(zpSheet.text) && zpSheet.links.join('|') === ZP + ' Pay $49.50 by card', JSON.stringify({ zpReview, zpSheet }));
+  await gymCell('ironview', 'Card URL', '');
+  await gymCell('ironview', 'Spouse Card URL', '');
+  await gymCell('ironview', 'Pay Note', '');
   // (Review, 12/5/2026) A spouse choice left from a remote draft doesn't block a member sign-up at a
   // gym whose members owe nothing (OKC with a spouse discount but no Member Price): it was a dead end.
   await get('/dev/gym?gym=okc&col=' + encodeURIComponent('Spouse Discount') + '&value=50');

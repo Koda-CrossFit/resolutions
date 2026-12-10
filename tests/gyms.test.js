@@ -101,7 +101,7 @@ test('gym names: the id, the short name or the full name, any case; anything els
 test('setup makes the Gyms tab: six rows, Iron View’s from Settings, the rest name/city/address/time zone only; typed values are never overwritten', () => {
   const { gas, post, setup } = world({ venmo: '@iv-venmo', coach_emails: 'Riley: riley.coach@example.com', card_url: 'https://pay.example.com/iv' });
   assert.equal(setup.gymsSeeded, 6);
-  assert.deepEqual(headers(gas, 'Gyms'), ['Gym', 'Name', 'City', 'Address', 'Time Zone', 'Contact Email', 'Coaches', 'Coach Emails', 'One Team', 'Venmo', 'Zelle', 'Card URL', 'Pay Link', 'Pay Note', 'Remote Price', 'Member Price', 'Member Billing', 'Spouse Discount', 'Notes']);
+  assert.deepEqual(headers(gas, 'Gyms'), ['Gym', 'Name', 'City', 'Address', 'Time Zone', 'Contact Email', 'Coaches', 'Coach Emails', 'One Team', 'Venmo', 'Zelle', 'Card URL', 'Spouse Card URL', 'Pay Link', 'Pay Note', 'Remote Price', 'Member Price', 'Member Billing', 'Spouse Discount', 'Notes']);
   const rows = gas.rows('Gyms');
   assert.deepEqual(rows.map((r) => r.Gym), ['ironview', 'okc', 'native', 'norman', 'downtown', 'tulsa']);
   const iv = rows[0];
@@ -187,9 +187,9 @@ test('config.gyms: the six in order with their public details (never coach email
   okcSetUp(gas);
   const cfg = post({ action: 'config' }).config;
   assert.deepEqual(cfg.gyms.map((g) => g.id), ['ironview', 'okc', 'native', 'norman', 'downtown', 'tulsa']);
-  for (const g of cfg.gyms) assert.deepEqual(Object.keys(g), ['id', 'name', 'short', 'city', 'address', 'coaches', 'venmo', 'zelle', 'cardUrl', 'remotePrice', 'contactEmail', 'memberPrice', 'memberBilling', 'spouseDiscount', 'payLink', 'payNote', 'oneTeam', 'addOns']);
+  for (const g of cfg.gyms) assert.deepEqual(Object.keys(g), ['id', 'name', 'short', 'city', 'address', 'coaches', 'venmo', 'zelle', 'cardUrl', 'cardSpouseUrl', 'remotePrice', 'contactEmail', 'memberPrice', 'memberBilling', 'spouseDiscount', 'payLink', 'payNote', 'oneTeam', 'addOns']);
   const okc = cfg.gyms[1];
-  assert.deepEqual(okc, { id: 'okc', name: 'Koda OKC', short: 'OKC', city: 'Oklahoma City, OK', address: '7016 Ozzy Ave, Oklahoma City, OK 73105', coaches: ['Avery', 'Blake'], venmo: '@koda-okc', zelle: 'pay@okc.example.com', cardUrl: '', remotePrice: 89, contactEmail: 'hello@okc.example.com', memberPrice: 0, memberBilling: '', spouseDiscount: 0, payLink: '', payNote: '', oneTeam: false, addOns: [] });
+  assert.deepEqual(okc, { id: 'okc', name: 'Koda OKC', short: 'OKC', city: 'Oklahoma City, OK', address: '7016 Ozzy Ave, Oklahoma City, OK 73105', coaches: ['Avery', 'Blake'], venmo: '@koda-okc', zelle: 'pay@okc.example.com', cardUrl: '', cardSpouseUrl: '', remotePrice: 89, contactEmail: 'hello@okc.example.com', memberPrice: 0, memberBilling: '', spouseDiscount: 0, payLink: '', payNote: '', oneTeam: false, addOns: [] });
   const tulsa = cfg.gyms[5];
   assert.deepEqual([tulsa.venmo, tulsa.zelle, tulsa.cardUrl, tulsa.coaches, tulsa.remotePrice, tulsa.contactEmail], ['', '', '', [], 99, 'kodaironview@gmail.com'], 'blank: no payment, no coaches; price and contact from Settings');
   const iv = cfg.gyms[0];
@@ -282,7 +282,7 @@ test('payment is per gym: its own Venmo and Zelle, and a card at every gym (a se
   assert.equal(b.ok, true, b.error);
   assert.match(b.me.payUrl, /recipients=koda-okc&amount=89&note=Koda%20Resolutions%202027%20-%20Rem%20Ote/);
   const mailB = mailTo('b@example.com');
-  assert.match(mailB.htmlBody, /Your \$89 remote spot:<\/b> pay on Venmo to <b>@koda-okc<\/b>/);
+  assert.match(mailB.htmlBody, /Your \$89 remote spot:<\/b> pay on Venmo to <b>@koda-okc<\/b>\.<br><a href="https:\/\/venmo\.com\/[^"]+"[^>]*>Pay \$89 on Venmo<\/a><br>We’ll mark you paid in the app\./);
   assert.ok(!/kevin-schuetz/.test(mailB.htmlBody), 'never Iron View’s Venmo');
   assert.equal(mailB.replyTo, 'hello@okc.example.com');
   // A card with no checkout link yet, at OKC and at Tulsa: the sign-up goes through, and the welcome
@@ -310,7 +310,7 @@ test('payment is per gym: its own Venmo and Zelle, and a card at every gym (a se
   const d = remote('d@example.com', 'tulsa', 'card');
   assert.equal(d.ok, true, d.error);
   const mailD = mailTo('d@example.com').htmlBody;
-  assert.match(mailD, /Your \$99 remote spot:<\/b> pay by card:<br><a href="https:\/\/pay\.example\.com\/tulsa" style="display:inline-block;background:#02AFAD;color:#000000[^"]*">Pay \$99 by card<\/a>\. We’ll mark you paid in the app\./);
+  assert.match(mailD, /Your \$99 remote spot:<\/b> pay by card\.<br><a href="https:\/\/pay\.example\.com\/tulsa" style="display:inline-block;background:#02AFAD;color:#000000[^"]*">Pay \$99 by card<\/a><br>Already paid\? You’re all set: we’ll mark it in the app\./);
   assert.ok(!/secure link/.test(mailD), 'with a link, no "we’ll email you a secure link"');
   // Members never pay, at any gym.
   assert.equal(post({ action: 'register', gym: 'tulsa', memberType: 'member', first: 'Mem', last: 'Ber', email: 'e@example.com', password: 'secret1', shirt: 'tee', size: 'L', setup: SETUP }).ok, true);

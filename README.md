@@ -23,7 +23,7 @@ Columns are found by their header, so they can be moved. Don't rename headers.
 | Tab | What it holds | Who edits it |
 |---|---|---|
 | Participants | One row per person: their **Gym**, what they owe (**Payment**, **Paid**, **Price**, **Spouse**: see [Member price and spouse discount](#member-price-and-spouse-discount)), the **Add-ons** they asked for (1.10.0), intake answers in readable columns, points, days logged, whether the welcome email went out, **Daily Email** (On/Off: it's on only when blank, On, Yes, Y, TRUE or 1, so anything else typed there, like "Off (asked 1/20)", stops it) | Kevin edits **Paid**, **Coach**, **Team**, **Status**, **Type**, **Gym** (before Day 1; `live.js set-gym` after), **Daily Email**, **Notes**. Change Gym or Type with `set-gym` / `set-type`: they re-price what's owed, a hand edit doesn't (most show on the summary's `priceCheck`). **Add-ons** is the app's: it rewrites it from the Add-on Requests tab. Sort and filter it freely |
-| Gyms | One row per gym: name, city, address, time zone, contact email (members' replies go there), coaches and their emails, Venmo / Zelle / card link, remote price, **member price**, **member billing** system and **spouse discount** (1.9.0), **Pay Link**, **Pay Note** and **One Team** (1.10.0: see [Pay links](#pay-links-pushpress) and [One-team gyms](#one-team-gyms)) | Kevin and each gym's owner (or `live.js gym-set`) |
+| Gyms | One row per gym: name, city, address, time zone, contact email (members' replies go there), coaches and their emails, Venmo / Zelle / card link, remote price, **member price**, **member billing** system and **spouse discount** (1.9.0), **Pay Link**, **Pay Note** and **One Team** (1.10.0: see [Pay links](#pay-links-pushpress) and [One-team gyms](#one-team-gyms)), **Spouse Card URL** (1.11.0: see [Card checkout](#card-checkout-iron-views-zen-planner-event)) | Kevin and each gym's owner (or `live.js gym-set`) |
 | Add-ons | Each gym's optional extras (1.10.0): Gym (an id, or All), Key, the name, price, who it's for, a Link (a link add-on) or none (a request add-on), button, summary, details, **Notify Email** (who gets the requests), Show. See [Add-ons](#add-ons) | Nobody by hand: `live.js addons-load` replaces the whole tab from `content/private/addons-2027.json`, so hand edits are lost at the next load |
 | Add-on Requests | One row per request (1.10.0): when, who, their gym and type, the add-on and its price, where it was emailed (**Sent To**) and whether it went (**Emailed**) | The app. Kevin or the gym fills **Billed** (`Cancelled` cancels it: they can then ask again) and **Notes** |
 | App Data (hidden tab) | Each person's checklist setup and check-in history, keyed by ID, stamped with that ID | Nobody. If it's ever sorted on one column only, the app refuses to read the mismatched rows (and logs it) rather than mixing people up: undo the sort |
@@ -69,9 +69,11 @@ Changes to Settings and Days show in the app within about a minute.
   a "Pay $99 on Venmo" button with the amount and "Koda Resolutions 2027 - Name" filled in) and
   `Zelle` when they're filled in, and a credit card at every gym (Kevin, 11/23/2026: "put a
   placeholder for the card link, we'll add one later"). With the gym's checkout link in `Card URL`,
-  card payers get a "Pay $99 by card" button; until it's there they're told "We'll email you a
-  secure link" (the app and the welcome email say so, and Payment says Credit Card), so email them
-  one. Money never falls back to Iron View's details. `Remote Price` blank = Settings `remote_price`.
+  card payers get a "Pay $99 by card" button once their account is made (Iron View's is its Zen
+  Planner event: see [Card checkout](#card-checkout-iron-views-zen-planner-event)); until it's there
+  they're told "We'll email you a secure link" (the app and the welcome email say so, and Payment
+  says Credit Card), so email them one. Money never falls back to Iron View's details. `Remote Price`
+  blank = Settings `remote_price`.
   At a gym with a `Pay Link` (1.10.0), its PushPress is the only way, for members and remote
   people alike: see [Pay links](#pay-links-pushpress).
 - **Shirt orders:** put the order date in `shirt_changes_until`. After it, sizes are locked in the
@@ -214,12 +216,58 @@ page. A gym change before Day 1, `set-gym` or `set-type` moves what they owe to 
 type's prices (the Profile's gym picker says what that will be, and the Log line ends "now owes $99
 (Zen Planner)" or "now owes nothing"), unless Paid is paid or settled: then the row stays as you left
 it. A spouse's name stays on the row through a move to a gym without a discount (where it isn't
-called a discount), so a move back gets the discount again. A remote spouse paying by card isn't
-sent to the gym's `Card URL` (a checkout link charges its own fixed price): the app and the welcome
-email say we'll email them a secure link for $49.50.
+called a discount), so a move back gets the discount again. A remote spouse paying by card gets the
+gym's `Spouse Card URL`, never its `Card URL` (a checkout charges its own prices); with none, the app
+and the welcome email say we'll email them a secure link for $49.50.
 Members who signed up before 1.9.0 (3 at Iron View on 12/5/2026, Kevin included) have no Price
 (Paid `n/a`), so they show on `priceCheck`, not `membersToCharge`: `set-gym <email> ironview` puts
 one on the $99, or type `comp` (or charge them and type `TRUE`).
+
+### Card checkout (Iron View's Zen Planner event)
+
+Kevin, 12/9/2026: Iron View's non-members (the app's Remote participants) who pick Credit card pay
+on the gym's own Zen Planner event, "2027 Koda Resolutions". Two columns on a gym's row:
+
+| Gyms column | Who it's for |
+|---|---|
+| `Card URL` | Remote people who owe the gym's full Remote Price ($99) |
+| `Spouse Card URL` (1.11.0) | Remote people on the spouse discount ($49.50). Blank: they're told we'll email them a secure link |
+| `Pay Note` | Up to 100 characters in small print under the card button, in the app and the welcome email (with a Pay Link it's [PushPress's](#pay-links-pushpress) instead) |
+
+Iron View has the same link in both, because the event has both prices on it ("1st Sign Up" $99,
+"2nd Sign Up (Spouse or Family Additional Sign Up)" $49.50). The same link in both cells is what
+tells the app the page has a choice on it, so it says which one to take: "Pay $49.50 by card (choose
+the $49.50 price at checkout)". Someone who owes neither amount (a Price typed by hand) is told we'll
+email them a link. Members aren't sent there: theirs goes on the card on file (`membersToCharge`).
+
+```
+node dev/live.js gym-set ironview "Card URL" https://kodaironview.sites.zenplanner.com/event.cfm?eventId=...
+node dev/live.js gym-set ironview "Spouse Card URL" <the same link>
+node dev/live.js gym-set ironview "Pay Note" "On that page, scroll down to Sign Up Now and enter your own name and email."
+node dev/live.js gyms        # "card (kodaironview.sites.zenplanner.com; spouses: same page; with the note "...")"
+```
+
+Changing one while the other still has the old link comes back with a warning.
+
+- **The button comes after the account:** the payment step says they'll get it as soon as they create
+  their account, then it's on the welcome screen, in the welcome email, on Today (before Day 1) and on
+  Profile until Paid is marked. The event page says "Sign Up Now" itself, so someone sent there halfway
+  through could pay, stop, and have no account.
+- **The note is there because of how the page looks on a phone:** its first button is "Already a
+  Member? Log In To Register", which a non-member can't use (the app's login isn't a Zen Planner
+  one); the form they need, "Sign Up Now", is further down.
+- **The app can't see Zen Planner:** so it says "Already paid? You're all set" next to the button
+  until Paid is marked. Check the event's sign-ups, then type `TRUE` in Paid.
+  `remoteUnpaid` in the summary lists who's left.
+- **It closes with the event:** every past one now says "Registration is closed for this event" (the
+  2025 and 2026 ones were dated Day 3 and Day 5). The 2027 event is dated January 11 at 12:05 AM, so
+  expect it to stop taking people as Day 1 starts, while the app keeps taking sign-ups. Kevin moves
+  its date in Zen Planner to the day after the last day he'll take people; then check that the same
+  link still shows "Sign Up Now".
+- **When it has closed for good,** clear both cells (`--clear`). Card payers are then told we'll email
+  them a link, and the closed event was the only link, so send them the Venmo or Zelle details.
+- **The app says the event's prices,** so if Remote Price or Spouse Discount changes, change the
+  event's too.
 
 ### Pay links (PushPress)
 
@@ -243,8 +291,8 @@ node dev/live.js gyms        # "pays by PushPress (<the gym>.pushpress.com)", "$
 A link copied out of Gmail or a Google Doc is a Google redirect (`https://www.google.com/url?q=…`):
 gym-set stores the link inside it and says so (an old search result's `url=` too, and a link
 wrapped two or three times), and refuses anything that isn't a clean link: https only, no spaces
-or quote marks, apostrophes included, since the app drops those (`Card URL` goes through the same
-check).
+or quote marks, apostrophes included, since the app drops those (`Card URL` and `Spouse Card URL` go
+through the same check).
 
 At a gym with a Pay Link, PushPress is the only way to pay, for members (the gym's Member Price)
 and remote people (its Remote Price) alike: no Venmo, Zelle or card there. Participants gets
@@ -693,7 +741,7 @@ clasp update-deployment AKfycbwWjHrhE6k3vVPDXD4qi3VLxZVAXMykAFIKocoUiq0BtXdv2XLy
 Then, from this folder, run `node dev/live.js setup` **before** pushing the front end: it brings
 the sheet up to the new code (new columns, setting descriptions, one-time fixes such as the
 11/10 change of bonus tasks from 4 points to 1). Check the backend version with
-`…/exec?action=res27Health`; `setup` checks it too, and stops if the live backend isn't 1.10 yet
+`…/exec?action=res27Health`; `setup` checks it too, and stops if the live backend isn't 1.11 yet
 (an `update-deployment` that pointed at the wrong version), before anything changes.
 
 **1.10.0 (pay links, one-team gyms, add-ons) deploy order:**

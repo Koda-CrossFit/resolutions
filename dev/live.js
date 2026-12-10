@@ -252,21 +252,25 @@ function previewFile(gym, date, email) {
 /**
  * One gym's line in `gyms`: what people at that gym see, and how many there are. A card is offered
  * at every gym (Kevin, 11/23/2026: "put a placeholder for the card link, we'll add one later"):
- * until the gym's Card URL is in, its card payers are told we'll email them a secure link.
+ * until the gym's Card URL is in, its card payers are told we'll email them a secure link. At a gym
+ * with a spouse discount, the same goes for spouses until its Spouse Card URL is in (1.11.0).
  */
 function printGym(g, counts) {
   const c = counts || {};
+  const hostOf = (url) => {
+    try {
+      return new globalThis.URL(url).host;
+    } catch (e) {
+      return '?';
+    }
+  };
+  // (1.11.0) Where a spouse's card payment goes, at a gym with a spouse discount.
+  const spouseCard = !g.spouseDiscount ? '' : !g.cardSpouseUrl ? '; spouses: NO LINK, email them one' : g.cardSpouseUrl === g.cardUrl ? '; spouses: same page' : '; spouses: ' + hostOf(g.cardSpouseUrl);
   // (1.10.0) A gym with a Pay Link takes the $99 in its own PushPress, members and remote alike, and
   // nothing else (Kevin, 12/8/2026).
-  let host = '';
-  try {
-    host = g.payLink ? new globalThis.URL(g.payLink).host : '';
-  } catch (e) {
-    host = '?';
-  }
   const pay = g.payLink
-    ? ['PushPress (' + host + ')' + (g.payNote ? ' with the note "' + g.payNote + '"' : '')]
-    : [g.venmo ? 'Venmo ' + g.venmo : '', g.zelle ? 'Zelle ' + g.zelle : '', g.cardUrl ? 'card (checkout link)' : 'card (NO LINK YET: email card payers a secure link)'].filter(Boolean);
+    ? ['PushPress (' + hostOf(g.payLink) + ')' + (g.payNote ? ' with the note "' + g.payNote + '"' : '')]
+    : [g.venmo ? 'Venmo ' + g.venmo : '', g.zelle ? 'Zelle ' + g.zelle : '', 'card (' + (g.cardUrl ? hostOf(g.cardUrl) : 'NO LINK YET: email card payers a secure link') + (g.cardUrl || g.cardSpouseUrl ? spouseCard + (g.payNote ? '; with the note "' + g.payNote + '"' : '') : '') + ')'].filter(Boolean);
   console.log('  ' + g.short + ' (' + g.id + ') · ' + g.name + ' · ' + (g.city || '?') + (g.address ? ' · ' + g.address : ' · NO ADDRESS'));
   // (1.9.0) Members: the gym's Member Price on the card on file in its Member Billing system, or nothing.
   const members = g.memberPrice ? '$' + g.memberPrice + ' members (' + (g.payLink ? 'paid in PushPress' : 'charged in ' + (g.memberBilling || 'the gym account')) + ')' : 'members pay nothing in the app';
@@ -313,8 +317,8 @@ function printGym(g, counts) {
     // at the wrong version) would say ok here without adding the new columns (1.9.0: Price, Spouse,
     // and the Gyms tab's Member Price, Member Billing and Spouse Discount; 1.10.0: the Gyms tab's
     // Pay Link, Pay Note and One Team, Participants' Add-ons, and the Add-ons and Add-on Requests
-    // tabs), and the page would then go out against it.
-    await needVersion(1, 10, 'setup for this front end (pay links, one-team gyms and add-ons)');
+    // tabs; 1.11.0: the Gyms tab's Spouse Card URL), and the page would then go out against it.
+    await needVersion(1, 11, 'setup for this front end (pay links, one-team gyms, add-ons and the spouse card link)');
     const settings = flags['--welcome'] !== undefined ? { welcome_email: /^true$/i.test(flags['--welcome']) } : undefined;
     out = await post({ action: 'adminSetup', key, settings });
   } else if (cmd === 'setting') {

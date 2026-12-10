@@ -442,7 +442,7 @@ test('the 1.10 backend on a sheet from before it (no Add-ons tabs, no new column
   const book = gas.book();
   book.deleteSheet(gas.sheet('Add-ons'));
   book.deleteSheet(gas.sheet('Add-on Requests'));
-  for (const h of ['One Team', 'Pay Link', 'Pay Note']) gas.sheet('Gyms').deleteColumn(headers(gas, 'Gyms').indexOf(h) + 1);
+  for (const h of ['One Team', 'Spouse Card URL', 'Pay Link', 'Pay Note']) gas.sheet('Gyms').deleteColumn(headers(gas, 'Gyms').indexOf(h) + 1);
   gas.sheet('Participants').deleteColumn(headers(gas, 'Participants').indexOf('Add-ons') + 1);
   gas.state.cache.clear();
 
@@ -473,7 +473,7 @@ test('the 1.10 backend on a sheet from before it (no Add-ons tabs, no new column
   // Setup puts the tabs and columns back, next to their neighbors.
   assert.equal(post({ action: 'adminSetup', key: ADMIN }).ok, true);
   const g = headers(gas, 'Gyms');
-  assert.deepEqual([g[g.indexOf('Coach Emails') + 1], g[g.indexOf('Card URL') + 1], g[g.indexOf('Card URL') + 2]], ['One Team', 'Pay Link', 'Pay Note']);
+  assert.deepEqual([g[g.indexOf('Coach Emails') + 1]].concat(g.slice(g.indexOf('Card URL') + 1, g.indexOf('Card URL') + 4)), ['One Team', 'Spouse Card URL', 'Pay Link', 'Pay Note']);
   const p = headers(gas, 'Participants');
   assert.equal(p[p.indexOf('Spouse') + 1], 'Add-ons');
   assert.deepEqual(headers(gas, 'Add-ons'), ['Gym', 'Key', 'Add-on', 'Price', 'Who', 'Link', 'Button', 'Summary', 'Details', 'Notify Email', 'Show', 'Notes']);
