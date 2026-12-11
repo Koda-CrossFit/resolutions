@@ -23,7 +23,7 @@ Columns are found by their header, so they can be moved. Don't rename headers.
 | Tab | What it holds | Who edits it |
 |---|---|---|
 | Participants | One row per person: their **Gym**, what they owe (**Payment**, **Paid**, **Price**, **Spouse**: see [Member price and spouse discount](#member-price-and-spouse-discount)), the **Add-ons** they asked for (1.10.0), intake answers in readable columns, points, days logged, whether the welcome email went out, **Daily Email** (On/Off: it's on only when blank, On, Yes, Y, TRUE or 1, so anything else typed there, like "Off (asked 1/20)", stops it) | Kevin edits **Paid**, **Coach**, **Team**, **Status**, **Type**, **Gym** (before Day 1; `live.js set-gym` after), **Daily Email**, **Notes**. Change Gym or Type with `set-gym` / `set-type`: they re-price what's owed, a hand edit doesn't (most show on the summary's `priceCheck`). **Add-ons** is the app's: it rewrites it from the Add-on Requests tab. Sort and filter it freely |
-| Gyms | One row per gym: name, city, address, time zone, **contact email** (its owner's: see [Gym owners](#gym-owners)), coaches and their emails, Venmo / Zelle / card link, remote price, **member price**, **member billing** system and **spouse discount** (1.9.0), **Pay Link**, **Pay Note** and **One Team** (1.10.0: see [Pay links](#pay-links-pushpress) and [One-team gyms](#one-team-gyms)), **Spouse Card URL** (1.11.0: see [Card checkout](#card-checkout-iron-views-zen-planner-event)) | Kevin and each gym's owner (or `live.js gym-set`) |
+| Gyms | One row per gym: name, city, address, time zone, **contact email** (its owner's: see [Gym owners](#gym-owners)), coaches and their emails, Venmo / Zelle / card link, remote price, **member price**, **member billing** system and **spouse discount** (1.9.0), **Pay Link**, **Pay Note** and **One Team** (1.10.0: see [Pay links](#pay-links-pushpress) and [One-team gyms](#one-team-gyms)), **T-Shirt Only** (1.13.0: see [T-Shirts only](#t-shirts-only)), **Spouse Card URL** (1.11.0: see [Card checkout](#card-checkout-iron-views-zen-planner-event)) | Kevin and each gym's owner (or `live.js gym-set`) |
 | Add-ons | Each gym's optional extras (1.10.0): Gym (an id, or All), Key, the name, price, who it's for, a Link (a link add-on) or none (a request add-on, or with the Price "Included" one that's only shown: 1.11.0), button, summary, details, **Notify Email** (who gets the requests; the gym's owner gets a copy), Show. See [Add-ons](#add-ons) | Nobody by hand: `live.js addons-load` replaces the whole tab from `content/private/addons-2027.json`, so hand edits are lost at the next load |
 | Add-on Requests | One row per request (1.10.0): when, who, their gym and type, the add-on and its price, where it was emailed (**Sent To**) and whether it went (**Emailed**) | The app. Kevin or the gym fills **Billed** (`Cancelled` cancels it: they can then ask again) and **Notes** |
 | App Data (hidden tab) | Each person's checklist setup and check-in history, keyed by ID, stamped with that ID | Nobody. If it's ever sorted on one column only, the app refuses to read the mismatched rows (and logs it) rather than mixing people up: undo the sort |
@@ -77,7 +77,9 @@ Changes to Settings and Days show in the app within about a minute.
   At a gym with a `Pay Link` (1.10.0), its PushPress is the only way, for members and remote
   people alike: see [Pay links](#pay-links-pushpress).
 - **Shirt orders:** put the order date in `shirt_changes_until`. After it, sizes are locked in the
-  app and people are told to email you. Every size change is written to the Log tab.
+  app and people are told to email you. Every size change is written to the Log tab. Before ordering,
+  look at `shirtCheck` in the summary: anyone with a Ladies Tank at a gym doing T-Shirts only (see
+  [T-Shirts only](#t-shirts-only)).
 - **Emails that didn't go out** (the Gmail account sends about 100 a day, shared with the other
   Koda sign-up pages) show on the Log tab as "Email not sent", and the person's Welcome Email cell
   says NOT SENT. Welcome emails stop while fewer than 25 sends are left that day. (Since 12/10/2026
@@ -403,6 +405,16 @@ there still wins. Those gyms have no Coaches, so sign-up skips the coach ranking
 ends their line with "one team". In the app, their leaderboard has no team standings ("Everyone at
 Koda Downtown is one team", with a button to All gyms), nobody there sees "Coach: Assigned soon",
 and their questions go to the gym's owner (see [Gym owners](#gym-owners)).
+
+### T-Shirts only
+
+Kevin, 12/11/2026: "koda tulsa would not like to offer a tank top option- just a shirt". `T-Shirt
+Only` = TRUE on a gym's row (1.13.0; `node dev/live.js gym-set tulsa "T-Shirt Only" TRUE`, FALSE or
+blank turns it off) takes the Ladies Tank away there: sign-up and the Profile only ask for a T-Shirt
+size, the page says "challenge T-shirt", and the backend turns a tank down. Someone with a tank who
+moves to that gym picks a T-Shirt size as part of the move (after `shirt_changes_until` they keep the
+tank, since it's been ordered). Anyone who already had a tank there keeps it until they change it:
+their Profile asks them to, and the summary's `shirtCheck` lists them.
 
 ### Add-ons
 
@@ -740,6 +752,45 @@ a beta is set, so beta testers always see the real date. Clear it when you're do
 Test account for this, not your own: days saved this way are on real challenge dates, so they stay
 when the account goes back to Member and would count in January.
 
+### Filming a walkthrough
+
+Kevin, 12/11/2026: "I'd like to show a video tour of signing up and a sample first week" (1.13.0, app
+1.8.0). Type an address of yours in the `tour_email` row of the Settings tab (two are fine, with a comma
+between) and wait a full minute. (Not `live.js setting`: that runs all of `setup`, which holds up
+sign-ups.) Signing up with it plus `+tour` before the @
+(`name+tour@gmail.com`, then `name+tour2@gmail.com` for another take; the mail still lands in the
+same inbox) makes a **walkthrough account**:
+
+- **It looks like a real sign-up** in every step: same screens, same welcome email, "Koda member" or
+  "Remote participant", what that gym charges.
+- **The day opens a list of days:** the day at the top right on a phone, the navy box in the sidebar
+  on a laptop. *Before Day 1* is the real date (the "days to go" screen). *Day 1* to *Day 7* show that
+  day of January with nothing checked yet and the days before it filled in with sample answers (Day 3
+  is a perfect 10). Day 6 always leaves the day before blank, to show the Overdue card. Any other day
+  finished on camera stays as it was left; picking Day 1 starts the week over.
+- **In the sample week** it's paid, on a team ("Summit") and with a coach (its first pick), and the
+  leaderboard is made up and says "sample numbers". A day with no 2027 video plays the 2026 one it
+  reuses, marked "Sample video from 2026".
+- **On the sheet it's a Test row** with the note "Walkthrough account…": in no count, charge list,
+  shirt total or leaderboard, no Check-ins rows, no daily email. Its questions come back to its own
+  address, and its add-on requests email nobody.
+
+Film in a new private window for each take, so your own sign-in stays and nothing is left over from the
+last take.
+
+**No little arrow next to the day?** Stop: that's a real account. Either the +tour address was mistyped or
+the minute wasn't up, so it's a sign-up that owes money (`set-type <the mistyped email> Test`, then
+`purge-test <the mistyped email>`), or it's your own account: the welcome email's "Open the app" button
+opens your normal browser.
+
+**Film the Leaderboard on Day 1 or later.** Before that, All gyms shows how many people have really signed
+up at each gym.
+
+`preview_today` and a beta don't affect it. When you're done, `purge-tests` lists and
+deletes it with the other Test accounts (`purge-test <email>` for just one), and emptying the
+`tour_email` cell turns the address back into an ordinary one. Both before Day 1. Delete a walkthrough
+account, don't change its Type: its sample days would count as real ones.
+
 ## Points: every day is out of 10
 
 Kevin's rules (11/10/2026), so someone tracking two habits and someone tracking all of them
@@ -784,8 +835,8 @@ one by then**; `firstWeekOpen` in `app.js` takes both lines down after Day 7). F
 
 ```
 node dev/server.js            # http://localhost:8790, real backend on an in-memory fake sheet
-node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up tests (213)
-node tests/e2e.js             # browser walkthrough (275 checks) + screenshots (needs the dev server;
+node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up + T-Shirts only + walkthrough tests (232)
+node tests/e2e.js             # browser walkthrough (294 checks) + screenshots (needs the dev server;
                               #   E2E_BASE=http://localhost:<port> for another port)
 node tests/endbeta-cli.js     # live.js end-beta / purge-tests / beta against the dev server (resets it; 45 checks)
 node tests/email-cli.js       # live.js gyms / gym-set / email-* / addons-* / welcome-resend commands against the dev server (94 checks)
@@ -814,7 +865,9 @@ the tests use, has none of them; the e2e's last part resets to the extras and wa
 total).", its own Contact Email, One Team and Member Price 99; **Norman** a Pay Link and Member
 Price 99 (no Pay Note); and add-ons: a recovery pass at every gym (hidden at Norman), an included
 InBody scan at **Native** (`included-*.png`), and at Downtown 1-on-1 nutrition coaching (its own
-Notify Email), extra open-gym sessions (members only, its own Notify Email) and a massage booking link. Every address there is @example.com (`EXTRAS` in
+Notify Email), extra open-gym sessions (members only, its own Notify Email) and a massage booking link.
+**Tulsa** does T-Shirts only, and `tour_email` is film@example.com (so film+tour@example.com is a
+walkthrough account). Every address there is @example.com (`EXTRAS` in
 `dev/server.js`).
 
 ## Deploying
@@ -833,8 +886,18 @@ clasp update-deployment AKfycbwWjHrhE6k3vVPDXD4qi3VLxZVAXMykAFIKocoUiq0BtXdv2XLy
 Then, from this folder, run `node dev/live.js setup` **before** pushing the front end: it brings
 the sheet up to the new code (new columns, setting descriptions, one-time fixes such as the
 11/10 change of bonus tasks from 4 points to 1). Check the backend version with
-`…/exec?action=res27Health`; `setup` checks it too, and stops if the live backend isn't 1.11 yet
+`…/exec?action=res27Health`; `setup` checks it too, and stops if the live backend isn't 1.13 yet
 (an `update-deployment` that pointed at the wrong version), before anything changes.
+
+**1.13.0 (T-Shirts only, the walkthrough) deploy order:** suites green; `dev/install-backend.js`,
+diff, push, version, deploy; check the version; `setup`, once, at a quiet time (it adds the T-Shirt Only
+column and the `tour_email` setting, and nobody can sign up or save while it runs); push the front end;
+wait until people's pages have it (GitHub Pages keeps a page 10 minutes), then `gym-set tulsa "T-Shirt
+Only" TRUE`; and type the address in the `tour_email` row of the Settings tab (`live.js setting` would
+run all of `setup` again). A 1.7 page still open offers Tulsa the tank, and the backend then tells them to
+go back and choose a T-Shirt size. **Rolling it back:** point the deployment back at version 87 and
+push its file (`git show 144e5bb:apps-script/Resolutions27.js`): Tulsa gets the tank back, and a
+walkthrough account is an ordinary Test account. The 1.8.0 front end works with 1.12.0, so it can stay.
 
 **1.12.0 (junk sign-ups) deploy order:** suites green; `dev/install-backend.js`, diff, push, version,
 deploy; check the version; push the front end. No `setup`: there are no new settings or columns. The

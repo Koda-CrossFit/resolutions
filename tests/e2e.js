@@ -2900,6 +2900,301 @@ const stayLocal = (route) => {
   const noor = await row('noor.names@example.com');
   check('…and the sign-up goes through, with the spouse discount', noor['First Name'] === 'Noor' && noor.Spouse === 'Sam Names' && Number(noor.Price) === 49.5, JSON.stringify([noor['First Name'], noor.Spouse, noor.Price]));
   await c28.close();
+
+  // ---------------------------------------------------------------- T-Shirts only (1.13.0, 12/11/2026)
+  // Kevin, 12/11/2026: "koda tulsa would not like to offer a tank top option- just a shirt". The dev
+  // world's extras turn T-Shirt Only on for Tulsa, and make film+tour@example.com a walkthrough account.
+  {
+  await get('/dev/reset?extras=1&at=' + encodeURIComponent('2026-12-11T10:00:00-07:00'));
+  for (const [col, value] of ivPricing) await get('/dev/gym?gym=ironview&col=' + encodeURIComponent(col) + '&value=' + encodeURIComponent(value));
+  await get('/dev/gym?gym=ironview&col=Coaches&value=' + encodeURIComponent('Kevin, Riley, Jamie'));
+  await get('/dev/emails?clear=1');
+  /** The shirt part of the page as shown. */
+  const shirtOn = (p) => p.evaluate(() => ({
+    styles: Array.from(document.querySelectorAll('[data-act="shirt"]')).map((b) => b.textContent + (b.classList.contains('is-on') ? '*' : '')).join(','),
+    label: Array.from(document.querySelectorAll('.flow-body .field .label')).map((l) => l.textContent).filter((t) => /size$/.test(t)).join(','),
+    sizes: Array.from(document.querySelectorAll('[data-act="size"]')).map((b) => b.textContent + (b.classList.contains('is-on') ? '*' : '')).join(','),
+    error: Array.from(document.querySelectorAll('.flow-body .error')).map((e) => e.textContent).join('|'),
+    tank: /tank/i.test(document.getElementById('app').innerText),
+    wide: document.documentElement.scrollWidth > window.innerWidth,
+  }));
+  const fillAbout = async (p, first, last, email) => {
+    await p.waitForSelector('[data-field="first"]');
+    await p.fill('[data-field="first"]', first);
+    await p.fill('[data-field="last"]', last);
+    await p.fill('[data-field="email"]', email);
+    await p.fill('[data-field="password"]', 'koda2027');
+  };
+  /** From the goal to Review: workout, sleep and the recommended plan, or with more habits on. */
+  const goalToReview = async (p, more) => {
+    await p.waitForSelector('[data-goal="health"]');
+    await p.click('[data-goal="health"]');
+    await p.click('[data-act="next"]');
+    await p.waitForSelector('[data-act="track"]');
+    for (const id of ['protein', 'hydration', 'finishers', 'skill', 'mobility', 'recovery', 'other']) await p.click('[data-act="track"][data-id="' + id + '"][data-val="' + ((more || []).includes(id) ? 1 : 0) + '"]');
+    if ((more || []).includes('other')) await p.fill('[data-field="other.0"]', 'Read 10 pages');
+    await p.click('[data-act="next"]');
+    await p.waitForSelector('[data-plan="recommended"]');
+    await p.click('[data-plan="recommended"]');
+    if ((more || []).includes('mobility')) await p.fill('[data-field="mobility"]', 'Hips');
+    if ((more || []).includes('hydration')) await p.fill('[data-field="bodyweight"]', '180');
+    for (let i = 0; i < 4 && !(await p.$('.review-sec')); i++) { await p.click('[data-act="next"]'); await wait(250); }
+    await p.waitForSelector('.review-sec');
+  };
+  const TEE_SIZES = 'XS,S,M,L,XL,2XL,3XL';
+
+  // (1) Tulsa's link: no tank anywhere, from the landing page to the welcome email.
+  const c29 = await phone();
+  const p29 = watch(await c29.newPage());
+  await p29.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=tulsa#/'));
+  await p29.waitForSelector('[data-type="member"]');
+  const tulsaLanding = await p29.evaluate(() => document.getElementById('app').innerText);
+  check('T-Shirts only, landing page: Tulsa’s says "Challenge T-shirt", and tank nowhere', /Challenge T-shirt/.test(tulsaLanding) && /Your Resolutions 2027 tee\./.test(tulsaLanding) && !/tank/i.test(tulsaLanding), tulsaLanding.slice(-260));
+  await p29.click('[data-type="member"]');
+  await gymStep(p29, 'tulsa');
+  await fillAbout(p29, 'Tia', 'Tee', 'tia.tee@example.com');
+  const teeAbout = await shirtOn(p29);
+  await p29.click('[data-act="next"]');
+  await wait(250);
+  const teeNoSize = await shirtOn(p29);
+  check('T-Shirts only, About you: just "Challenge T-Shirt size", no style to choose; Continue waits for a size',
+    teeAbout.styles === '' && teeAbout.label === 'Challenge T-Shirt size' && teeAbout.sizes === TEE_SIZES && !teeAbout.tank && !teeAbout.error && !teeAbout.wide && teeNoSize.error === 'Koda Tulsa is doing T-Shirts only. Choose your T-Shirt size.' && /#\/join\/about/.test(p29.url()), JSON.stringify([teeAbout, teeNoSize]));
+  await p29.screenshot({ path: path.join(OUT, 'tee-only-01-about.png'), fullPage: true });
+
+  // (2) A tank picked at another gym, then Tulsa, then back: never a tank's size on a T-Shirt, or a style nobody chose.
+  const toGym = async (id) => {
+    for (let i = 0; i < 3 && !(await p29.$('.gym-tile')); i++) { await p29.click('[data-act="back"]'); await wait(200); }
+    await gymStep(p29, id);
+    await p29.waitForSelector('[data-field="first"]');
+    return shirtOn(p29);
+  };
+  const atOkc = await toGym('okc');
+  await p29.click('[data-shirt="tank"]');
+  await p29.click('[data-size="M"]');
+  const backTulsa = await toGym('tulsa');
+  const backOkc = await toGym('okc');
+  check('changing gyms while signing up: OKC asks for a style; a tank picked there becomes a T-Shirt with no size at Tulsa; back at OKC nothing is picked for them',
+    atOkc.styles === 'T-Shirt,Ladies Tank' && backTulsa.styles === '' && backTulsa.sizes === TEE_SIZES && backOkc.styles === 'T-Shirt,Ladies Tank', JSON.stringify([atOkc, backTulsa, backOkc]));
+  const atTulsa = await toGym('tulsa');
+  await p29.click('[data-size="3XL"]');
+  await p29.click('[data-act="next"]');
+  await goalToReview(p29);
+  const teeReview = await p29.textContent('.flow-body');
+  await p29.click('[data-act="next"]');
+  await p29.waitForSelector('#sheet', { timeout: 15000 });
+  const tia = await row('tia.tee@example.com');
+  const tiaMail = (await get('/dev/emails')).filter((m) => m.to === 'tia.tee@example.com');
+  check('…and the sign-up saves a T-Shirt in the size picked; Review and the welcome email never say tank',
+    atTulsa.styles === '' && /T-Shirt · 3XL/.test(teeReview) && !/tank/i.test(teeReview) && tia.Gym === 'Tulsa' && tia.Shirt === 'T-Shirt' && tia.Size === '3XL' && tiaMail.length === 1 && !/tank/i.test(JSON.stringify(tiaMail)), JSON.stringify([tia.Gym, tia.Shirt, tia.Size, tiaMail.length]));
+  await c29.close();
+
+  // (3) A page opened before the gym went to T-Shirts only: the server says so, and the sign-up goes back
+  // to the size, then straight to Review.
+  await get('/dev/gym?gym=tulsa&col=' + encodeURIComponent('T-Shirt Only') + '&value=');
+  const c30 = await phone();
+  const p30 = watch(await c30.newPage());
+  await p30.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=tulsa#/'));
+  await p30.waitForSelector('[data-type="member"]');
+  await p30.click('[data-type="member"]');
+  await gymStep(p30, 'tulsa');
+  await fillAbout(p30, 'Olive', 'Open', 'olive.open@example.com');
+  await p30.click('[data-shirt="tank"]');
+  await p30.click('[data-size="S"]');
+  await p30.click('[data-act="next"]');
+  await goalToReview(p30);
+  await get('/dev/gym?gym=tulsa&col=' + encodeURIComponent('T-Shirt Only') + '&value=TRUE');
+  await p30.click('[data-act="next"]');
+  await p30.waitForSelector('[data-field="first"]', { timeout: 15000 });
+  await wait(300);
+  const sentBack = await shirtOn(p30);
+  const sentText = await p30.evaluate(() => ({ text: document.querySelector('.flow-body').innerText, next: document.querySelector('[data-act="next"]').textContent }));
+  const errorsThen = errors.length;
+  await p30.click('[data-size="S"]');
+  if (await p30.$eval('[data-field="password"]', (el) => !el.value)) await p30.fill('[data-field="password"]', 'koda2027');
+  await p30.click('[data-act="next"]');
+  await p30.waitForSelector('.review-sec');
+  await p30.click('[data-act="next"]');
+  await p30.waitForSelector('#sheet', { timeout: 15000 });
+  const olive = await row('olive.open@example.com');
+  check('a tank picked before the gym went to T-Shirts only: back to About you with the reason and no tank, then Review, then a T-Shirt on the sheet',
+    sentBack.styles === '' && sentBack.error === 'Koda Tulsa is doing T-Shirts only. Choose your T-Shirt size.' && /Koda Tulsa is doing T-Shirts only\. Choose your T-Shirt size/.test(sentText.text) && sentText.next === 'Back to review' && olive.Shirt === 'T-Shirt' && olive.Size === 'S', JSON.stringify([sentBack, sentText.next, olive.Shirt, olive.Size, errorsThen]));
+  await c30.close();
+
+  // (4) From the Profile: moving to Tulsa with a tank picks a T-Shirt size in the same save; its own
+  // members see sizes only; someone there with a tank from before is asked, and can still change the rest.
+  const tankAt = async (first, gym) => {
+    const r = await api({ action: 'register', gym, memberType: 'member', first, last: 'Tank', email: first.toLowerCase() + '.tank@example.com', password: 'koda2027', shirt: 'tank', size: 'M',
+      setup: { goal: 'health', track: { nutrition: true, workout: true, sleep: true }, plan: 'recommended', sleepHours: 7, coaches: [] } });
+    if (!r.ok) throw new Error('tankAt: ' + r.error);
+  };
+  await tankAt('Mona', 'okc');
+  await get('/dev/gym?gym=tulsa&col=' + encodeURIComponent('T-Shirt Only') + '&value=');
+  await tankAt('Pia', 'tulsa');
+  await get('/dev/gym?gym=tulsa&col=' + encodeURIComponent('T-Shirt Only') + '&value=TRUE');
+  const c31 = await phone();
+  const p31 = watch(await c31.newPage());
+  await p31.goto(asUrl('mona.tank@example.com', '#/edit/gym'));
+  await p31.waitForSelector('.gym-tile');
+  await p31.click('[data-act="pick-gym"][data-id="native"]');
+  const swapNative = !!(await p31.$('.gym-shirt'));
+  await p31.click('[data-act="pick-gym"][data-id="tulsa"]');
+  await p31.waitForSelector('.gym-shirt');
+  await p31.click('[data-act="save-edit"]');
+  await wait(700);
+  const swap = await p31.evaluate(() => {
+    const box = document.querySelector('.gym-shirt'), r = box.getBoundingClientRect(), save = document.querySelector('[data-act="save-edit"]').getBoundingClientRect();
+    return { text: box.innerText.replace(/\s+/g, ' '), seen: r.top >= 0 && r.bottom <= save.top + 1, hash: location.hash };
+  });
+  const monaStill = await row('mona.tank@example.com');
+  await p31.screenshot({ path: path.join(OUT, 'tee-only-02-gym-move.png') });
+  await p31.click('[data-act="size"][data-size="L"]');
+  await p31.click('[data-act="save-edit"]');
+  await p31.waitForSelector('.toast');
+  const monaToast = await p31.textContent('.toast');
+  const mona = await row('mona.tank@example.com');
+  check('moving to a T-Shirts-only gym with a tank: it asks for a T-Shirt size first (on screen; another gym doesn’t ask), and saves the gym and shirt together',
+    !swapNative && /Koda Tulsa is doing T-Shirts only, so choose a size to swap your Ladies Tank for\./.test(swap.text) && /Choose your T-Shirt size\./.test(swap.text) && swap.seen && swap.hash === '#/edit/gym' && monaStill.Gym === 'OKC' && monaStill.Shirt === 'Ladies Tank' &&
+    mona.Gym === 'Tulsa' && mona.Shirt === 'T-Shirt' && mona.Size === 'L' && /Your gym is Koda Tulsa\. Your shirt is a T-Shirt, L\./.test(monaToast), JSON.stringify([swap, monaStill.Gym, mona.Gym, mona.Shirt, mona.Size, monaToast]));
+  await p31.goto(asUrl('mona.tank@example.com', '#/edit/shirt'));
+  await p31.waitForSelector('[data-act="size"]');
+  const monaEdit = await shirtOn(p31);
+  await p31.goto(asUrl('pia.tank@example.com', '#/profile'));
+  await p31.waitForSelector('a[href="#/edit/shirt"]');
+  const piaRow = await p31.textContent('a[href="#/edit/shirt"]');
+  await p31.click('a[href="#/edit/shirt"]');
+  await p31.waitForSelector('[data-act="size"]');
+  const piaEdit = await shirtOn(p31);
+  await p31.click('[data-act="size"][data-size="XL"]');
+  await p31.click('[data-act="save-edit"]');
+  await p31.waitForSelector('.toast');
+  const pia = await row('pia.tank@example.com');
+  check('Profile at a T-Shirts-only gym: sizes only; someone with a tank from before is asked to choose one, and it saves as a T-Shirt',
+    monaEdit.styles === '' && monaEdit.sizes === TEE_SIZES.replace('L,XL', 'L*,XL') && /Ladies Tank · MKoda Tulsa is doing T-Shirts only\. Tap to choose your size\./.test(piaRow) && piaEdit.styles === '' && piaEdit.sizes === TEE_SIZES && pia.Shirt === 'T-Shirt' && pia.Size === 'XL', JSON.stringify([monaEdit, piaRow, piaEdit, pia.Shirt, pia.Size]));
+  await c31.close();
+
+  // ---------------------------------------------------------------- the walkthrough account (1.13.0, 12/11/2026)
+  // Kevin, 12/11/2026: "I'd like to show a video tour of signing up and a sample first week."
+  const tourDays = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'content', 'days-2027.json'), 'utf8'))
+    .map((d, i) => Object.assign({}, d, { ref: ['fakeVid0001', 'fakeVid0002', 'fakeVid0003', 'fakeVid0004', 'fakeVid0005', 'fakeVid0006', 'fakeVid0007'][i] || '' }));
+  const seeded = await api({ action: 'adminSeedDays', key: ADMINKEY, days: tourDays, overwrite: true });
+  if (!seeded.ok) throw new Error('walkthrough: the sample videos didn’t load: ' + seeded.error);
+  await get('/dev/emails?clear=1');
+  const c32 = await phone();
+  const p32 = watch(await c32.newPage());
+  await p32.goto(BASE + '/dev/blank?to=' + encodeURIComponent('#/'));
+  await p32.waitForSelector('[data-type="member"]');
+  await p32.click('[data-type="member"]');
+  await gymStep(p32, 'ironview');
+  await p32.waitForSelector('.member-charge');
+  const tourPrice = await p32.textContent('.flow-body');
+  await p32.click('[data-act="next"]');
+  await fillAbout(p32, 'Kevin', 'Tour', 'film+tour@example.com');
+  await p32.click('[data-shirt="tee"]');
+  await p32.click('[data-size="L"]');
+  await p32.click('[data-act="next"]');
+  await goalToReview(p32, ['hydration', 'finishers', 'mobility', 'other']);
+  await p32.click('[data-act="next"]');
+  await p32.waitForSelector('#sheet', { timeout: 15000 });
+  const tourWelcome = await p32.textContent('#sheet');
+  await p32.click('[data-act="close-sheet"]');
+  await p32.waitForSelector('button.day-pill');
+  const tourBefore = await p32.evaluate(() => ({
+    pill: document.querySelector('.day-pill').textContent, popup: document.querySelector('.day-pill').getAttribute('aria-haspopup'),
+    text: document.getElementById('main').innerText, all: document.getElementById('app').innerText,
+  }));
+  const tourRow = await row('film+tour@example.com');
+  const tourMail = await get('/dev/emails');
+  check('walkthrough: the sign-up reads like a real member’s ($99 on their Zen Planner card, the welcome, the countdown), and nothing on screen says test',
+    /\$99 for all 6 weeks/.test(tourPrice) && /You’re in, Kevin!/.test(tourWelcome) && /Your \$99 goes on the card on file in your Zen Planner account/.test(tourWelcome) && tourBefore.pill === 'Starts Jan 11' && tourBefore.popup === 'dialog' && /31 days to go/i.test(tourBefore.text) &&
+    !/test account|beta|preview/i.test(tourBefore.all), JSON.stringify([tourWelcome.slice(0, 200), tourBefore.pill]));
+  check('…on the sheet it’s a Test row that owes nothing, and the only email went to its own address',
+    tourRow.Type === 'Test' && tourRow.Price === '' && tourRow.Paid === 'n/a' && /^Walkthrough account/.test(tourRow.Notes) && tourMail.length === 1 && tourMail[0].to === 'film+tour@example.com', JSON.stringify([tourRow.Type, tourRow.Price, tourRow.Paid, tourRow.Notes, tourMail.map((m) => m.to)]));
+
+  /** Opens the list of days and goes to one. */
+  const showDay = async (p, n, opener) => {
+    await p.click(opener || 'button.day-pill');
+    await p.waitForSelector('.tour-days');
+    await p.click('[data-act="tour-day"][data-day="' + n + '"]');
+    await p.waitForFunction(() => !document.getElementById('sheet'), null, { timeout: 8000 });
+    await p.waitForFunction((want) => Array.from(document.querySelectorAll('.day-pill, .side-progress .big')).some((e) => e.textContent.trim() === want), n ? 'Day ' + n + ' of 42' : 'Starts Jan 11', { timeout: 8000 });
+  };
+  const todayOn = (p) => p.evaluate(() => ({
+    week: Array.from(document.querySelectorAll('.wk-d')).map((d) => (d.classList.contains('is-done') || d.querySelector('svg') ? 'x' : '-')).join(''),
+    overdue: (document.querySelector('#overdueCard') || {}).textContent || '',
+    poster: (document.querySelector('.poster') || { style: {} }).style.backgroundImage || '',
+    meta: (document.querySelector('#videoMeta') || {}).textContent || '',
+    on: document.querySelectorAll('#checklist .yn-btn.is-on, .checklist .yn-btn.is-on, .yn-btn.is-on').length,
+    hero: document.getElementById('main').innerText.slice(0, 260).replace(/\s+/g, ' '),
+  }));
+  await p32.click('button.day-pill');
+  await p32.waitForSelector('.tour-days');
+  const dayList = await p32.evaluate(() => {
+    const rows = Array.from(document.querySelectorAll('.tour-day')), sheet = document.querySelector('.sheet').getBoundingClientRect();
+    return { rows: rows.map((r) => r.innerText.replace(/\s+/g, ' ').trim() + (r.getAttribute('aria-current') ? '*' : '')), small: rows.filter((r) => r.getBoundingClientRect().height < 44).length, fits: sheet.top >= 0 && document.querySelector('.sheet').scrollHeight <= document.querySelector('.sheet').clientHeight + 1 };
+  });
+  await p32.screenshot({ path: path.join(OUT, 'tour-01-days.png') });
+  await p32.click('#sheet [data-act="close-sheet"]');
+  check('walkthrough: the day at the top opens the list of days, Before Day 1 to Day 7, all on one phone screen',
+    dayList.rows.join('|') === 'Before Day 1 Until Jan 11*|Day 1 Mon, Jan 11|Day 2 Tue, Jan 12|Day 3 Wed, Jan 13|Day 4 Thu, Jan 14|Day 5 Fri, Jan 15|Day 6 Sat, Jan 16|Day 7 Sun, Jan 17' && dayList.small === 0 && dayList.fits, JSON.stringify(dayList));
+  await showDay(p32, 3);
+  await p32.waitForSelector('#videoMeta');
+  const tour3 = await todayOn(p32);
+  await p32.screenshot({ path: path.join(OUT, 'tour-02-day3.png'), fullPage: true });
+  check('walkthrough, Day 3: two days done in the week, today’s list still open, the 2026 video marked as a sample',
+    /DAY 3/i.test(tour3.hero) && /^xx/.test(tour3.week) && tour3.on === 0 && !tour3.overdue && /fakeVid0003/.test(tour3.poster) && /Sample video from 2026/.test(tour3.meta) && !/stand-in|beta/i.test(tour3.meta), JSON.stringify(tour3));
+  // What's answered on camera is saved and stays when the next day is picked, and after a reload.
+  await p32.click('.yn-btn.yes');
+  await showDay(p32, 4);
+  await p32.reload();
+  await p32.waitForSelector('button.day-pill');
+  await p32.waitForFunction(() => /Day 4 of 42/.test(document.querySelector('.day-pill').textContent));
+  await p32.goto(BASE + '/#/day/2027-01-13');
+  await p32.waitForSelector('.yn-btn');
+  const tour3after = await p32.evaluate(() => ({ video: !!document.querySelector('.yn-btn.yes.is-on'), open: document.querySelectorAll('.yn-btn').length / 2 - document.querySelectorAll('.yn-btn.is-on').length }));
+  check('walkthrough: what’s tapped on camera stays, the rest of that day is filled in, and a reload stays on the day picked', tour3after.video && tour3after.open <= 1, JSON.stringify(tour3after));
+  await p32.goto(BASE + '/#/today');
+  await p32.waitForSelector('button.day-pill');
+  await showDay(p32, 6);
+  await p32.waitForSelector('#overdueCard');
+  const tour6 = await todayOn(p32);
+  const badge6 = await p32.evaluate(() => (document.querySelector('.tabbar .od-badge') || {}).textContent || '');
+  await p32.screenshot({ path: path.join(OUT, 'tour-03-day6.png'), fullPage: true });
+  check('walkthrough, Day 6: yesterday is left blank, so the Overdue card shows', /Yesterday · Day 5/.test(tour6.overdue) && badge6 === '1', JSON.stringify([tour6.overdue, badge6]));
+  await p32.goto(BASE + '/#/leaderboard');
+  await p32.waitForFunction(() => /Team Summit/.test(document.getElementById('main').innerText));
+  const tourBoard = await p32.evaluate(() => document.getElementById('main').innerText.replace(/\s+/g, ' '));
+  await p32.screenshot({ path: path.join(OUT, 'tour-04-leaderboard.png'), fullPage: true });
+  check('walkthrough: the leaderboard has sample teams and says the scores are samples', /Week 1 of 6 · sample numbers/.test(tourBoard) && /Team Summit · \d(st|nd|rd|th) of 4 teams/.test(tourBoard) && /Team standings/.test(tourBoard), tourBoard.slice(0, 260));
+  await p32.goto(BASE + '/#/profile');
+  await p32.waitForFunction(() => /My challenge/.test(document.getElementById('main').innerText));
+  const tourProfile = await p32.evaluate(() => document.getElementById('main').innerText.replace(/\s+/g, ' '));
+  check('walkthrough: the Profile reads like a member’s on team Summit', /Koda member/.test(tourProfile) && /Team Summit/.test(tourProfile) && /Thanks! Your \$99 is paid\./.test(tourProfile) && !/Test account|beta/i.test(tourProfile), tourProfile.slice(0, 200));
+  await p32.click('button.day-pill');
+  await p32.click('[data-act="tour-day"][data-day="0"]');
+  await p32.waitForFunction(() => /Starts Jan 11/.test((document.querySelector('.day-pill') || {}).textContent || ''), null, { timeout: 8000 });
+  await wait(300);
+  const tourBack = await p32.evaluate(() => ({ hash: location.hash, text: document.getElementById('main').innerText.replace(/\s+/g, ' ') }));
+  check('walkthrough: back to Before Day 1, the countdown with no team, coach or days', tourBack.hash === '#/today' && /31 days to go/i.test(tourBack.text) && !/Summit|Overdue/i.test(tourBack.text), tourBack.text.slice(0, 160));
+  // A laptop: the box in the sidebar opens the same list.
+  const c33 = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  const p33 = watch(await c33.newPage());
+  await p33.goto(asUrl('film+tour@example.com', '#/today'));
+  await p33.waitForSelector('button.side-progress');
+  await showDay(p33, 7, 'button.side-progress');
+  await p33.waitForSelector('#videoMeta');
+  const deskTour = await p33.evaluate(() => ({ box: document.querySelector('.side-progress').innerText.replace(/\s+/g, ' '), pillShown: !!document.querySelector('.day-pill').offsetParent, who: document.querySelector('.side-user').innerText }));
+  await p33.screenshot({ path: path.join(OUT, 'tour-05-laptop.png') });
+  check('walkthrough on a laptop: the sidebar’s day box opens the list', /Day 7 of 42/i.test(deskTour.box) && !deskTour.pillShown && /Team Summit/.test(deskTour.who), JSON.stringify(deskTour));
+  await c33.close();
+  // Nobody else has it: a real account's day isn't a button, and the board has nobody new on it.
+  await p32.goto(asUrl('mona.tank@example.com', '#/today'));
+  await p32.waitForSelector('.day-pill');
+  const realDay = await p32.evaluate(() => ({ tag: document.querySelector('.day-pill').tagName, side: document.querySelector('.side-progress').tagName, tour: document.querySelectorAll('[data-act="tour"]').length }));
+  check('a real account’s day is only a label', realDay.tag === 'SPAN' && realDay.side === 'DIV' && realDay.tour === 0, JSON.stringify(realDay));
+  const counts = await api({ action: 'adminSummary', key: ADMINKEY });
+  check('…and the totals and charge list leave the walkthrough out', counts.ok && !/film\+tour/.test(JSON.stringify(counts.membersToCharge || [])) && counts.gyms.filter((g) => g.id === 'ironview')[0].people === 0, JSON.stringify([counts.total, counts.membersToCharge]));
+  await c32.close();
+  }
   for (const [col] of ivPricing) await get('/dev/gym?gym=ironview&col=' + encodeURIComponent(col) + '&value=');
   await browser.close();
 

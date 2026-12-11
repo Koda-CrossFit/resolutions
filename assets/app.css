@@ -885,6 +885,20 @@ a.wk-d:hover { border-color: var(--silver-400); }
 .l-beta .ico { flex: none; color: #f0c46b; margin-top: 1px; }
 .l-beta b { color: #fff; }
 .day-pill.is-beta { background: var(--warn-bg); color: var(--warn); }
+/* A walkthrough account (1.8.0): the day opens its list of days. The finger area is 44px tall, the pill isn't. */
+button.day-pill { position: relative; border: 0; }
+button.day-pill::after { content: ''; position: absolute; inset: -7px 0; }
+.topbar button.day-pill { gap: 3px; padding: 0 8px 0 10px; }
+.topbar button.day-pill .ico-sm { display: none; }
+.pill-chev { width: 13px; height: 13px; flex: none; stroke-width: 2.4; }
+button.side-progress { display: block; width: calc(100% - 12px); border: 0; text-align: left; }
+.side-progress .big { display: flex; align-items: center; gap: 8px; }
+.side-progress .big .pill-chev { width: 16px; height: 16px; }
+.side-progress .bar { display: block; }
+.tour-days { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.tour-days[aria-busy] { pointer-events: none; }
+.tour-day { min-height: 46px; padding: 10px 16px; }
+.tour-day.is-on { background: var(--surface-2); }
 /* Narrow phones: the day pill (longer in the beta) never covers the app name. */
 .topbar .brand { flex: 1 1 auto; }
 .topbar .brand .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

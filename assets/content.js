@@ -333,7 +333,8 @@ window.RES27_CONTENT = {
     { icon: 'plate', title: 'Nutrition guides', text: 'Clear food lists for your plan, plus the Koda Cookbook.' },
     { icon: 'users', title: 'Support and guidance', text: 'Get matched up with a coach for support and guidance throughout the challenge.' },
     { icon: 'trophy', title: 'Track your progress', text: 'A daily score out of 10, your streak, and live team standings.' },
-    { icon: 'shirt', title: 'Challenge shirt or tank', text: 'Your Resolutions 2027 tee or ladies tank.' },
+    // (tee: how it reads at a gym that does T-Shirts only: Koda Tulsa, Kevin 12/11/2026.)
+    { icon: 'shirt', title: 'Challenge shirt or tank', text: 'Your Resolutions 2027 tee or ladies tank.', tee: { title: 'Challenge T-shirt', text: 'Your Resolutions 2027 tee.' } },
   ],
 
   faq: [

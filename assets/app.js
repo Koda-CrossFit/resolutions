@@ -6,7 +6,7 @@
   var C = window.RES27_CONTENT;
   var PROD_API_URL = 'https://script.google.com/macros/s/AKfycbwWjHrhE6k3vVPDXD4qi3VLxZVAXMykAFIKocoUiq0BtXdv2XLy7Oo0GRfrP48fHytnyw/exec';
   var API_URL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '/api' : PROD_API_URL;
-  var APP_VERSION = '1.7.1';
+  var APP_VERSION = '1.8.0';
 
   /* ============================================================ small helpers */
 
@@ -206,9 +206,15 @@
       payLink: httpsOnly(live.payLink),
       payNote: String(live.payNote || '').trim().slice(0, 100),
       oneTeam: live.oneTeam === true,
+      // (1.8.0) T-Shirts only: no Ladies Tank there (Koda Tulsa, Kevin 12/11/2026).
+      teeOnly: live.teeOnly === true,
       addOns: cleanAddOns(live.addOns),
     };
   }
+  /** At a gym that does T-Shirts only there's no style to choose: the T-Shirt, and a tank picked before loses its size (they're cut differently). */
+  function fitShirt(d, g) { if (g.teeOnly && d.shirt !== 'tee') { d.shirt = 'tee'; d.size = ''; } }
+  /** Whether shirts are ordered (Settings shirt_changes_until has passed), so nobody's can change. */
+  function shirtsOrdered() { return !!(S.config.shirtChangesUntil && localToday() > S.config.shirtChangesUntil); }
   /** A link the page may use: https only, no spaces or quotes ('' otherwise). */
   function httpsOnly(v) { var s = String(v || '').trim(); return /^https:\/\/[^\s"'<>]+$/i.test(s) ? s : ''; }
   /**
@@ -369,6 +375,7 @@
     x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
     chevR: '<path d="m9 5 7 7-7 7"/>',
     chevL: '<path d="m15 5-7 7 7 7"/>',
+    chevD: '<path d="m5 9 7 7 7-7"/>',
     lock: '<rect x="4.5" y="10.5" width="15" height="10.5" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>',
     flame: '<path d="M12 21c-4 0-7-2.7-7-6.6 0-3.5 2.6-5.6 4.4-7.9.4 2 1.3 3.2 2.6 3.9C12 7 12.6 4.6 15 2.5c.3 3.5 4 6 4 11.4 0 4.4-3 7.1-7 7.1Z"/>',
     trophy: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M17 5.5h3v1.5a4 4 0 0 1-3.6 4M7 5.5H4v1.5a4 4 0 0 0 3.6 4"/>',
@@ -639,10 +646,13 @@
     });
   }
 
-  /** Takes a fresh 'me' from the server. A day saved here after that reply was read keeps the newer copy. */
+  /**
+   * Takes a fresh 'me' from the server. A day saved here after that reply was read keeps the newer copy
+   * (unless it's a walkthrough that went to another day somewhere else: its days changed with it).
+   */
   function applyMe(me) {
     if (S.me && S.me.person && me.person && S.me.person.id === me.person.id) {
-      Object.keys(S.me.history || {}).forEach(function (d) {
+      if (S.me.program.tour === me.program.tour) Object.keys(S.me.history || {}).forEach(function (d) {
         var mine = S.me.history[d], theirs = me.history[d];
         if (mine && (!theirs || (Number(mine.t) || 0) > (Number(theirs.t) || 0))) me.history[d] = mine;
       });
@@ -877,20 +887,84 @@
     var tabs = navItems().filter(function (n) { return n[4] !== 'side'; }).map(function (n) {
       return '<a class="tab' + (tabActive === n[0] ? ' is-on' : '') + '" href="' + n[3] + '"' + (tabActive === n[0] ? ' aria-current="page"' : '') + '><span class="tab-ico">' + icon(n[2]) + (n[0] === 'today' ? badge : '') + '</span>' + n[1] + '</a>';
     }).join('');
+    // (1.8.0) On a walkthrough account, the day itself is the button for its list of days: the sidebar's
+    // box, and the pill in the top bar.
+    var tour = onTour();
+    var box = '<span class="kicker" style="display:block;color:var(--hero-dim)">' + esc(p.beta ? 'Beta test' : p.preview ? 'Preview' : 'Your challenge') + '</span><span class="big">' + esc(dayText) + (tour ? icon('chevD', 'pill-chev') : '') + '</span><span class="bar"><span style="width:' + pct + '%"></span></span>';
+    var pill = icon('calendar', 'ico-sm') + esc((p.beta ? 'Beta · ' : '') + dayText);
     var who = person.team ? teamLabel(person.team) : person.type === 'Remote' ? 'Remote participant' : person.type === 'Test' ? (p.beta ? 'Beta tester' : 'Test account') : 'Koda member';
     return '<div class="shell">' +
       '<aside class="sidebar" aria-label="Main">' +
         brandHtml('#/today', person.gym || GYM_DEFAULT) +
         '<nav>' + nav + '</nav>' +
-        '<div class="side-progress"><div class="kicker" style="color:var(--hero-dim)">' + esc(p.beta ? 'Beta test' : p.preview ? 'Preview' : 'Your challenge') + '</div><div class="big">' + esc(dayText) + '</div><div class="bar"><span style="width:' + pct + '%"></span></div></div>' +
+        (tour ? '<button class="side-progress is-tour" data-act="tour" aria-haspopup="dialog">' + box + '</button>' : '<div class="side-progress">' + box + '</div>') +
         '<a class="side-user" href="#/profile"><span class="avatar">' + esc(initials(person)) + '</span><span><b style="display:block;font-size:14px">' + esc(person.first + ' ' + person.last) + '</b><span class="subtle" style="font-size:12.5px">' + esc(who) + '</span></span></a>' +
       '</aside>' +
       '<div class="col">' +
-        '<header class="topbar">' + brandHtml('#/today', person.gym || GYM_DEFAULT) + '<span class="day-pill' + (p.beta ? ' is-beta' : '') + '">' + icon('calendar', 'ico-sm') + esc((p.beta ? 'Beta · ' : '') + dayText) + '</span></header>' +
+        '<header class="topbar">' + brandHtml('#/today', person.gym || GYM_DEFAULT) + (tour ? '<button class="day-pill is-tour" data-act="tour" aria-haspopup="dialog">' + pill + icon('chevD', 'pill-chev') + '</button>' : '<span class="day-pill' + (p.beta ? ' is-beta' : '') + '">' + pill + '</span>') + '</header>' +
         '<main class="main" id="main">' + inner + '</main>' +
         '<nav class="tabbar" aria-label="Main">' + tabs + '</nav>' +
       '</div>' +
     '</div>' + toastHtml();
+  }
+
+  /* ============================================================ the walkthrough */
+
+  /**
+   * A walkthrough account (1.8.0). Kevin, 12/11/2026: "I'd like to show a video tour of signing up and
+   * a sample first week." Only such an account's program has tour: the day it's showing, 0 for before
+   * Day 1. Everything else about it looks like a real sign-up.
+   */
+  function onTour() { return !!(S.me && S.me.program && S.me.program.tour !== undefined); }
+
+  function tourSheet() {
+    var p = S.me.program, rows = [];
+    for (var n = 0; n <= 7; n++) {
+      var on = p.tour === n, date = addDays(p.start, n - 1);
+      rows.push('<button class="list-row tour-day' + (on ? ' is-on' : '') + '" data-act="tour-day" data-day="' + n + '"' + (on ? ' aria-current="true"' : '') + '><span class="grow title">' + (n ? 'Day ' + n : 'Before Day 1') + '</span><span class="meta">' +
+        esc(n ? fmt(date) : 'Until ' + fmt(p.start, { month: 'short', day: 'numeric' })) + '</span>' + icon(on ? 'check' : 'chevR', 'ico-sm') + '</button>');
+    }
+    return '<div class="grab"></div><h2>Show a day</h2><p class="muted" style="margin:0 0 12px;font-size:14.5px">Only your walkthrough account has this list. The days before the one you pick get sample answers. Day 6 leaves yesterday blank, to show catching up. Picking a day again clears it.</p>' +
+      '<div class="tour-days">' + rows.join('') + '</div><button class="btn btn-secondary btn-block" style="margin-top:14px" data-act="close-sheet">Cancel</button>';
+  }
+
+  /** Goes to a day: what was just tapped is saved first, then the server fills in the days before it and sends the account as of that day. */
+  function tourGo(day, el) {
+    if (S.tourBusy || !onTour()) return;
+    S.tourBusy = true;
+    var session = S.session;
+    var list = el.closest('.tour-days'), end = el.lastElementChild;
+    list.setAttribute('aria-busy', 'true');
+    if (end) end.outerHTML = '<span class="spinner" aria-hidden="true"></span>';
+    var waiting = Object.keys(S.pending || {}).filter(function (d) { return S.pending[d] && Object.keys(S.pending[d]).length; });
+    // (A save already on its way goes first too, so its answer lands in the day it was tapped on. Ten seconds at most.)
+    var until = Date.now() + 10000;
+    var settled = function () { return savingNow() && Date.now() < until ? new Promise(function (ok) { setTimeout(ok, 150); }).then(settled) : null; };
+    Promise.all(waiting.map(function (d) { clearTimeout(S.saveTimers[d]); delete S.saveTimers[d]; return flushSave(d); })).then(settled).then(function () {
+      return api('tourDay', { day: day });
+    }).then(function (r) {
+      S.tourBusy = false;
+      if (session !== S.session) return;
+      // Nothing from the day it was on carries over: answers on their way, its standings, a playing video.
+      S.session += 1;
+      Object.keys(S.saveTimers).forEach(function (k) { clearTimeout(S.saveTimers[k]); });
+      clearTimeout(S.retryTimer);
+      S.saveTimers = {}; S.inflight = {}; S.again = {}; S.pending = {}; S.retryDelay = 0; S.saveState = 'idle';
+      S.loadingMe = false; S.dailyBusy = false; S.addonBusy = false; S.askBusy = false; S.askText = ''; S.askError = '';
+      persistPending();
+      destroyPlayer();
+      forgetGymViews();
+      S.me.history = {};
+      closeSheet();
+      applyMe(r.me);
+      go('#/today');
+      window.scrollTo(0, 0);
+    }, function (e) {
+      S.tourBusy = false;
+      closeSheet();
+      if (session !== S.session) return; // (signed out by the server: the Sign in page says so)
+      toast(e.message, true);
+    });
   }
 
   /* ============================================================ scoring helpers */
@@ -1186,7 +1260,7 @@
         '<div class="steps4">' + C.steps.map(function (s, i) { return '<div class="card step4"><div class="n">0' + (i + 1) + '</div><h3>' + esc(s.title) + '</h3><p>' + esc(s.text) + '</p></div>'; }).join('') + '</div>' +
       '</section>' +
       '<section class="l-section"><h2 class="l-callout">What you get</h2><p class="l-callsub">Everything in one place</p>' +
-        '<div class="perks">' + C.perks.map(function (p) { return '<div class="card perk"><span class="p-icon">' + icon(p.icon) + '</span><span><b>' + esc(p.title) + '</b><span>' + esc(p.text) + '</span></span></div>'; }).join('') + '</div>' +
+        '<div class="perks">' + C.perks.map(function (p) { if (g.teeOnly && p.tee) p = Object.assign({}, p, p.tee); return '<div class="card perk"><span class="p-icon">' + icon(p.icon) + '</span><span><b>' + esc(p.title) + '</b><span>' + esc(p.text) + '</span></span></div>'; }).join('') + '</div>' +
       '</section>' +
       '<footer class="l-foot"><span>' + esc(g.label + ' · ' + gymPlace(g)) + '</span><span>Questions? <a href="mailto:' + esc(g.contactEmail) + '">' + esc(g.contactEmail) + '</a></span></footer>' +
     '</div>' + toastHtml();
@@ -1339,14 +1413,14 @@
       var ppType = member ? 'member' : 'remote';
       return '<h1>' + (member ? 'Current Koda Member' : 'Remote Participant') + '</h1><p class="lead">' +
         (member ? '' : 'The full program from anywhere: daily coaching videos, your own checklist, nutrition guides, a Koda coach and a team. ') +
-        '<b style="color:var(--text)">' + esc(money(member ? g.memberPrice : g.remotePrice)) + '</b> for all ' + weeks + ' weeks' + (member ? ', including your challenge shirt or tank.' : '.') + '</p>' +
+        '<b style="color:var(--text)">' + esc(money(member ? g.memberPrice : g.remotePrice)) + '</b> for all ' + weeks + ' weeks' + (member ? ', including your challenge ' + (g.teeOnly ? 'T-shirt.' : 'shirt or tank.') : '.') + '</p>' +
         spouseChoice(d, g) + pushPressBox(g, ppType, priceFor(g, ppType, d.spouse), beta);
     }
     // A member at a gym that charges members (Kevin, 12/5/2026: "Zen Planner, like 2026"): the price,
     // the spouse discount, and where it's charged. Nothing is paid here.
     if (member) {
       var due = money(priceFor(g, 'member', d.spouse));
-      return '<h1>Current Koda Member</h1><p class="lead"><b style="color:var(--text)">' + esc(money(g.memberPrice)) + '</b> for all ' + weeks + ' weeks, including your challenge shirt or tank.</p>' +
+      return '<h1>Current Koda Member</h1><p class="lead"><b style="color:var(--text)">' + esc(money(g.memberPrice)) + '</b> for all ' + weeks + ' weeks, including your challenge ' + (g.teeOnly ? 'T-shirt.' : 'shirt or tank.') + '</p>' +
         spouseChoice(d, g) +
         '<div class="pay-detail member-charge" style="margin-top:16px"><div class="kicker">' + (beta ? 'Beta test: nothing to pay' : 'Nothing to pay here') + '</div><p class="muted" style="margin:6px 0 0;font-size:14px">' +
           (beta ? 'In the real challenge, ' + esc(due) + ' goes on the card on file in your ' + esc(billingName(g)) + ' account.'
@@ -1448,13 +1522,22 @@
       else if (person.type === 'Remote' && ng.payLink) priceNote = 'Your remote spot at ' + ng.name + ' is ' + money(now) + ', paid in its PushPress.';
       else if (person.type === 'Remote' && now !== before) priceNote = 'Your remote spot at ' + ng.name + ' is ' + money(now) + '.';
     }
+    // (1.8.0) Someone with a Ladies Tank moving to a gym that does T-Shirts only picks a size with the move.
+    var swap = needsTee(d);
+    if (swap) fitShirt(d, gymInfo(mine));
     return '<h1>Your gym</h1><p class="lead">' + esc(lead) + '</p>' + paidNote +
       '<div class="gym-grid" role="radiogroup" aria-label="Your gym">' + C.gyms.map(function (def) {
         var g = gymInfo(def.id), on = mine === def.id;
         return '<button class="gym-tile' + (on ? ' is-on' : '') + '" role="radio" aria-checked="' + on + '" data-act="pick-gym" data-id="' + def.id + '">' + swatchHtml(def.id) +
           '<span class="g-title">' + esc(g.name) + '</span><span class="g-sub">' + esc(g.city) + '</span>' + (on ? '<span class="g-check">' + icon('check', 'ico-sm') + '</span>' : '') + '</button>';
       }).join('') + '</div>' + fieldErr('gym') +
-      (priceNote ? '<div class="note gym-price-note" role="status" style="margin-top:14px">' + icon('info', 'ico-sm') + ' ' + esc(priceNote) + '</div>' : '');
+      (priceNote ? '<div class="note gym-price-note" role="status" style="margin-top:14px">' + icon('info', 'ico-sm') + ' ' + esc(priceNote) + '</div>' : '') +
+      (swap ? '<div class="gym-shirt" style="margin-top:18px"><p class="muted" style="margin:0 0 10px;font-size:14px">' + esc(gymInfo(mine).name) + ' is doing T-Shirts only, so choose a size to swap your Ladies Tank for.</p>' + sizeChips(d) + '</div>' : '');
+  }
+  /** Profile's gym picker: whether the gym picked does T-Shirts only and this person has a Ladies Tank (that isn't ordered yet). */
+  function needsTee(d) {
+    var person = S.edit && S.edit.section === 'gym' && S.me && S.me.person, mine = gymIdOf(d.gym);
+    return !!(person && mine && mine !== person.gym && person.shirt === 'tank' && gymInfo(mine).teeOnly && !shirtsOrdered());
   }
   /** After a different gym is picked: a way to pay or coach picks from the gym before don't carry over. */
   function fitDraftToGym(d) {
@@ -1463,6 +1546,9 @@
     // (The spouse choice and name stay: a gym with no spouse discount just doesn't use them, as on the
     // server, so picking Iron View back still has the discount: 2nd review, 12/5/2026.)
     d.coaches = (d.coaches || []).filter(function (name) { return g.coaches.indexOf(name) >= 0; });
+    // (A T-Shirt only because the gym before had no tank, with no size yet, isn't a choice they made.)
+    if (!g.teeOnly && d.shirt === 'tee' && !d.size) d.shirt = '';
+    fitShirt(d, g);
     // Add-ons picked are the gym's own (and a remote spot doesn't keep a Members-only one).
     d.addOns = pickedAddOns(d).map(function (a) { return a.key; });
   }
@@ -1500,15 +1586,19 @@
   }
 
   function shirtFields(d) {
-    var sizes = d.shirt ? S.config.sizes[d.shirt] || [] : [];
+    var g = gymInfo(d.gym);
+    fitShirt(d, g);
+    if (g.teeOnly) return sizeChips(d, 'Challenge T-Shirt size');
     return '<div class="field"><span class="label">Challenge shirt</span>' +
       '<div class="seg seg-block" role="group" aria-label="Shirt style">' +
         '<button data-act="shirt" data-shirt="tee" class="' + (d.shirt === 'tee' ? 'is-on' : '') + '" aria-pressed="' + (d.shirt === 'tee') + '">T-Shirt</button>' +
         '<button data-act="shirt" data-shirt="tank" class="' + (d.shirt === 'tank' ? 'is-on' : '') + '" aria-pressed="' + (d.shirt === 'tank') + '">Ladies Tank</button>' +
-      '</div>' + fieldErr('shirt') + '</div>' +
-      (d.shirt ? '<div class="field"><span class="label">' + (d.shirt === 'tank' ? 'Tank' : 'T-Shirt') + ' size</span><div class="chips" role="group" aria-label="Size">' +
-        sizes.map(function (s) { return '<button class="chip' + (d.size === s ? ' is-on' : '') + '" data-act="size" data-size="' + s + '" aria-pressed="' + (d.size === s) + '">' + s + '</button>'; }).join('') +
-      '</div>' + fieldErr('size') + '</div>' : '');
+      '</div>' + fieldErr('shirt') + '</div>' + (d.shirt ? sizeChips(d) : '');
+  }
+  function sizeChips(d, label) {
+    return '<div class="field"><span class="label">' + esc(label || (d.shirt === 'tank' ? 'Tank' : 'T-Shirt') + ' size') + '</span><div class="chips" role="group" aria-label="Size">' +
+      (S.config.sizes[d.shirt] || []).map(function (s) { return '<button class="chip' + (d.size === s ? ' is-on' : '') + '" data-act="size" data-size="' + s + '" aria-pressed="' + (d.size === s) + '">' + s + '</button>'; }).join('') +
+    '</div>' + fieldErr('size') + '</div>';
   }
 
   function stepAbout(d) {
@@ -1675,6 +1765,7 @@
 
   function stepReview(d) {
     var g = gymInfo(d.gym), offered = payMethods(g), beta = !!betaInfo() || !!d.sawBeta;
+    fitShirt(d, g); // (a tank saved before the gym went to T-Shirts only: it says to choose a size)
     // The way picked; a card at a gym with no checkout link yet says we'll email the link (not in a
     // beta, which never pays). Nothing picked yet: "Create my account" sends them back to choose.
     var paying = offered.indexOf(d.payment) < 0 ? ''
@@ -1697,7 +1788,7 @@
       ['You', esc(d.first + ' ' + d.last) + '<span class="sub">' + esc(d.email) + '</span>', 'about'],
       ['Gym', esc(g.name) + '<span class="sub">' + esc(g.city) + '</span>', 'gym'],
       ['Joining as', joining, hasPriceStep(d) ? 'payment' : ''],
-      ['Shirt', esc((d.shirt === 'tank' ? 'Ladies Tank' : 'T-Shirt') + ' · ' + d.size), 'about'],
+      ['Shirt', esc(!d.shirt ? 'Choose your shirt' : (d.shirt === 'tank' ? 'Ladies Tank' : 'T-Shirt') + ' · ' + (d.size || 'choose your size')), 'about'],
       ['Main focus', esc(goalLabel(d.goal)), 'goal'],
       ['Checklist', checklistPreviewText(d).map(esc).join('<br>'), 'track'],
     ];
@@ -1718,6 +1809,9 @@
 
   function validateStep(step, d, editing) {
     var e = {};
+    // (1.8.0) A gym that does T-Shirts only: never a tank, whatever was picked before.
+    if (step === 'about' || step === 'shirt') fitShirt(d, gymInfo(d.gym));
+    if (editing && step === 'gym' && needsTee(d) && !d.size) e.size = 'Choose your T-Shirt size.';
     if (step === 'gym' && !gymIdOf(d.gym)) e.gym = 'Pick your gym.';
     // A remote spot: one of the ways to pay the gym offers (a card at every gym, so there's always one
     // to pick). Member or remote, the spouse discount needs the spouse's name.
@@ -1731,7 +1825,7 @@
       if (!validEmail(d.email)) e.email = 'Enter a valid email.';
       if (String(S.password).length < 6) e.password = 'Use at least 6 characters.';
       if (!d.shirt) e.shirt = 'Choose a T-Shirt or a Ladies Tank.';
-      else if (!d.size) e.size = 'Choose your size.';
+      else if (!d.size) { var sg = gymInfo(d.gym); e.size = sg.teeOnly ? sg.name + ' is doing T-Shirts only. Choose your T-Shirt size.' : 'Choose your size.'; }
     }
     if (step === 'shirt') {
       if (!d.shirt) e.shirt = 'Choose a T-Shirt or a Ladies Tank.';
@@ -1772,6 +1866,11 @@
     }
     // Never an account with an unanswered habit or one missing its details (12/7/2026).
     if (step === 'review' && habitsIncomplete(d)) { S.returnToReview = true; toHabits(d, false); return; }
+    // Nor one with no shirt size (1.8.0: a tank picked before the gym went to T-Shirts only).
+    if (step === 'review') {
+      fitShirt(d, gymInfo(d.gym));
+      if (!d.shirt || !d.size) { saveDraft(); S.errors = validateStep('about', d); S.scrollToError = true; S.returnToReview = true; go('#/join/about'); return; }
+    }
     if (step === 'review') return submitRegistration();
     // A sign-up from before the gym step: back to where it was (by way of choosing how to pay, if this
     // gym doesn't take the way picked before).
@@ -1838,6 +1937,7 @@
       store.del('res27.draft');
       S.sheet = { html: welcomeSheet(r.me, r.emailed, r) };
       S.me = r.me; S.loadedDay = localToday();
+      if (onTour()) { store.del('res27.ready'); store.del('res27.noinstall'); } // (another take starts clean)
       cacheMe();
       S.after = ''; // a new sign-up starts on Today, with its welcome
       go('#/today');
@@ -1849,6 +1949,13 @@
       // to Review again. (The About step says so first: only an answer saved before this gets here.)
       if (e.code === 'name') { S.errors = validateStep('about', d); S.scrollToError = true; S.returnToReview = true; go('#/join/about'); return; }
       if (e.code === 'gym') { go('#/join/gym'); return; }
+      // The gym went to T-Shirts only since this page loaded (1.8.0): its fresh details, then their
+      // size on the About step, then Review.
+      if (e.code === 'shirt') {
+        S.formError = g.name + ' is doing T-Shirts only. Choose your T-Shirt size, then tap Back to review.';
+        loadConfig().then(function () { fitDraftToGym(d); saveDraft(); S.errors = validateStep('about', d); S.scrollToError = true; S.returnToReview = true; go('#/join/about'); });
+        return;
+      }
       // The gym's ways to pay changed since this page loaded: fresh details, and choose again.
       if (d.memberType === 'remote' && /how you’d like to pay/.test(e.message)) { loadConfig(); go('#/join/payment'); return; }
       // The price changed since this page loaded, or the spouse discount needs a name or isn't
@@ -2124,7 +2231,7 @@
         ? '<b>Today’s video is on its way</b><span style="font-size:14px">Check back soon. You can still check off your list below.</span>'
         : '<b>No video was posted for this day</b>') + '</div></div></div>';
     } else if (v.youtube) {
-      frame = '<div class="video-frame" id="videoMount"><button class="poster" data-act="play" data-date="' + date + '" style="background-image:url(https://i.ytimg.com/vi/' + esc(v.youtube) + '/hqdefault.jpg)" aria-label="Play video: ' + esc(day.title) + '"><span class="play">' + icon('play') + '</span><span class="poster-meta"><span>Day ' + day.n + '</span><span>' + (v.standIn ? '2026 video (stand-in)' : day.presenter ? 'with ' + esc(day.presenter) : '') + '</span></span></button></div>';
+      frame = '<div class="video-frame" id="videoMount"><button class="poster" data-act="play" data-date="' + date + '" style="background-image:url(https://i.ytimg.com/vi/' + esc(v.youtube) + '/hqdefault.jpg)" aria-label="Play video: ' + esc(day.title) + '"><span class="play">' + icon('play') + '</span><span class="poster-meta"><span>Day ' + day.n + '</span><span>' + (v.standIn ? (onTour() ? 'Sample video from 2026' : '2026 video (stand-in)') : day.presenter ? 'with ' + esc(day.presenter) : '') + '</span></span></button></div>';
     } else {
       frame = '<div class="video-frame" id="videoMount"><a class="poster" href="' + esc(v.url) + '" target="_blank" rel="noopener" data-act="ext-video" data-date="' + date + '"><span class="play">' + icon('play') + '</span><span class="poster-meta"><span>Opens in a new tab</span><span>' + icon('external', 'ico-sm') + '</span></span></a></div>';
     }
@@ -2137,7 +2244,7 @@
     var v = currentVideo(day);
     return '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' + (day.category ? '<span class="badge">' + esc(day.category) + '</span>' : '') +
       '<span class="badge ' + (watched ? 'badge-good' : '') + '">' + (watched ? icon('check', 'ico-sm') + 'Watched' : 'Counts toward ' + (date === S.me.program.today ? 'today’s' : 'this day’s') + ' score') + '</span>' +
-      (v && v.standIn ? '<span class="badge badge-warn" title="The 2027 video isn’t filmed yet. The beta plays the 2026 video this day reuses.">Beta: 2026 stand-in video</span>' : '') + '</div>' +
+      (v && v.standIn ? onTour() ? '<span class="badge">Sample video from 2026</span>' : '<span class="badge badge-warn" title="The 2027 video isn’t filmed yet. The beta plays the 2026 video this day reuses.">Beta: 2026 stand-in video</span>' : '') + '</div>' +
       '<h2>' + esc(day.title || 'Day ' + day.n) + '</h2>' + (day.about ? '<p>' + esc(day.about) + '</p>' : '') +
       (day.action ? '<div class="action-box">' + icon('target') + '<span><b>' + (date === S.me.program.today ? 'Today’s action' : 'Day ' + day.n + ' action') + '</b>' + esc(day.action) + '</span></div>' : '');
   }
@@ -2655,6 +2762,7 @@
     var weeks = Math.ceil(p.length / 7);
     var started = p.phase !== 'before';
     var sub = !started ? 'Starts ' + fmtLong(p.start) : p.phase === 'after' ? 'Final standings' : 'Week ' + Math.min(Math.ceil(p.dayNumber / 7), weeks) + ' of ' + weeks;
+    if (b && b.sample && started) sub += ' · sample numbers'; // (a walkthrough's, 1.8.0)
     var canWeek = !!(b && b.week);
     var view = canWeek && S.boardView === 'week' ? 'week' : 'overall';
     var scope = S.boardScope === 'all' ? 'all' : 'gym';
@@ -2987,7 +3095,7 @@
           var v = (d.videos || [])[0];
           var thumb = v && v.youtube ? ' style="background-image:url(https://i.ytimg.com/vi/' + esc(v.youtube) + '/mqdefault.jpg)"' : '';
           var watched = answersFor(d.date).video === 1;
-          return '<a class="vrow" href="#/day/' + d.date + '"><span class="thumb"' + thumb + '>' + (v && v.youtube ? '' : kx()) + '</span><span><span class="t">' + esc(d.title || 'Day ' + d.n) + '</span><span class="m" style="display:block">Day ' + d.n + ' · ' + esc(fmt(d.date)) + (d.category ? ' · ' + esc(d.category) : '') + (v && v.standIn ? ' · 2026 stand-in' : '') + '</span></span><span class="watched' + (watched ? '' : ' not') + '" aria-label="' + (watched ? 'Watched' : 'Not watched yet') + '">' + icon(watched ? 'check' : 'play', 'ico-sm') + '</span></a>';
+          return '<a class="vrow" href="#/day/' + d.date + '"><span class="thumb"' + thumb + '>' + (v && v.youtube ? '' : kx()) + '</span><span><span class="t">' + esc(d.title || 'Day ' + d.n) + '</span><span class="m" style="display:block">Day ' + d.n + ' · ' + esc(fmt(d.date)) + (d.category ? ' · ' + esc(d.category) : '') + (v && v.standIn ? onTour() ? ' · sample from 2026' : ' · 2026 stand-in' : '') + '</span></span><span class="watched' + (watched ? '' : ' not') + '" aria-label="' + (watched ? 'Watched' : 'Not watched yet') + '">' + icon(watched ? 'check' : 'play', 'ico-sm') + '</span></a>';
         }).join('') + '</div></section>';
     });
     return html;
@@ -3011,7 +3119,7 @@
   }
 
   function viewProfile() {
-    var p = S.me.person, s = p.setup, c = S.config, g = gymInfo(p.gym);
+    var p = S.me.person, s = p.setup, g = gymInfo(p.gym);
     var checklist = checklistPreviewText(draftFromPerson()).slice(1).map(function (x) { return x.replace(/^Nutrition: .*/, 'Nutrition').replace(/^Skill: /, '').replace(/^Mobility: /, ''); });
     var plan = s.track && s.track.nutrition ? (s.plan === 'other' ? 'Other: ' + s.planOther : (planInfo(s.plan) || {}).label) : 'Not tracking nutrition';
     var row = function (ic, label, value, href) {
@@ -3049,7 +3157,8 @@
         esc((settled ? 'Your spot is all set: nothing to pay.' : p.paid ? 'Thanks! Your ' + money(ppDue) + ' is paid.' : payPendingText(p)) + (settled ? '' : spouseLine)) + '</p>' +
         (!p.paid && g.payLink ? payNoteHtml(g) + (ppLink ? '<div style="margin-top:12px">' + pushPressButton(g, ppDue, 'btn btn-secondary btn-sm') + '</div>' : '') + '<p class="muted pp-already" style="font-size:13.5px">Already paid in PushPress? You’re all set.</p>' : '') + '</div></section>';
     }
-    var shirtLocked = !!(c.shirtChangesUntil && localToday() > c.shirtChangesUntil);
+    // (1.8.0) A Ladies Tank from before the gym went to T-Shirts only: it says to pick a size.
+    var shirtLocked = shirtsOrdered(), shirtSwap = g.teeOnly && p.shirt === 'tank' ? '<span class="meta" style="display:block">' + esc(g.name) + ' is doing T-Shirts only. Tap to choose your size.</span>' : '';
     return '<h1 class="page-title">Profile</h1><p class="page-sub">Your challenge setup. Change anything, any time.</p>' +
       '<section class="card card-pad" style="display:flex;gap:16px;align-items:center"><span class="avatar avatar-lg">' + esc(initials(p)) + '</span><span style="min-width:0"><b style="font-size:19px;display:block">' + esc(p.first + ' ' + p.last) + '</b><span class="muted" style="font-size:14px;overflow-wrap:anywhere">' + esc(p.email) + '</span>' +
         '<span class="chips" style="margin-top:8px"><span class="badge">' + (p.type === 'Remote' ? 'Remote participant' : p.type === 'Test' ? (S.me.program.beta ? 'Beta tester' : 'Test account') : 'Koda member') + '</span>' + (p.team ? '<span class="badge badge-brand">' + esc(teamLabel(p.team)) + '</span>' : '') + (p.coach ? '<span class="badge badge-silver">Coach ' + esc(p.coach) + '</span>' : '') + '</span></span></section>' +
@@ -3062,7 +3171,7 @@
         (g.coaches.length ? row('users', 'Coach preference', esc((s.coaches || []).join(', ') || 'No preference'), '#/edit/coaches') : '') +
         (shirtLocked
           ? '<div class="list-row"><span class="ci-icon">' + icon('shirt') + '</span><span class="grow"><span class="meta">Shirt · ordered</span><span class="title" style="display:block">' + esc((p.shirt === 'tank' ? 'Ladies Tank' : 'T-Shirt') + ' · ' + p.size) + '</span><span class="meta" style="display:block">Need a swap? Email us.</span></span></div>'
-          : row('shirt', 'Shirt', esc((p.shirt === 'tank' ? 'Ladies Tank' : 'T-Shirt') + ' · ' + p.size), '#/edit/shirt')) +
+          : row('shirt', 'Shirt', esc((p.shirt === 'tank' ? 'Ladies Tank' : 'T-Shirt') + ' · ' + p.size) + shirtSwap, '#/edit/shirt')) +
         // The gym's add-ons (1.10.0): what they've asked for, or that there are some to look at.
         (hasAddOnsPage() ? row('plus', 'Add-ons', esc((p.addOns || []).length ? (p.addOns || []).length + ' requested' : 'Optional extras at ' + g.short), '#/addons') : '') +
       '</div></section>' + dailyCard + payment +
@@ -3248,7 +3357,10 @@
     if (section === 'gym') body = stepGym(d, true);
     else if (section === 'goal') body = stepGoal(d, 'Your main focus', 'Your coaching tips follow it.');
     else if (section === 'coaches') body = stepCoaches(d, true);
-    else if (section === 'shirt') body = '<h1>Your shirt</h1><p class="lead">Change your style or size.</p>' + shirtFields(d);
+    else if (section === 'shirt') {
+      var shirtGym = gymInfo(d.gym);
+      body = '<h1>Your shirt</h1><p class="lead">' + (!shirtGym.teeOnly ? 'Change your style or size.' : S.me.person.shirt === 'tank' ? esc(shirtGym.name) + ' is doing T-Shirts only. Choose your T-Shirt size.' : 'Change your size.') + '</p>' + shirtFields(d);
+    }
     else if (section === 'password') {
       body = '<h1>Change password</h1><p class="lead">You’ll stay signed in here. Other devices will need the new password.</p>' +
         '<label class="field"><span class="label">Current password</span><input class="input" type="password" data-field="pwCurrent" autocomplete="current-password" data-autofocus></label>' +
@@ -3269,11 +3381,20 @@
       var gid = gymIdOf(d.gym), was = S.me.person;
       if (!gid) { S.errors = { gym: 'Pick your gym.' }; render(); return; }
       if (gid === gymIdOf(was.gym)) { S.edit = null; go('#/profile'); return; }
+      // (1.8.0) A Ladies Tank, and the new gym does T-Shirts only: the size goes with the move.
+      var swap = needsTee(d);
+      if (swap && !d.size) {
+        S.errors = validateStep('gym', d, true);
+        render();
+        var sizeErr = app.querySelector('.gym-shirt');
+        if (sizeErr && sizeErr.scrollIntoView) sizeErr.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        return;
+      }
       var hadPicks = (was.setup.coaches || []).length > 0, oldTeam = String(was.team || '').trim(), oldCoach = String(was.coach || '').trim();
       S.busy = true; render();
       // Only the gym goes. The server keeps everything else, and clears what was the old gym's: coach
       // picks it doesn't list, and the team and coach Kevin gave them there (11/23/2026 review).
-      api('setup', { gym: gid }).then(function (r) {
+      api('setup', swap ? { gym: gid, shirt: 'tee', size: d.size } : { gym: gid }).then(function (r) {
         S.busy = false; S.edit = null;
         applyMe(r.me); // (which drops what the page held from the old gym: forgetGymViews)
         var g = gymInfo(gid), old = gymInfo(was.gym), picks = hadPicks && !(r.me.person.setup.coaches || []).length;
@@ -3291,9 +3412,9 @@
             : c.team ? 'Your team was ' + old.short + '’s, so it’s cleared.'
             : c.coach ? 'Your coach was ' + old.short + '’s, so that’s cleared' + (coachToo ? ': ' + coachToo : '.') : '') + (c.team || c.coach ? ' ' : '') + 'You’re on ' + teamLabel(g.short) + ' now.';
         }
-        var msg = 'Saved. Your gym is ' + g.name + '.' + (gone ? ' ' + gone : '') +
+        var msg = 'Saved. Your gym is ' + g.name + '.' + (swap ? ' Your shirt is a T-Shirt, ' + d.size + '.' : '') + (gone ? ' ' + gone : '') +
           (!picks ? '' : g.coaches.length ? ' Your coach picks were from your old gym, so pick again from ' + g.short + '’s coaches.' : ' Your coach picks were from your old gym, so they’re cleared.');
-        toast(msg, false, gone ? 6000 : 0);
+        toast(msg, false, gone || swap ? 6000 : 0);
         go('#/profile');
       }, function (e) { S.busy = false; S.formError = e.message; render(); window.scrollTo(0, 0); });
       return;
@@ -3464,6 +3585,7 @@
     document.body.appendChild(el);
   }
   function closeSheet(keepState) {
+    if (S.tourBusy && !keepState) return; // a day is loading: tourGo closes the list
     var el = document.getElementById('sheet');
     if (el) el.remove();
     if (!keepState) S.sheet = null;
@@ -3773,6 +3895,8 @@
         if (S.installEvent) { S.installEvent.prompt(); S.installEvent = null; }
         break;
       case 'close-sheet': closeSheet(); break;
+      case 'tour': openSheet(tourSheet()); break;
+      case 'tour-day': tourGo(Number(el.dataset.day), el); break;
       case 'save-edit': saveEdit(el.dataset.section); break;
       case 'cancel-edit': S.edit = null; S.errors = {}; S.formError = ''; go('#/profile'); break;
       case 'signout':

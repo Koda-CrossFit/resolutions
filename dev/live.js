@@ -56,6 +56,11 @@
  *                                                      hourly limit included: lists them with a code;
  *                                                      --yes=<code> sends exactly that list. Junk on it?
  *                                                      Set Status to Removed on those rows first)
+ * T-Shirts only, and filming a walkthrough (1.13.0, 12/11/2026):
+ *   node dev/live.js gym-set <gym> "T-Shirt Only" TRUE   (that gym offers no Ladies Tank; the summary's
+ *                                                      shirtCheck lists anyone there who picked one)
+ *   (The walkthrough's address is typed in the tour_email row of the Settings tab, not set from here:
+ *   setting runs all of setup, which holds up sign-ups. See README "Filming a walkthrough".)
  * Where requests go is only ever printed as words (its Notify Email, the gym's Contact Email...):
  * the backend never sends the addresses of the people who run add-ons.
  * Exits 1 when the backend says no (ok: false), so a failed step stops anything chained after it.
@@ -134,7 +139,9 @@ function printList(people) {
   if (!people.length) console.log('  (none)');
   people.forEach((p) => {
     const flags = [];
-    if (p.paid) flags.push('PAID (' + p.payment + '): refund them or keep them');
+    if (p.how === 'walkthrough account') {
+      // (1.13.0) Made to film the app: it never owed anything.
+    } else if (p.paid) flags.push('PAID (' + p.payment + '): refund them or keep them');
     else if (p.payment) flags.push('pays by ' + p.payment + ': make sure they didn’t pay');
     else if (/Remote/.test(p.notes)) flags.push('chose Remote: make sure they didn’t pay');
     if (p.how === '') flags.push('not a beta sign-up, and the Log has no move to Test: make sure they belong on this list');
@@ -287,7 +294,7 @@ function printGym(g, counts) {
   const addOns = Array.isArray(g.addOns) ? ' · ' + (g.addOns.length ? g.addOns.length + ' add-on' + (g.addOns.length === 1 ? '' : 's') : 'no add-ons') + (c.requests ? ' (' + c.requests + ' requested)' : '') : '';
   console.log('      ' + (c.people || 0) + ' people' + (c.test ? ' + ' + c.test + ' test' : '') + ' · daily email on ' + (c.dailyOn || 0) + ', off ' + (c.dailyOff || 0) + (c.badEmail ? ', ' + c.badEmail + ' skipped (address not valid)' : '') +
     ' · $' + g.remotePrice + ' remote · pays by ' + pay.join(', ') + ' · ' + members + (g.spouseDiscount ? ' · spouses ' + g.spouseDiscount + '% off' : '') +
-    ' · coaches: ' + (g.coaches.length ? g.coaches.join(', ') : 'none (no ranking step)') + ' · questions to ' + (g.contactEmail || '?') + (g.oneTeam ? ' · one team' : '') + addOns);
+    ' · coaches: ' + (g.coaches.length ? g.coaches.join(', ') : 'none (no ranking step)') + ' · questions to ' + (g.contactEmail || '?') + (g.oneTeam ? ' · one team' : '') + (g.teeOnly ? ' · T-Shirts only' : '') + addOns);
   // A Pay Link typed on the sheet that isn't a clean https:// pushpress.com link isn't used: the gym
   // still pays the old ways until it's fixed.
   if (c.payLink === 'invalid') console.log('      ! Its Pay Link isn’t a clean https:// pushpress.com link, so it isn’t used (people there pay the old ways): node dev/live.js gym-set ' + g.id + ' "Pay Link" <the gym’s PushPress link>');
@@ -327,8 +334,9 @@ function printGym(g, counts) {
     // at the wrong version) would say ok here without adding the new columns (1.9.0: Price, Spouse,
     // and the Gyms tab's Member Price, Member Billing and Spouse Discount; 1.10.0: the Gyms tab's
     // Pay Link, Pay Note and One Team, Participants' Add-ons, and the Add-ons and Add-on Requests
-    // tabs; 1.11.0: the Gyms tab's Spouse Card URL), and the page would then go out against it.
-    await needVersion(1, 11, 'setup for this front end (pay links, one-team gyms, add-ons and the spouse card link)');
+    // tabs; 1.11.0: the Gyms tab's Spouse Card URL; 1.13.0: its T-Shirt Only, and Settings'
+    // tour_email), and the page would then go out against it.
+    await needVersion(1, 13, 'setup for this front end (T-Shirts only at a gym, and the walkthrough)');
     const settings = flags['--welcome'] !== undefined ? { welcome_email: /^true$/i.test(flags['--welcome']) } : undefined;
     out = await post({ action: 'adminSetup', key, settings });
   } else if (cmd === 'setting') {
@@ -502,6 +510,7 @@ function printGym(g, counts) {
     // Their Team and Coach were for the old gym, so the move clears them: Kevin sets the new ones.
     const left = [out.teamCleared ? 'Team ' + out.teamCleared : '', out.coachCleared ? 'Coach ' + out.coachCleared : ''].filter(Boolean);
     if (out.ok && left.length) console.log('Cleared ' + left.join(' and ') + ' (they were for the old gym): set the new ones on Participants.');
+    if (out.ok && out.tankAtTeeOnly) console.log('They picked a Ladies Tank, and their new gym does T-Shirts only: ask them for a T-Shirt size (the summary’s shirtCheck lists them until it’s changed).');
     // (1.10.0) The double-pay guard: they may have paid at the old gym's PushPress already.
     if (out.ok && out.pushPressHold) console.log('Not re-priced: they pay by PushPress at ' + out.was + ' and aren’t marked paid, so they may have paid there already. Their Notes say so and the summary’s priceCheck lists them: check before charging, then mark Paid (or set-gym them again to put them on the new gym’s price).');
   } else if (cmd === 'gym-set') {
@@ -516,6 +525,7 @@ function printGym(g, counts) {
     // (1.10.0) A link copied out of Gmail or a Doc is a Google redirect: the link inside it is stored.
     if (out.ok && out.unwrapped) console.log('That was a Google redirect link (copied from an email or a Doc), so the link inside it was stored.');
     if (out.ok && out.warning) console.log('Warning: ' + out.warning);
+    if (out.ok && out.column === 'T-Shirt Only' && out.value === 'TRUE') console.log('New sign-ups there get a T-Shirt. Anyone who already picked a Ladies Tank is on the summary’s shirtCheck.');
   } else if (cmd === 'email-preview') {
     await needVersion(1, 8, 'email-preview');
     const r = await post({ action: 'adminEmailPreview', key, gym: a, email: b, date: flags['--date'] });

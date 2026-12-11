@@ -8,7 +8,8 @@
  * /dev/reset     a fresh world: sheet set up, the Days tab seeded from content/days-2027.json.
  *                ?at=ISO sets the fake clock (default: 2026-11-09 10:00 MT, before the challenge)
  *                ?demo=1 also signs up demo@koda.test (password: koda2027) with two weeks of check-ins
- *                ?extras=1 also gives it 1.10.0's pay links, a one-team gym and add-ons (see EXTRAS)
+ *                ?extras=1 also gives it 1.10.0's pay links, a one-team gym and add-ons, and 1.13.0's
+ *                T-Shirts-only gym and walkthrough address (see EXTRAS)
  * /dev/extras    the same extras on the world that's running (DEV_EXTRAS=1 at start does it too)
  * /dev/time      ?set=ISO moves the fake clock, ?clear=1 goes back to the real time
  * /dev/emails    what's been "sent", as JSON. ?clear=1 empties it afterward
@@ -105,6 +106,9 @@ function resetWorld(options) {
  *   Add-ons   a recovery pass at every gym (hidden at Norman); at Downtown also 1-on-1 nutrition
  *             coaching (its own Notify Email), extra open-gym sessions (members only, its own
  *             Notify Email) and a massage booking link
+ *   Tulsa     T-Shirts only (1.13.0)
+ *   tour      film@example.com is Settings' tour_email: signing up with film+tour@example.com makes a
+ *             walkthrough account (1.13.0)
  */
 const EXTRAS = {
   gyms: [
@@ -115,7 +119,9 @@ const EXTRAS = {
     ['downtown', 'Member Price', '99'],
     ['norman', 'Pay Link', 'https://dev-norman.pushpress.com/landing/resolutions-2027'],
     ['norman', 'Member Price', '99'],
+    ['tulsa', 'T-Shirt Only', 'TRUE'],
   ],
+  settings: { tour_email: 'film@example.com' },
   addOns: [
     { gym: 'All', key: 'recovery-pass', addOn: 'Recovery pass (sauna + cold plunge), all 6 weeks', price: '$99', summary: 'Unlimited sauna and cold plunge for the six weeks.', details: ['Book a time at the front desk', 'Towels included'] },
     { gym: 'downtown', key: 'nutrition-coaching', addOn: '1-on-1 nutrition coaching', price: '$125 for 6 weeks', button: 'Request coaching', summary: 'Three sessions with a nutrition coach.', details: ['A first meeting in week 1', 'Check-ins in weeks 3 and 5'], notify: 'nutrition.coach@example.com' },
@@ -133,7 +139,9 @@ function addExtras() {
   });
   const r = post({ action: 'adminAddOns', key: ADMIN_KEY, rows: EXTRAS.addOns });
   if (!r.ok) throw new Error('extras: the add-ons failed: ' + r.error);
-  return { ok: true, payLinks: ['downtown', 'norman'], oneTeam: ['downtown'], addOns: r.rows };
+  const set = post({ action: 'adminSetup', key: ADMIN_KEY, settings: EXTRAS.settings });
+  if (!set.ok) throw new Error('extras: the settings failed: ' + set.error);
+  return { ok: true, payLinks: ['downtown', 'norman'], oneTeam: ['downtown'], teeOnly: ['tulsa'], addOns: r.rows };
 }
 
 /**

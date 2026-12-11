@@ -78,7 +78,7 @@
  * everywhere") bumps Token Version, which ends every older token.
  */
 
-var RES27_VERSION = '1.12.0 (2026-12-10)';
+var RES27_VERSION = '1.13.0 (2026-12-11)';
 var RES27_TZ = 'America/Denver';
 var RES27_SHEET_PROP = 'RES27_SHEET_ID';
 var RES27_SECRET_PROP = 'RES27_SECRET';
@@ -281,14 +281,16 @@ var RES27_TABS = {
   // clean PushPress link is ignored (the gym pays as before) and the summary says "invalid". Pay
   // Note: one short line shown under every PushPress button (Downtown's sales tax). One Team: TRUE
   // makes everyone at the gym one team, "Team <short name>" (a typed Team still wins).
+  // T-Shirt Only (1.13.0, Kevin 12/11/2026: "koda tulsa would not like to offer a tank top option-
+  // just a shirt"): TRUE takes the Ladies Tank off that gym's sign-up and Profile.
   gyms: {
     name: 'Gyms',
-    headers: ['Gym', 'Name', 'City', 'Address', 'Time Zone', 'Contact Email', 'Coaches', 'Coach Emails', 'One Team', 'Venmo', 'Zelle', 'Card URL', 'Spouse Card URL',
+    headers: ['Gym', 'Name', 'City', 'Address', 'Time Zone', 'Contact Email', 'Coaches', 'Coach Emails', 'One Team', 'T-Shirt Only', 'Venmo', 'Zelle', 'Card URL', 'Spouse Card URL',
       'Pay Link', 'Pay Note', 'Remote Price', 'Member Price', 'Member Billing', 'Spouse Discount', 'Notes'],
     after: { 'One Team': 'Coach Emails', 'Spouse Card URL': 'Card URL', 'Pay Link': 'Spouse Card URL', 'Pay Note': 'Pay Link', 'Member Price': 'Remote Price', 'Member Billing': 'Member Price', 'Spouse Discount': 'Member Billing' },
     dates: [],
     numbers: ['Remote Price', 'Member Price'],
-    widths: { 'Gym': 90, 'Name': 150, 'City': 140, 'Address': 280, 'Time Zone': 140, 'Contact Email': 210, 'Coaches': 220, 'Coach Emails': 320, 'One Team': 90, 'Venmo': 150, 'Zelle': 190, 'Card URL': 240, 'Spouse Card URL': 240, 'Pay Link': 260, 'Pay Note': 260, 'Member Billing': 140, 'Spouse Discount': 120, 'Notes': 240 },
+    widths: { 'Gym': 90, 'Name': 150, 'City': 140, 'Address': 280, 'Time Zone': 140, 'Contact Email': 210, 'Coaches': 220, 'Coach Emails': 320, 'One Team': 90, 'T-Shirt Only': 110, 'Venmo': 150, 'Zelle': 190, 'Card URL': 240, 'Spouse Card URL': 240, 'Pay Link': 260, 'Pay Note': 260, 'Member Billing': 140, 'Spouse Discount': 120, 'Notes': 240 },
     hidden: [],
   },
   // Add-ons (1.10.0, Kevin 12/8/2026): each gym's optional extras, one row each, in the order the
@@ -357,6 +359,7 @@ var RES27_SETTINGS_DEFAULTS = [
   ['coach_emails', '', 'Not used since 11/23/2026: each gym’s coach emails are on the Gyms tab (Coach Emails, same format, like  Riley: riley@example.com). This filled in Iron View’s row there once'],
   ['show_upcoming_titles', false, 'TRUE shows the titles of videos that have not unlocked yet'],
   ['preview_today', '', 'Test accounts (Type = Test on Participants) see this date as today, e.g. 2027-01-14. Blank = the real date. Ignored while a beta test is set (beta_start), so beta testers always see the real date'],
+  ['tour_email', '', 'For filming a walkthrough of the app: an email address of yours (or two, with a comma between). Signing up with it plus +tour (name+tour@gmail.com, then name+tour2@gmail.com for another take) makes a walkthrough account: it looks like a real one, and a tap on the day at the top of the app shows any day of a sample first week. It is never counted, charged or on a leaderboard, and its emails only go to that address. After typing it here, wait a full minute before signing up with it. Blank = off'],
   ['beta_start', '', 'Beta test: Day 1 of a practice run, e.g. 2026-11-09. Everyone who signs up through the beta link (the app link with ?beta=1 on the end), or anyone at all while beta_everyone is TRUE, becomes a Test account, and every Test account goes through Days 1, 2, 3… on the real dates from here. Blank = no beta test'],
   ['beta_days', 7, 'How many days the beta test runs (1 to 42)'],
   ['beta_everyone', false, 'TRUE: while the beta test is open, everyone who signs up joins it as a Test account, with or without the beta link (the sign-up page shows the beta to everyone). FALSE: only the beta link does. Once the beta is over, sign-ups are real again either way'],
@@ -424,6 +427,7 @@ function res27Route_(d) {
     password: res27ChangePassword_,
     signoutAll: res27SignOutAll_,
     leaderboard: res27Leaderboard_,
+    tourDay: res27TourDay_,
     ask: res27Ask_,
     requestAddOn: res27RequestAddOn_,
   };
@@ -1163,6 +1167,7 @@ function res27GymSeed_(g, cfg) {
     'Coach Emails': from('coach_emails'),
     // Kevin turns these on per gym (1.10.0): node dev/live.js gym-set, or typed on the tab.
     'One Team': '',
+    'T-Shirt Only': '',
     'Venmo': from('venmo'),
     'Zelle': from('zelle'),
     'Card URL': from('card_url'),
@@ -1250,6 +1255,7 @@ function res27Gyms_() {
       payLinkState: payLink ? 'set' : cell('Pay Link') ? 'invalid' : '',
       payNote: res27CleanText_(cell('Pay Note'), 100),
       oneTeam: res27Truthy_(cell('One Team')),
+      teeOnly: res27Truthy_(cell('T-Shirt Only')),
       remotePrice: res27Price_(cell('Remote Price')) || res27Price_(cfg.remote_price) || 99,
       // No fallback to Settings or another gym: blank is "members pay nothing in the app" and "no
       // spouse option" (1.9.0, 12/5/2026).
@@ -1346,6 +1352,7 @@ function res27PublicGym_(g) {
     payLink: g.payLink,
     payNote: g.payNote,
     oneTeam: g.oneTeam,
+    teeOnly: g.teeOnly,
     addOns: res27GymAddOns_(g.id).map(res27PublicAddOn_),
   };
 }
@@ -1589,9 +1596,193 @@ function res27WeekdayName_(key) {
   return Utilities.formatDate(new Date(res27KeyToUtc_(key) + 12 * 3600000), 'UTC', 'EEEE');
 }
 
-/** Day 1 and the length of someone's own challenge: while a beta test is set, Test accounts go through it instead. */
+/* ---- the walkthrough (1.13.0) ---- */
+
+// Kevin, 12/11/2026: "I'd like to show a video tour of signing up and a sample first week." A sign-up
+// with Settings' tour_email plus +tour is a walkthrough account: Type Test on the sheet (so it's
+// in no count, charge list or standings, and purge-tests clears it), while the app shows it as the
+// Member or Remote participant it signed up as. Its App Data Setup keeps tour: { as, day, payment,
+// spouse }. day 0 is the real date (what people see before Day 1); 1 to 7 is that day of the
+// challenge's first week, with the days before it filled in (tourDay). Nothing it does emails
+// anyone but its own address.
+var RES27_TOUR_DAYS = 7;
+// What each filled-in day missed (by answer key, whichever of them are on the list), so the sample
+// week looks like a good, real one: Day 3 is a perfect 10. Finishers go on Days 1, 3 and 5, as many
+// of them as the weekly goal.
+var RES27_TOUR_MISSED = [['sleep'], ['nutrition:snack'], [], ['workout'], ['hydration', 'nutrition:m3'], ['sleep', 'nutrition:m3']];
+var RES27_TOUR_FINISHERS = [1, 3, 5];
+// Day 6 finds the day before it not filled in, to show the Overdue card and catching up.
+var RES27_TOUR_OVERDUE = 5;
+// The sample standings: made-up teams, each a little above or below its gym's number.
+var RES27_TOUR_TEAMS = [['Granite', 0.4, 9], ['Summit', 0.1, 10], ['Timber', -0.1, 10], ['River', -0.4, 9]];
+var RES27_TOUR_MY_TEAM = 'Summit';
+var RES27_TOUR_GYMS = { ironview: [8.3, 38], okc: [8.2, 24], native: [8.4, 22], norman: [8, 18], downtown: [8.1, 17], tulsa: [8.5, 38] };
+
+/** Whether an address is one of Settings' tour_email addresses with +tour (+tour2, +tour-b…) before the @. */
+function res27IsTourEmail_(cfg, email) {
+  return String(cfg.tour_email || '').split(/[\s,;]+/).some(function (part) {
+    var base = res27CleanEmail_(part.replace(/[<>]/g, '')).replace(/\+tour[^@]*@/, '@');
+    var at = base.indexOf('@');
+    if (at < 1) return false;
+    var name = base.slice(0, at) + '+tour';
+    return String(email || '').indexOf(name) === 0 && String(email).slice(String(email).indexOf('@')) === base.slice(at);
+  });
+}
+
+/** Someone's walkthrough: { as: 'Member' or 'Remote', day: 0 to 7, payment, spouse }, or null when they aren't one. */
+function res27TourOf_(type, setup) {
+  var t = type === 'Test' && setup ? setup.tour : null;
+  if (!t || typeof t !== 'object') return null;
+  return {
+    as: t.as === 'Remote' ? 'Remote' : 'Member',
+    day: Math.max(0, Math.min(RES27_TOUR_DAYS, parseInt(t.day, 10) || 0)),
+    payment: String(t.payment || ''),
+    spouse: res27CleanText_(t.spouse, 60),
+  };
+}
+
+/**
+ * A walkthrough account as the app shows it: the type it signed up as and what that owes at its gym,
+ * as for a real sign-up. In the sample week it's paid, on a team and with a coach (its first pick, or
+ * the gym's first), since everyone has those by Day 1. Anyone else comes back as they are.
+ */
+function res27TourPerson_(p) {
+  var t = p.tour;
+  if (!t) return p;
+  var gym = res27Gym_(p.gym);
+  var price = res27PriceFor_(gym, t.as, !!t.spouse);
+  var picks = (p.setup && p.setup.coaches) || [];
+  return Object.assign({}, p, {
+    type: t.as,
+    price: price,
+    spouse: price ? t.spouse : '',
+    payment: !price ? '' : gym.payLink ? RES27_PAYMENTS.pushpress : t.as === 'Member' ? res27MemberBilling_(gym) : t.payment || RES27_PAYMENTS.card,
+    paid: t.day ? 'TRUE' : '',
+    team: res27TeamOf_(p) || (t.day ? RES27_TOUR_MY_TEAM : ''),
+    coach: p.coach || (t.day ? picks[0] || gym.coaches[0] || '' : ''),
+  });
+}
+
+/**
+ * The days before the one a walkthrough goes to, scored as any saved day is. A day finished on camera
+ * stays as it was left (was: the history so far); a half-done one keeps its answers, and the rest of
+ * it gets the sample ones, so nothing is overdue that isn't meant to be.
+ */
+function res27TourHistory_(person, program, content, cfg, was) {
+  var history = {};
+  var isMeal = function (u) {
+    return String(u[0]).indexOf('nutrition:') === 0;
+  };
+  for (var n = 1; n < person.tour.day; n++) {
+    var date = res27AddDays_(program.start, n - 1);
+    var mine = was && was[date] && was[date].u && was[date].u.length && was[date].a && Object.keys(was[date].a).length ? was[date] : null;
+    if (n === RES27_TOUR_OVERDUE && person.tour.day === n + 1) continue; // (blank, however he gets there)
+    var units = mine ? mine.u : res27UnitsOf_(res27Checklist_(person, res27DayPublic_(n, program, content, cfg, person.gym)));
+    var answers = Object.assign({}, mine ? mine.a : {});
+    var left = units.filter(function (u) {
+      return answers[u[0]] !== 1 && answers[u[0]] !== 0;
+    });
+    // (Finished: a Yes or No on every everyday habit. Meals are checkboxes, so an empty one is an answer.)
+    if (mine && !left.some(function (u) {
+      return Number(u[2]) === 0 && !isMeal(u);
+    })) {
+      history[date] = mine;
+      continue;
+    }
+    var mealsDone = units.some(function (u) {
+      return isMeal(u) && answers[u[0]] === 1;
+    });
+    var missed = RES27_TOUR_MISSED[n - 1] || [];
+    left.forEach(function (u) {
+      if (Number(u[2]) === 1 && RES27_TOUR_FINISHERS.slice(0, Number(u[3]) || 2).indexOf(n) < 0) return;
+      if (isMeal(u)) {
+        if (!mealsDone && missed.indexOf(u[0]) < 0) answers[u[0]] = 1;
+      } else answers[u[0]] = missed.indexOf(u[0]) < 0 ? 1 : 0;
+    });
+    history[date] = { a: answers, u: units };
+    history[date] = res27Entry_(units, answers, res27Shortfall_(history, program, date, units));
+  }
+  return history;
+}
+
+/**
+ * tourDay { day: 0 to 7 } (walkthrough accounts only): the day the app shows them from now on, on any
+ * phone. The days before it are filled in (res27TourHistory_), and it starts with nothing checked,
+ * however often it's picked: Day 1 is a fresh start. Reply: { ok, me }.
+ */
+function res27TourDay_(d, auth) {
+  if (!auth.person.tour) res27Fail_('That’s only for a walkthrough account.', 'forbidden');
+  var day = Number(d.day);
+  if (!(day >= 0 && day <= RES27_TOUR_DAYS && Math.floor(day) === day)) res27Fail_('Pick a day from 1 to ' + RES27_TOUR_DAYS + ', or 0 for before Day 1.', 'day');
+  var cfg = res27Settings_();
+  var content = res27DaysContent_();
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    RES27_REQ_.headers = {};
+    var person = res27LoadPerson_(auth.id);
+    if (!person || !person.appRow || !person.tour) res27Fail_('Please sign in again.', 'auth');
+    person.setup.tour.day = day;
+    person.tour.day = day;
+    var program = res27Program_(cfg, person, d.today);
+    var history = res27TourHistory_(person, program, content, cfg, person.history);
+    var totals = res27Totals_(history, program);
+    var now = new Date(res27Now_());
+    res27AssertRow_('appdata', person.appRow, 'ID', person.id);
+    res27UpdateRow_('appdata', person.appRow, { 'Setup': res27SetupJson_(person.setup, person.id), 'History': res27HistoryJson_(history, person.id), 'Updated': now });
+    res27AssertRow_('participants', person.row, 'ID', person.id);
+    res27UpdateRow_('participants', person.row, { 'Points': totals.points, 'Days Logged': totals.days, 'Last Seen': now });
+    SpreadsheetApp.flush();
+  } finally {
+    lock.releaseLock();
+  }
+  RES27_REQ_ = {};
+  return { ok: true, me: res27Bootstrap_(res27LoadPerson_(auth.id), d.today) };
+}
+
+/** The sample standings for a day of the walkthrough, in the leaderboard's own shape (sample: true, so the app says what they are). */
+function res27TourBoard_(person, program) {
+  var gyms = res27Gyms_();
+  var days = person.tour.day - 0.5; // everyone has logged the days before, and half have logged today
+  var pts = function (rate) {
+    return Math.round(rate * days * 10) / 10;
+  };
+  var rate = RES27_TOUR_GYMS[person.gym] || RES27_TOUR_GYMS[RES27_DEFAULT_GYM];
+  var mine = res27TeamName_(res27TourPerson_(person).team).replace(/^team\s+/i, '');
+  var teams = (res27Gym_(person.gym).oneTeam ? [[mine, 0, rate[1]]] : RES27_TOUR_TEAMS.map(function (t) {
+    return t[0] === RES27_TOUR_MY_TEAM ? [mine, t[1], t[2]] : t;
+  })).map(function (t) {
+    return { key: person.gym + ':' + res27TeamKey_(t[0]), name: t[0], people: t[2], overall: pts(rate[0] + t[1]), week: pts(rate[0] + t[1]) };
+  });
+  return {
+    ok: true,
+    board: {
+      teams: teams,
+      gyms: RES27_GYMS.map(function (g) {
+        var r = RES27_TOUR_GYMS[g.id];
+        return { id: g.id, name: gyms.byId[g.id].name, short: g.short, people: r[1], overall: pts(r[0]), week: pts(r[0]), withheld: false };
+      }).sort(function (a, b) {
+        return b.overall - a.overall;
+      }),
+      week: 1,
+      weeks: Math.ceil(program.length / 7),
+      weekFrom: program.start,
+      weekTo: res27AddDays_(program.start, 6),
+      minPeople: RES27_BOARD_MIN_PEOPLE,
+      updated: res27Now_(),
+      sample: true,
+    },
+    myTeam: person.gym + ':' + res27TeamKey_(mine),
+    myGym: person.gym,
+  };
+}
+
+/**
+ * Day 1 and the length of someone's own challenge: while a beta test is set, Test accounts go through
+ * it instead (never a walkthrough, which shows the challenge itself).
+ */
 function res27ProgramDates_(cfg, person) {
-  var beta = person && person.type === 'Test' ? res27Beta_(cfg) : null;
+  var beta = person && person.type === 'Test' && !person.tour ? res27Beta_(cfg) : null;
   return {
     beta: beta,
     start: beta ? beta.start : res27ParseDateKey_(cfg.start_date) || '2027-01-11',
@@ -1612,16 +1803,20 @@ function res27Program_(cfg, person, clientToday) {
   if (asked && Math.abs(res27DiffDays_(serverToday, asked)) <= 1) today = asked;
   // preview_today moves every Test account, so it's off while a beta test runs: beta testers are
   // Test accounts too, and they must always be on the real date.
-  var preview = beta ? null : res27ParseDateKey_(cfg.preview_today);
+  var tour = person && person.tour ? person.tour : null;
+  var preview = beta || tour ? null : res27ParseDateKey_(cfg.preview_today);
   if (person && person.type === 'Test' && preview) today = preview;
+  // (1.13.0) A walkthrough is on the day it picked, whatever the date is; on "before Day 1" it's the
+  // real date, or the day before Day 1 once the challenge is on.
+  if (tour) today = tour.day ? res27AddDays_(start, tour.day - 1) : today < start ? today : res27AddDays_(start, -1);
   var dayNumber = res27DiffDays_(start, today) + 1;
   var phase = dayNumber < 1 ? 'before' : dayNumber > length ? 'after' : 'during';
   // The week locks at midnight Mountain time (when Kevin pulls the scores) or at the phone's own
   // midnight, whichever comes first, so a phone that's a day behind Denver can't reopen last week.
-  var lockDay = person && person.type === 'Test' && preview ? today : serverToday > today ? serverToday : today;
+  var lockDay = tour || (person && person.type === 'Test' && preview) ? today : serverToday > today ? serverToday : today;
   var editFrom = res27OpenFrom_(start, lockDay);
   var editTo = today < end ? today : end;
-  return {
+  var program = {
     start: start,
     end: end,
     length: length,
@@ -1634,6 +1829,9 @@ function res27Program_(cfg, person, clientToday) {
     preview: !!(person && person.type === 'Test' && preview),
     beta: !!beta,
   };
+  // Only a walkthrough's has this: the day it's showing (0: before Day 1), which puts the day picker in the app.
+  if (tour) program.tour = tour.day;
+  return program;
 }
 
 /** One day as the app shows it to someone at gymId (the videos can differ by gym). */
@@ -1653,8 +1851,8 @@ function res27DayPublic_(n, program, content, cfg, gymId) {
   if (released) {
     day.title = c.title || '';
     day.videos = res27VideosFor_(c.video, gymId);
-    // Beta test: a day with no video yet plays the 2026 video its plan reuses, marked as a stand-in.
-    if (!day.videos.length && program.beta && c.standIn) {
+    // Beta test and the walkthrough: a day with no video yet plays the 2026 video its plan reuses, marked as a stand-in.
+    if (!day.videos.length && (program.beta || program.tour) && c.standIn) {
       day.videos = [{ label: '', url: 'https://www.youtube.com/watch?v=' + c.standIn, youtube: c.standIn, standIn: true }];
     }
     day.category = c.category || '';
@@ -1675,7 +1873,8 @@ function res27FinishersFor_(program, gymId) {
   if (!week) return [];
   return res27AllRows_('finishers')
     .filter(function (r) {
-      return parseInt(r['Week'], 10) === week && (r['Name'] || r['Workout']);
+      // (Never the example row setup puts on a new tab, 1.13.0.)
+      return parseInt(r['Week'], 10) === week && (r['Name'] || r['Workout']) && !/\(replace me\)/i.test(String(r['Name']));
     })
     .slice(0, 6)
     .map(function (r) {
@@ -1704,6 +1903,7 @@ function res27Person_(row, app) {
   }
   delete setup.id;
   delete history._id;
+  var type = String(row['Type'] || 'Member').trim() || 'Member';
   var shirtLabel = String(row['Shirt'] || '');
   var shirt = shirtLabel === RES27_SHIRTS.tank ? 'tank' : shirtLabel === RES27_SHIRTS.tee ? 'tee' : '';
   return {
@@ -1713,7 +1913,9 @@ function res27Person_(row, app) {
     first: String(row['First Name'] || ''),
     last: String(row['Last Name'] || ''),
     email: String(row['Email'] || ''),
-    type: String(row['Type'] || 'Member').trim() || 'Member',
+    type: type,
+    // (1.13.0) A walkthrough account (res27TourOf_), null for everyone else.
+    tour: res27TourOf_(type, setup),
     payment: String(row['Payment'] || ''),
     paid: row['Paid'],
     // (1.9.0) What they owe, and the spouse named for the spouse discount. 0 / '' on rows from before.
@@ -2326,12 +2528,13 @@ function res27Bootstrap_(person, clientToday) {
   var program = res27Program_(cfg, person, clientToday);
   var content = res27DaysContent_();
   var gym = res27Gym_(person.gym);
+  var shown = res27TourPerson_(person); // (a walkthrough as the real sign-up it stands for; anyone else as they are)
   var days = [];
   for (var n = 1; n <= program.length; n++) days.push(res27DayPublic_(n, program, content, cfg, person.gym));
   var checklists = res27EditableChecklists_(person, program, content, cfg);
   return {
     // addOns (1.10.0): their add-on requests, newest first: [{ key, gym, name, price, at }].
-    person: Object.assign(res27PublicPerson_(person), { askToCoach: !!res27CoachEmail_(gym.coachEmails, person.coach), addOns: res27MyAddOns_(person) }),
+    person: Object.assign(res27PublicPerson_(shown), { askToCoach: !!res27CoachEmail_(gym.coachEmails, shown.coach), addOns: res27MyAddOns_(person) }),
     program: program,
     config: res27PublicConfig_(cfg),
     days: days,
@@ -2341,7 +2544,7 @@ function res27Bootstrap_(person, clientToday) {
     finishers: res27FinishersFor_(program, person.gym),
     totals: res27Totals_(person.history, program),
     // (Never at a gym with a Pay Link: its PushPress is the only way to pay there, 1.10.0.)
-    payUrl: person.type === 'Remote' && !gym.payLink ? res27VenmoPayUrl_(gym, 'Koda Resolutions 2027 - ' + person.first + ' ' + person.last, person.price) : '',
+    payUrl: shown.type === 'Remote' && !gym.payLink ? res27VenmoPayUrl_(gym, 'Koda Resolutions 2027 - ' + person.first + ' ' + person.last, shown.price) : '',
     serverTime: res27Now_(),
   };
 }
@@ -2444,6 +2647,9 @@ function res27Register_(d) {
   if (password.length > 128) res27Fail_('That password is too long.');
   var shirt = String(d.shirt || '');
   if (!RES27_SHIRTS[shirt]) res27Fail_('Choose a T-Shirt or a Ladies Tank.');
+  // (1.13.0) A gym with T-Shirt Only on. Today's page shows no tank there; one loaded before it was
+  // turned on shows this on its last step, with both styles still on its About step.
+  if (gym.teeOnly && shirt !== 'tee') res27Fail_(gym.name + ' is doing T-Shirts only. Please go back and choose a T-Shirt size.', 'shirt');
   var size = String(d.size || '');
   if (RES27_SIZES[shirt].indexOf(size) < 0) res27Fail_('Choose your ' + RES27_SHIRTS[shirt] + ' size.');
   var setup = res27CleanSetup_(d.setup, cfg, gym);
@@ -2451,8 +2657,11 @@ function res27Register_(d) {
   // even from a page loaded before it was): a Test account (no payment, left out of the summary,
   // cleared before launch). A beta page sent after the beta ended is stopped, so a practice
   // sign-up never quietly turns into a real one that owes $99; the app reloads and asks again.
-  var beta = d.beta === true || res27Truthy_(cfg.beta_everyone) ? res27BetaOpen_(cfg) : null;
-  if (d.beta === true && !beta) {
+  // (1.13.0) Kevin filming: his tour_email plus +tour is a walkthrough account, beta or not. Everything
+  // it's asked and told is a real sign-up's; only the row is a Test one.
+  var tour = res27IsTourEmail_(cfg, email);
+  var beta = !tour && (d.beta === true || res27Truthy_(cfg.beta_everyone)) ? res27BetaOpen_(cfg) : null;
+  if (d.beta === true && !beta && !tour) {
     res27Fail_('The beta test is over, so this would be a real sign-up for the challenge. Check your details, then tap Create my account again.', 'beta_over');
   }
   var payLabel = RES27_PAYMENTS[pay] || '';
@@ -2487,6 +2696,8 @@ function res27Register_(d) {
   // Add-ons picked on the sign-up's Add-ons step (1.10.0): the request add-ons still offered at this
   // gym to this type (a link add-on's key is dropped: nothing is recorded for those).
   var picks = res27AddOnPicks_(d.addOns, gym, type);
+  var rowType = beta || tour ? 'Test' : type;
+  if (tour) setup.tour = { as: type, day: 0, payment: type === 'Remote' ? payLabel : '', spouse: price ? spouseName : '' };
 
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -2537,12 +2748,12 @@ function res27Register_(d) {
       'First Name': first,
       'Last Name': last,
       'Email': email,
-      'Type': beta ? 'Test' : type,
+      'Type': rowType,
       'Gym': gym.short,
-      'Payment': payment,
-      'Paid': price ? '' : 'n/a',
-      'Price': price || '',
-      'Spouse': price ? spouseName : '',
+      'Payment': tour ? '' : payment,
+      'Paid': price && !tour ? '' : 'n/a',
+      'Price': tour ? '' : price || '',
+      'Spouse': price && !tour ? spouseName : '',
       'Shirt': RES27_SHIRTS[shirt],
       'Size': size,
       'Status': 'Active',
@@ -2552,6 +2763,7 @@ function res27Register_(d) {
       'Daily Email': 'On',
     };
     if (beta) row['Notes'] = 'Beta test sign-up (chose ' + chose + ')';
+    if (tour) row['Notes'] = 'Walkthrough account (chose ' + chose + '): not counted or charged';
     var cols = res27SetupColumns_(setup, gym);
     Object.keys(cols).forEach(function (k) {
       row[k] = cols[k];
@@ -2563,7 +2775,7 @@ function res27Register_(d) {
     // written isn't one of those: res27AddRequests_ logs it, and the rows still count.)
     if (picks.length) {
       try {
-        requests = res27AddRequests_({ id: id, first: first, last: last, email: email, type: beta ? 'Test' : type, row: personRow }, gym, picks);
+        requests = res27AddRequests_({ id: id, first: first, last: last, email: email, type: rowType, row: personRow }, gym, picks);
       } catch (e) {
         notSaved = picks.map(function (item) {
           return item.key;
@@ -2582,7 +2794,7 @@ function res27Register_(d) {
     var extras = requests.length ? ' · add-ons: ' + requests.map(function (r) {
       return r.item.name;
     }).join(', ') : '';
-    res27Log_(email, 'Signed up', (beta ? 'Beta test (chose ' + chose + ')' : type + owes) + ' · ' + RES27_GOALS[setup.goal] + ' · ' + gym.short + extras);
+    res27Log_(email, 'Signed up', (beta ? 'Beta test (chose ' + chose + ')' : tour ? 'Walkthrough account (chose ' + chose + ')' : type + owes) + ' · ' + RES27_GOALS[setup.goal] + ' · ' + gym.short + extras);
   } catch (e) {}
   // The people who run the add-ons hear first, then the welcome email goes (it lists the requests).
   var statuses = {};
@@ -2591,7 +2803,7 @@ function res27Register_(d) {
   });
   if (fresh.length) {
     try {
-      statuses = res27SendRequests_(cfg, { id: id, first: first, last: last, email: email, type: beta ? 'Test' : type }, gym, fresh);
+      statuses = res27SendRequests_(cfg, { id: id, first: first, last: last, email: email, type: rowType }, gym, fresh);
     } catch (e) {
       try {
         console.error('res27 add-on emails: ' + e);
@@ -2600,7 +2812,7 @@ function res27Register_(d) {
   }
   var emailed = false;
   try {
-    emailed = res27SendWelcome_(cfg, { id: id, first: first, last: last, email: email, type: beta ? 'Test' : type, beta: !!beta, pay: pay, payment: payment, price: price, spouse: price ? spouseName : '', gym: gymId, setup: setup, shirt: RES27_SHIRTS[shirt], size: size,
+    emailed = res27SendWelcome_(cfg, { id: id, first: first, last: last, email: email, type: beta ? 'Test' : type, beta: !!beta, tour: tour, pay: pay, payment: payment, price: price, spouse: price ? spouseName : '', gym: gymId, setup: setup, shirt: RES27_SHIRTS[shirt], size: size,
       addOns: requests.map(function (r) {
         return { name: r.item.name, price: r.item.price };
       }) });
@@ -2621,7 +2833,8 @@ function res27Register_(d) {
     // status 'sent', 'held' (the hour's add-on emails are used up: it goes later), 'not_sent' or
     // 'test' (a Test account's: nobody is emailed). addOnsNotSaved: keys that couldn't be saved.
     addOnRequests: requests.map(function (r) {
-      return { key: r.item.key, name: r.item.name, price: r.item.price, status: statuses[r.key] || res27RequestStatus_(r.emailed) };
+      // (A walkthrough's says sent, as a real one would: nobody was emailed.)
+      return { key: r.item.key, name: r.item.name, price: r.item.price, status: tour ? 'sent' : statuses[r.key] || res27RequestStatus_(r.emailed) };
     }),
     addOnsNotSaved: notSaved,
   };
@@ -2907,8 +3120,9 @@ function res27Save_(d, auth) {
   return { ok: true, date: date, entry: entry, totals: totals };
 }
 
-/** One person-day on the Check-ins tab: added the first time, updated after. */
+/** One person-day on the Check-ins tab: added the first time, updated after. (Not a walkthrough's: its week is made up.) */
 function res27WriteCheckin_(person, date, n, day, entry, stamp) {
+  if (person.tour) return;
   var items = res27ItemsForUnits_(person, day, entry.u);
   var key = person.id + '|' + date;
   var log = {
@@ -2995,9 +3209,16 @@ function res27UpdateSetup_(d, auth) {
   if (shirt !== null && !RES27_SHIRTS[shirt]) res27Fail_('Choose a T-Shirt or a Ladies Tank.');
   if (shirt !== null && RES27_SIZES[shirt].indexOf(size) < 0) res27Fail_('Choose your size.');
   var shirtChanged = shirt !== null && (shirt !== me.shirt || size !== me.size);
-  if (shirtChanged) {
-    var until = res27ParseDateKey_(cfg.shirt_changes_until);
-    if (until && res27TodayKey_() > until) res27Fail_('Shirts are already ordered, so sizes are locked. Email ' + res27Gym_(me.gym).contactEmail + ' if you need a swap.', 'locked_shirt');
+  var until = res27ParseDateKey_(cfg.shirt_changes_until);
+  var ordered = !!until && res27TodayKey_() > until;
+  if (shirtChanged && ordered) {
+    res27Fail_('Shirts are already ordered, so sizes are locked. Email ' + res27Gym_(me.gym).contactEmail + ' if you need a swap.', 'locked_shirt');
+  }
+  // (1.13.0) T-Shirt Only: no changing to a tank there, and someone with one brings a T-Shirt size
+  // along when they move there (once shirts are ordered, theirs stands). Someone who already had a
+  // tank there when it was turned on keeps it until they change it: the summary's shirtCheck.
+  if (gym.teeOnly && (shirtChanged ? shirt !== 'tee' : gymId !== me.gym && !ordered && me.shirt === 'tank')) {
+    res27Fail_(gym.name + ' is doing T-Shirts only. Choose a T-Shirt size' + (gymId !== me.gym ? ' first, then change your gym.' : '.'), 'shirt');
   }
   var content = res27DaysContent_();
   var lock = LockService.getScriptLock();
@@ -3015,6 +3236,7 @@ function res27UpdateSetup_(d, auth) {
     var update = {};
     var appUpdate = null;
     if (setup) {
+      if (person.tour) setup.tour = person.setup.tour; // (a walkthrough stays one, on the day it's showing)
       person.setup = setup;
       update = res27SetupColumns_(setup, gym);
       appUpdate = { 'Setup': res27SetupJson_(setup, person.id), 'Updated': new Date(res27Now_()) };
@@ -3294,7 +3516,7 @@ function res27CoachEmail_(coachEmails, coach) {
  */
 function res27Ask_(d, auth) {
   var cfg = res27Settings_();
-  var p = auth.person;
+  var p = res27TourPerson_(auth.person);
   var gym = res27Gym_(p.gym);
   var q = String(d.question || '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').replace(/\n{3,}/g, '\n\n').trim();
   if (q.length < 3) res27Fail_('Type your question first.', 'bad_question');
@@ -3325,6 +3547,11 @@ function res27Ask_(d, auth) {
   var when = program.phase === 'during' ? 'Day ' + program.dayNumber + ' of ' + program.length : program.phase === 'before' ? 'before Day 1' : 'after the challenge';
   var note = coachEmail ? '' : coach ? 'We don’t have an email address for Coach ' + coach + ' yet (Coach Emails on the Gyms tab), so this came to you.'
     : gym.coaches.length ? p.first + ' doesn’t have a coach assigned yet, so this came to you.' : '';
+  // (1.13.0) A walkthrough's question comes back to its own address; the app answers as if it had gone on.
+  if (p.tour) {
+    note = 'This is from your walkthrough account, so it only went to you. In the challenge it goes to ' + (coachEmail ? 'Coach ' + coach : gym.name) + '.';
+    to = res27CleanEmail_(p.email);
+  }
   // Reply-To is the person, so the coach just hits Reply. An address from before the stricter check
   // ("jess@gmail.com.") can't be a Reply-To (res27Mail_ would put Settings' contact, Iron View's, in
   // its place), so replies go to the person's own gym, and the email says so instead of promising
@@ -3338,7 +3565,7 @@ function res27Ask_(d, auth) {
     (note ? '<p style="margin:0 0 6px;color:#5F6B7A">' + res27Html_(note) + '</p>' : '') +
     '<p style="margin:12px 0 0;color:#5F6B7A">' + res27Html_(replyLine) + '</p>', gym);
   var text = q + '\n\n- ' + name + ' (' + p.email + ')' + (note ? '\n' + note : '') + '\n' + replyLine;
-  var subject = (p.type === 'Test' ? '[Beta] ' : '') + 'Resolutions question from ' + name;
+  var subject = (p.tour ? '[Walkthrough] ' : p.type === 'Test' ? '[Beta] ' : '') + 'Resolutions question from ' + name;
   var sent = to ? res27Mail_(cfg, to, subject, html, text, RES27_MAIL_RESERVE, replyTo || gym.contactEmail) : false;
   var kept = true;
   try {
@@ -3969,7 +4196,9 @@ function res27RequestAddOn_(d, auth) {
     return a.key === entry.item.key && a.gym === gym.id;
   })[0] || null;
   out.addOns = mineNow;
-  if (person.type === 'Test') out.test = true;
+  // (A walkthrough's reads as a real one's would: nobody was emailed.)
+  if (person.tour) out.status = 'sent';
+  else if (person.type === 'Test') out.test = true;
   return out;
 }
 
@@ -4429,12 +4658,14 @@ function res27TeamKey_(team) {
  * Six gyms (Kevin, 11/23/2026: "overall leaderboards between gyms along with leaderboards within
  * the gyms"): teams belong to a gym ("Iron" at OKC and "Iron" at Tulsa are two teams), and people
  * see their own gym's teams plus the gym standings, every gym's average per person. The cached
- * board holds every gym's teams; each answer keeps the asker's gym's.
+ * board holds every gym's teams; each answer keeps the asker's gym's. A walkthrough (1.13.0) gets
+ * sample standings on its sample days, and before Day 1 what everyone sees: the gyms, with no scores.
  */
 function res27Leaderboard_(d, auth) {
   var cfg = res27Settings_();
   var program = res27Program_(cfg, auth.person, d.today);
-  var test = auth.person.type === 'Test';
+  if (auth.person.tour && auth.person.tour.day) return res27TourBoard_(auth.person, program);
+  var test = auth.person.type === 'Test' && !auth.person.tour;
   // board2: the six-gym board (a board cached by 1.7 has no gyms and would be read wrong).
   var key = 'res27:board2:' + (test ? 'test' : 'real') + ':' + program.start + ':' + program.length + ':' + program.today;
   var cache = CacheService.getScriptCache();
@@ -4491,7 +4722,7 @@ function res27BuildBoard_(test, program) {
     byGym[g.id] = { people: 0, points: 0, week: 0 };
   });
   res27AllPeople_().forEach(function (p) {
-    if (!p || !p.id || /removed/i.test(p.status) || (p.type === 'Test') !== test) return;
+    if (!p || !p.id || /removed/i.test(p.status) || (p.type === 'Test') !== test || p.tour) return; // (a walkthrough is on nobody's board)
     var points = 0;
     var inWeek = 0;
     Object.keys(p.history || {}).forEach(function (date) {
@@ -4736,12 +4967,13 @@ function res27MarkWelcome_(id, text) {
  * for (p.addOns: [{ name, price }]). Returns whether it went. Past RES27_WELCOME_PER_HOUR in the hour
  * nothing goes out for a sign-up (1.12.0): its welcome email is held, and notify_email's "New
  * Resolutions sign-up" skipped (the sheet has the row). opts.resend (welcome-resend, Kevin sending):
- * no limit and no notify_email. p.noPay: no payment box (res27WelcomeFromRow_).
+ * no limit and no notify_email. p.noPay: no payment box (res27WelcomeFromRow_). p.tour: a walkthrough's,
+ * the same email as a real sign-up's, with no notify_email.
  */
 function res27SendWelcome_(cfg, p, opts) {
   var resend = !!(opts && opts.resend);
   var wanted = res27Truthy_(cfg.welcome_email);
-  var notify = resend ? '' : res27CleanEmail_(cfg.notify_email);
+  var notify = resend || p.tour ? '' : res27CleanEmail_(cfg.notify_email);
   if (!resend && (wanted || notify) && !res27WelcomeTurn_(cfg, wanted)) {
     res27MarkWelcome_(p.id, wanted ? RES27_WELCOME_HELD : 'Off');
     return false;
@@ -5510,7 +5742,7 @@ function res27DailyBatch_(cfg, gym, date, people) {
   var overdue = 0;
   (people || []).forEach(function (p) {
     if (!p || !p.id || p.gym !== gym.id) return;
-    if (/removed/i.test(p.status) || !p.dailyEmail) return;
+    if (/removed/i.test(p.status) || !p.dailyEmail || p.tour) return; // (a walkthrough gets none: it goes to someone who has their own)
     var prog = res27DailyProgram_(cfg, p, date);
     if (!prog) return;
     var email = res27CleanEmail_(p.email);
@@ -6537,10 +6769,11 @@ function res27ClearPractice_(row, type, email) {
   } catch (e) {
     res27Fail_(String((e && e.message) || e) + ' Nothing was changed.', 'mismatch');
   }
+  var wasTour = !!person.tour; // (a walkthrough's sample days are on challenge dates: none of them are real)
   person.type = type;
   var program = res27Program_(res27Settings_(), person, null);
   var outside = function (date) {
-    return res27IsDayKey_(date) && (date < program.start || date > program.end);
+    return res27IsDayKey_(date) && (wasTour || date < program.start || date > program.end);
   };
   var dropped = Object.keys(person.history).filter(outside);
   dropped.forEach(function (date) {
@@ -6669,7 +6902,7 @@ function res27AdminPurgeTests_(d) {
         payment: String(r['Payment'] || '').trim(),
         paid: res27Truthy_(r['Paid']),
         notes: notes,
-        how: /^Beta test sign-up/.test(notes) ? 'beta sign-up' : movedToTest[email] ? 'moved to Test' : '',
+        how: /^Beta test sign-up/.test(notes) ? 'beta sign-up' : /^Walkthrough account/.test(notes) ? 'walkthrough account' : movedToTest[email] ? 'moved to Test' : '',
       });
     });
     if (only && !people.length) res27Fail_(keep[only] ? 'That email is on the keep list.' : 'No Test participant with that email.');
@@ -6790,11 +7023,13 @@ function res27AdminSetGym_(d) {
   var coach = '';
   var owes = '';
   var held = false;
+  var shirtLabel = '';
   try {
     RES27_REQ_.headers = {};
     if (res27Headers_('participants').indexOf('Gym') < 0) res27Fail_('Participants has no Gym column yet: run node dev/live.js setup first.');
     var row = res27FindRow_('participants', 'Email', email);
     if (!row) res27Fail_('No participant with that email.');
+    shirtLabel = String(row['Shirt'] || '');
     var app = res27FindRow_('appdata', 'ID', row['ID']);
     var person;
     try {
@@ -6853,6 +7088,8 @@ function res27AdminSetGym_(d) {
   if (owes) out.owesNow = owes;
   // (1.10.0) They pay by PushPress at the gym they left and aren't marked paid: not re-priced.
   if (held) out.pushPressHold = true;
+  // (1.13.0) They picked a tank and the gym does T-Shirts only: they're asked to swap (shirtCheck).
+  if (gym.teeOnly && shirtLabel === RES27_SHIRTS.tank) out.tankAtTeeOnly = true;
   return out;
 }
 
@@ -6864,7 +7101,7 @@ function res27AdminSetGym_(d) {
  * gym free. Logged (without the value for Coach Emails). Returns what the app now sees.
  * (1.10.0) Pay Link and the card links go in clean or not at all (res27CleanLink_; a Pay Link must be
  * a pushpress.com address), a link copied out of Gmail or a Doc (a Google redirect) as the link inside
- * it (unwrapped: true). One Team takes TRUE, FALSE, yes or no; Pay Note up to 100 characters.
+ * it (unwrapped: true). One Team and T-Shirt Only (1.13.0) take TRUE, FALSE, yes or no; Pay Note up to 100 characters.
  * Member Price needs the gym's Pay Link or Member Billing first, and clearing the one a Member
  * Price relies on comes back with a warning. So does changing one card link while the other still has
  * the old one (1.11.0: one checkout page in both cells).
@@ -6904,8 +7141,8 @@ function res27AdminGymSet_(d) {
     unwrapped = res27IsGoogleRedirect_(value);
     value = clean;
   }
-  if (column === 'One Team') {
-    if (value && !/^(true|false|yes|no)$/i.test(value)) res27Fail_('One Team needs TRUE or FALSE (blank is the same as FALSE).', 'value');
+  if (column === 'One Team' || column === 'T-Shirt Only') {
+    if (value && !/^(true|false|yes|no)$/i.test(value)) res27Fail_(column + ' needs TRUE or FALSE (blank is the same as FALSE).', 'value');
     value = value ? (/^(true|yes)$/i.test(value) ? 'TRUE' : 'FALSE') : '';
   }
   if (column === 'Pay Note') {
@@ -6969,6 +7206,7 @@ function res27WhyNoEmail_(cfg, gym, date, people, email) {
   if (p.gym !== gym.id) return 'they’re at ' + res27GymDef_(p.gym).short + ', not ' + gym.short;
   if (/removed/i.test(p.status)) return 'their Status is Removed';
   if (!p.dailyEmail) return 'their Daily Email is Off';
+  if (p.tour) return 'it’s a walkthrough account, which gets no daily email';
   if (!res27DailyProgram_(cfg, p, date)) return 'their challenge has no email that day (before Day 1, or after the Monday after the last day)';
   return 'their email address isn’t valid';
 }
@@ -7327,6 +7565,14 @@ function res27AdminSummary_(d) {
     shirts: count(people, function (p) {
       return (RES27_SHIRTS[p.shirt] || '?') + ' ' + p.size;
     }),
+    // (1.13.0) People at a T-Shirt Only gym who have a Ladies Tank: they picked it before it was
+    // turned on, or set-gym moved them there. Ask them for a T-Shirt size (they can change it on
+    // their Profile) before the shirts are ordered.
+    shirtCheck: people.filter(function (p) {
+      return p.shirt === 'tank' && res27Gym_(p.gym).teeOnly;
+    }).map(function (p) {
+      return p.first + ' ' + p.last + ' <' + p.email + '> · ' + res27GymDef_(p.gym).short + ': Ladies Tank ' + p.size;
+    }),
     goals: count(people, function (p) {
       return RES27_GOALS[p.setup.goal];
     }),
@@ -7360,7 +7606,7 @@ function res27AdminSummary_(d) {
       // (1.10.0) payLink: 'set', 'invalid' (typed but not a clean PushPress link, so not used) or
       // ''; addOns: how many people there can see; requests: real ones made there.
       return { id: g.id, short: g.short, name: g.name, people: real.length, test: here.length - real.length, dailyOn: on, dailyOff: real.length - on - bad, badEmail: bad,
-        payLink: g.payLinkState, oneTeam: g.oneTeam, addOns: res27GymAddOns_(g.id).length, requests: requests.filter(function (r) {
+        payLink: g.payLinkState, oneTeam: g.oneTeam, teeOnly: g.teeOnly, addOns: res27GymAddOns_(g.id).length, requests: requests.filter(function (r) {
           return r.gym === g.id;
         }).length };
     }),
