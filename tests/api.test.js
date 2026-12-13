@@ -9,6 +9,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
+const vm = require('node:vm');
 
 const { createGas } = require('../dev/gas-mock.js');
 
@@ -53,6 +54,17 @@ function register(post, extra) {
     size: 'S',
     setup: SETUP,
   }, extra || {}));
+}
+
+/**
+ * Days saved before 1.14.0, put on App Data the way that backend left them: the finisher was a weekly
+ * goal then (kind 1, the goal in slot 4), on every day's list.
+ */
+function oldDays(gas, id, days) {
+  const sheet = gas.sheet('App Data');
+  const row = gas.rows('App Data').find((r) => r.ID === id);
+  const col = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].indexOf('History') + 1;
+  sheet.getRange(row._row, col).setValue(JSON.stringify(Object.assign(JSON.parse(row.History), days)));
 }
 
 test('register builds the account, the participant row and a token', () => {
@@ -187,12 +199,13 @@ test('daily check-ins: scoring, edit window, the sheet log', () => {
   assert.equal(saved.ok, true, saved.error);
   assert.equal(saved.entry.a.bogus, undefined);
   const items = list.filter((i) => !i.units.every((u) => u[2]));
-  assert.equal(saved.entry.n, items.length, 'the finisher and the bonus are not everyday items');
+  assert.equal(saved.entry.n, items.length, 'the bonus is not an everyday item');
   assert.equal(saved.entry.d, items.length - 1, 'nutrition is not complete with a missed snack');
-  // On the list: video 1 + meals 4 + workout 2 + sleep 2 + protein, water, skill, mobility, recovery 1 each
-  // + 2 other = 16, plus today's finisher (done) = 17. Everything but the snack = 16 → 9.4 of 10; bonus +1.
-  assert.equal(saved.entry.m, 17);
-  assert.equal(saved.entry.e, 16);
+  // On the list (a Wednesday, so the finisher and not mobility: Mon, Wed and Tue, Thu until they pick, 1.14.0):
+  // video 1 + meals 4 + workout 2 + sleep 2 + protein, water, finisher, skill, recovery 1 each + 2 other = 16.
+  // Everything but the snack = 15 → 9.4 of 10; bonus +1.
+  assert.equal(saved.entry.m, 16);
+  assert.equal(saved.entry.e, 15);
   assert.equal(saved.entry.s, 9.4);
   assert.equal(saved.entry.b, 1);
   assert.equal(saved.entry.p, 10.4);
@@ -245,19 +258,42 @@ test('every day is out of 10 however many habits someone tracks', () => {
   assert.equal(post({ action: 'save', token: few.token, date: '2027-01-12', answers: { video: 1, workout: 0 } }).entry.s, 3.3);
   const half = post({ action: 'save', token: all.token, date: '2027-01-12', answers: { 'nutrition:m1': 1, 'nutrition:m2': 1, 'nutrition:m3': 1, 'nutrition:snack': 1, workout: 1, sleep: 1, video: 0, protein: 0 } }).entry;
   assert.equal(half.e, 8);
-  assert.equal(half.m, 16, 'a finisher not done this day is not on the list');
+  assert.equal(half.m, 16, 'the finisher is not on a Tuesday’s list');
   assert.equal(half.s, 5);
 });
 
-test('finishers: missed ones count against the last day of the week, and catch up when fixed', () => {
+test('finishers count on their own days like any other habit, and a missed one never counts against Sunday (1.14.0)', () => {
   const { gas, post } = world();
-  const r = register(post, { email: 'fin@b.co', setup: { goal: 'performance', track: { workout: true, finishers: true }, finishersPerWeek: 2, coaches: [] } });
+  const r = register(post, { email: 'fin@example.com', setup: { goal: 'performance', track: { workout: true, finishers: true }, finishersPerWeek: 2, finisherDays: [1, 4], coaches: [] } });
   assert.equal(r.ok, true, r.error);
-  gas.setNow('2027-01-11T19:00:00-07:00'); // Mon, Day 1
+  gas.setNow('2027-01-11T19:00:00-07:00'); // Mon, Day 1: one of their days
   assert.equal(post({ action: 'save', token: r.token, date: '2027-01-11', answers: { video: 1, workout: 1, finisher: 1 } }).entry.s, 10);
-  gas.setNow('2027-01-14T19:00:00-07:00'); // Thu: no finisher, no penalty mid-week
-  assert.equal(post({ action: 'save', token: r.token, date: '2027-01-14', answers: { video: 1, workout: 1, finisher: 0 } }).entry.s, 10);
-  gas.setNow('2027-01-17T19:00:00-07:00'); // Sun, Day 7: 1 of 2 finishers
+  gas.setNow('2027-01-14T19:00:00-07:00'); // Thu, the other one, missed: 3 of 4
+  const thu = post({ action: 'save', token: r.token, date: '2027-01-14', answers: { video: 1, workout: 1, finisher: 0 } }).entry;
+  assert.deepEqual([thu.m, thu.s, thu.d, thu.n], [4, 7.5, 2, 3]);
+  gas.setNow('2027-01-17T19:00:00-07:00'); // Sun, Day 7: not one of their days
+  const sun = post({ action: 'save', token: r.token, date: '2027-01-17', answers: { video: 1, workout: 1 } }).entry;
+  assert.deepEqual([sun.f, sun.m, sun.s], [0, 3, 10], 'no Sunday penalty');
+  // Done late: Thursday's own score catches up, and Sunday stays as it is.
+  assert.equal(post({ action: 'save', token: r.token, date: '2027-01-14', answers: { finisher: 1 }, patch: true }).entry.s, 10);
+  const me = post({ action: 'me', token: r.token }).me;
+  assert.deepEqual([me.history['2027-01-17'].s, me.totals.points], [10, 30]);
+  assert.equal(gas.rows('Participants')[0].Points, 30);
+});
+
+test('finishers in a week saved before 1.14.0: missed ones still count against its last day, and catch up when fixed', () => {
+  const { gas, post } = world();
+  const r = register(post, { email: 'fin@example.com', setup: { goal: 'performance', track: { workout: true, finishers: true }, finishersPerWeek: 2, coaches: [] } });
+  assert.equal(r.ok, true, r.error);
+  const units = [['video', 1, 0], ['workout', 2, 0], ['finisher', 1, 1, 2]]; // a goal of 2 a week
+  const at = Date.parse('2027-01-17T19:00:00-07:00');
+  oldDays(gas, r.me.person.id, {
+    '2027-01-11': { a: { video: 1, workout: 1, finisher: 1 }, u: units, d: 2, n: 2, s: 10, b: 0, p: 10, e: 4, m: 4, f: 0, t: at - 6 * 86400000 },
+    '2027-01-14': { a: { video: 1, workout: 1, finisher: 0 }, u: units, d: 2, n: 2, s: 10, b: 0, p: 10, e: 3, m: 3, f: 0, t: at - 3 * 86400000 },
+    '2027-01-17': { a: { video: 1, workout: 1 }, u: units, d: 2, n: 2, s: 7.5, b: 0, p: 7.5, e: 3, m: 4, f: 1, t: at },
+  });
+  gas.setNow(at + 3600000);
+  // Sunday again, as it was saved: one of two finishers missed.
   const sun = post({ action: 'save', token: r.token, date: '2027-01-17', answers: { video: 1, workout: 1 } }).entry;
   assert.equal(sun.f, 1, 'one missed finisher');
   assert.equal(sun.m, 4);
@@ -272,8 +308,11 @@ test('finishers: missed ones count against the last day of the week, and catch u
   assert.equal(sunRow.Score, 10, 'the Check-ins row follows');
   assert.equal(me.totals.points, 40);
   assert.equal(gas.rows('Participants')[0].Points, 40);
-  // Mid-week days never carry the penalty.
-  assert.equal(me.history['2027-01-14'].f, 0);
+  // Mid-week days never carry the penalty, and a missed one there isn't on the list.
+  assert.deepEqual([me.history['2027-01-14'].f, me.history['2027-01-14'].m, me.history['2027-01-14'].s], [0, 3, 10]);
+  // Each still reads as it did: the weekly goal it was saved with, and no workout of its own.
+  const thu = me.checklists['2027-01-14'].find((i) => i.id === 'finisher');
+  assert.deepEqual([thu.label, thu.sub, thu.units, thu.pick], ['Finisher workout', 'Goal: 2 a week · counts on the days you do one', [['finisher', 1, 1, 2]], undefined]);
 });
 
 test('setup rules: protein goal required, finishers 1-3 a week, sleep from 7 hours', () => {
@@ -347,41 +386,37 @@ test('saves keep working on a Check-ins tab that setup has not updated yet', () 
   assert.ok(head.includes('Score') && head.includes('Bonus'));
 });
 
-test('a week keeps its own finisher goal: later setup changes and Sunday switches cannot move the penalty', () => {
+test('a finished week keeps the finisher days it had: changes on Sunday or Monday cannot move its days', () => {
   const { gas, post } = world();
   const base = { goal: 'performance', track: { workout: true }, coaches: [] };
-  const withFin = (goal) => ({ goal: 'performance', track: { workout: true, finishers: true }, finishersPerWeek: goal, coaches: [] });
-  const a = register(post, { email: 'a@b.co', setup: base });
-  const b = register(post, { email: 'b2@b.co', setup: withFin(1) });
-  const c = register(post, { email: 'c@b.co', setup: withFin(2) });
-  const d = register(post, { email: 'd@b.co', setup: withFin(3) });
-  gas.setNow('2027-01-13T19:00:00-07:00'); // Wed: b meets a goal of 1
-  post({ action: 'save', token: b.token, date: '2027-01-13', answers: { video: 1, workout: 1, finisher: 1 } });
-  gas.setNow('2027-01-16T19:00:00-07:00'); // Sat
-  post({ action: 'save', token: a.token, date: '2027-01-16', answers: { video: 1, workout: 1 } });
-  post({ action: 'save', token: c.token, date: '2027-01-16', answers: { video: 1, workout: 1, finisher: 0 } });
-  gas.setNow('2027-01-17T18:00:00-07:00'); // Sun: d logs, then switches finishers off the same day
-  assert.equal(post({ action: 'save', token: d.token, date: '2027-01-17', answers: { video: 1, workout: 1 } }).entry.s, 5);
+  const withFin = (days) => ({ goal: 'performance', track: { workout: true, finishers: true }, finishersPerWeek: days.length, finisherDays: days, coaches: [] });
+  const a = register(post, { email: 'a@example.com', setup: base });
+  const b = register(post, { email: 'b@example.com', setup: withFin([5]) });
+  const c = register(post, { email: 'c@example.com', setup: withFin([5, 7]) });
+  const d = register(post, { email: 'd@example.com', setup: withFin([5, 6, 7]) });
+  gas.setNow('2027-01-17T18:00:00-07:00'); // Sun: d logs a missed finisher, then switches finishers off the same day
+  assert.equal(post({ action: 'save', token: d.token, date: '2027-01-17', answers: { video: 1, workout: 1, finisher: 0 } }).entry.s, 7.5);
   const off = post({ action: 'setup', token: d.token, setup: base });
   assert.equal(off.ok, true, off.error);
-  assert.equal(off.me.history['2027-01-17'].s, 5, "switching off on Sunday doesn't erase that week's missed finishers");
-  gas.setNow('2027-01-18T08:00:00-07:00'); // Mon of week 2: setup changes, then last Sunday is filled in
-  assert.equal(post({ action: 'setup', token: a.token, setup: withFin(2) }).ok, true);
-  assert.equal(post({ action: 'setup', token: b.token, setup: withFin(3) }).ok, true);
+  assert.equal(off.me.history['2027-01-17'].s, 10, 'today follows the new setup, so a finisher that was not done is off it');
+  const has = (me, date) => me.checklists[date].some((i) => i.id === 'finisher');
+  assert.deepEqual([has(off.me, '2027-01-15'), has(off.me, '2027-01-16')], [true, true], 'Friday and Saturday, still blank, keep theirs');
+  gas.setNow('2027-01-18T08:00:00-07:00'); // Mon of week 2: setup changes, then last week is filled in
+  assert.equal(post({ action: 'setup', token: a.token, setup: withFin([1, 5]) }).ok, true);
+  assert.equal(post({ action: 'setup', token: b.token, setup: withFin([1, 3, 7]) }).ok, true);
   assert.equal(post({ action: 'setup', token: c.token, setup: base }).ok, true);
   const meA = post({ action: 'me', token: a.token }).me;
-  assert.ok(!meA.checklists['2027-01-17'].some((i) => i.id === 'finisher'), 'finishers turned on Monday stay out of last Sunday');
-  assert.ok(meA.checklists['2027-01-18'].some((i) => i.id === 'finisher'), 'and are on from Monday');
-  const sunA = post({ action: 'save', token: a.token, date: '2027-01-17', answers: { video: 1, workout: 1 } }).entry;
-  assert.deepEqual([sunA.s, sunA.f], [10, 0]);
+  assert.ok(!has(meA, '2027-01-15'), 'finishers turned on Monday stay out of last Friday');
+  assert.ok(has(meA, '2027-01-18'), 'and are on from Monday');
+  const meB = post({ action: 'me', token: b.token }).me;
+  assert.deepEqual([has(meB, '2027-01-15'), has(meB, '2027-01-17'), has(meB, '2027-01-18')], [true, false, true], 'days moved on Monday don’t apply to last week');
   const sunB = post({ action: 'save', token: b.token, date: '2027-01-17', answers: { video: 1, workout: 1 } }).entry;
-  assert.deepEqual([sunB.s, sunB.f], [10, 0], "a goal raised on Monday doesn't apply to last week");
+  assert.deepEqual([sunB.s, sunB.f], [10, 0]);
   const meC = post({ action: 'me', token: c.token }).me;
-  assert.ok(meC.checklists['2027-01-17'].some((i) => i.id === 'finisher'), 'last week still shows its finisher');
+  assert.ok(has(meC, '2027-01-17'), 'last week still shows its finisher');
   const sunC = post({ action: 'save', token: c.token, date: '2027-01-17', answers: { video: 1, workout: 1 } }).entry;
-  assert.deepEqual([sunC.s, sunC.f], [6, 2], "turning finishers off on Monday doesn't erase last week's missed ones");
-  const meD = post({ action: 'me', token: d.token }).me;
-  assert.ok(!meD.checklists['2027-01-18'].some((i) => i.id === 'finisher'));
+  assert.deepEqual([sunC.s, sunC.m, sunC.f], [7.5, 4, 0], "turning finishers off on Monday doesn't take it off last week's list");
+  assert.ok(!has(meC, '2027-01-18'));
 });
 
 test('setup turns the old 4-point bonus tasks into 1 point, once', () => {
@@ -429,22 +464,148 @@ test('the client date is trusted within a day, not further', () => {
   assert.equal(post({ action: 'me', token: r.token, today: '2027-01-20' }).me.program.today, '2027-01-13');
 });
 
+/**
+ * The backend's own clock (Date.now, never the test date) one millisecond on at each read, so which read a reply's at
+ * came from shows. clock.reads: every value it gave, in order; clock.stop() puts the real one back.
+ */
+function stepClock(gas) {
+  const clock = { now: Date.now(), reads: [] };
+  gas.context.__stepRead__ = () => { clock.now += 1; clock.reads.push(clock.now); return clock.now; };
+  vm.runInContext('var __realNow__ = Date.now; Date.now = function () { return __stepRead__(); };', gas.context);
+  clock.stop = () => vm.runInContext('Date.now = __realNow__;', gas.context);
+  return clock;
+}
+
+test('every copy of their data carries at, the server’s own clock, taken just before their row is read: a save’s when it’s read again after its write (sixth and seventh reviews 12/11/2026)', () => {
+  const { gas, post } = world();
+  const r = register(post);
+  assert.equal(r.ok, true, r.error);
+  assert.equal(typeof r.me.at, 'number', 'a sign-up’s copy');
+  const clock = stepClock(gas);
+  const realUpdate = gas.context.res27UpdateRow_;
+  let wrote = 0;
+  gas.context.res27UpdateRow_ = function () { const out = realUpdate.apply(this, arguments); wrote = clock.now; return out; };
+  // The clock as each Participants row is looked up (a stamp taken just before reads the same).
+  const realFind = gas.context.res27FindRow_;
+  const rowReads = [];
+  gas.context.res27FindRow_ = function (tab) { if (tab === 'participants') rowReads.push(clock.now); return realFind.apply(this, arguments); };
+  try {
+    const me = post({ action: 'me', token: r.token });
+    assert.equal(me.ok, true, me.error);
+    assert.ok(rowReads.length >= 1, 'their row was read');
+    assert.equal(me.me.at, rowReads[0], 'the clock just before their row was read (not as the copy was finished: seventh review)');
+    clock.reads.length = 0;
+    rowReads.length = 0;
+    wrote = 0;
+    const saved = post({ action: 'setup', token: r.token, setup: Object.assign({}, SETUP, { goal: 'health' }) });
+    assert.equal(saved.ok, true, saved.error);
+    assert.equal(saved.me.person.setup.goal, 'health');
+    assert.ok(wrote > 0, 'the save wrote');
+    assert.ok(saved.me.at > wrote, 'the clock read after its write: ' + (saved.me.at - wrote));
+    assert.equal(saved.me.at, rowReads.find((t) => t > wrote), 'just before their row was read again, after the write');
+    assert.ok(saved.me.at > me.me.at);
+    // A me asked for after it is newer again.
+    assert.ok(post({ action: 'me', token: r.token }).me.at > saved.me.at);
+  } finally {
+    gas.context.res27UpdateRow_ = realUpdate;
+    gas.context.res27FindRow_ = realFind;
+    clock.stop();
+  }
+});
+
+test('a me’s at is taken after the token check, just before their Participants row is read, not as the request came in (seventh review 12/11/2026)', () => {
+  const { gas, post } = world();
+  const r = register(post);
+  assert.equal(r.ok, true, r.error);
+  const clock = stepClock(gas);
+  // Each row looked up, and the clock as that started and ended. The token check's (Accounts) takes 5 ms here, so
+  // a stamp taken before it shows.
+  const realFind = gas.context.res27FindRow_;
+  const finds = [];
+  gas.context.res27FindRow_ = function (tab) {
+    const start = clock.now;
+    const out = realFind.apply(this, arguments);
+    if (tab === 'accounts') clock.now += 5;
+    finds.push({ tab, start, end: clock.now });
+    return out;
+  };
+  try {
+    const me = post({ action: 'me', token: r.token });
+    assert.equal(me.ok, true, me.error);
+    const token = finds.find((f) => f.tab === 'accounts');
+    const row = token && finds.find((f) => f.tab === 'participants' && f.start >= token.end);
+    assert.ok(token && row, 'the token check, then their row: ' + JSON.stringify(finds));
+    assert.ok(me.me.at > token.end, 'after the token check: ' + (me.me.at - token.end));
+    assert.equal(me.me.at, row.start, 'just before their row was read');
+  } finally {
+    gas.context.res27FindRow_ = realFind;
+    clock.stop();
+  }
+});
+
+test('the race the stamps settle: a me that reads their row while a save’s reply is being built, after another phone’s write, has the later at, so the app keeps it over the save’s older copy (seventh review 12/11/2026)', () => {
+  const { gas, post } = world();
+  const r = register(post);
+  assert.equal(r.ok, true, r.error);
+  const other = post({ action: 'login', email: 'casey.lane@example.com', password: 'secret1' }); // (another phone, signed in as them)
+  assert.equal(other.ok, true, other.error);
+  const clock = stepClock(gas);
+  // As this phone's save builds its reply (their row read again after its write), the other phone saves a new goal,
+  // and then this phone's me reads the row. Each is a run of its own on the server, so the save's RES27_REQ_ (one
+  // run's) is put back before its reply goes on; the fake runs one request at a time, so they run in here.
+  const realBoot = gas.context.res27Bootstrap_;
+  let saving = false;
+  let theirs = null;
+  let read = null;
+  gas.context.res27Bootstrap_ = function () {
+    if (saving && !theirs) {
+      const mine = gas.context.RES27_REQ_;
+      theirs = {};
+      try {
+        theirs = post({ action: 'setup', token: other.token, setup: Object.assign({}, SETUP, { goal: 'performance' }) });
+        read = post({ action: 'me', token: r.token });
+      } finally {
+        gas.context.RES27_REQ_ = mine;
+      }
+    }
+    return realBoot.apply(this, arguments);
+  };
+  try {
+    saving = true;
+    const saved = post({ action: 'setup', token: r.token, setup: Object.assign({}, SETUP, { goal: 'health' }) });
+    saving = false;
+    assert.equal(saved.ok, true, saved.error);
+    assert.equal(theirs.ok, true, theirs.error);
+    assert.equal(read.ok, true, read.error);
+    assert.equal(saved.me.person.setup.goal, 'health', 'the save’s copy was read before the other phone’s write');
+    assert.equal(read.me.person.setup.goal, 'performance', 'the me’s after it');
+    assert.ok(read.me.at > saved.me.at, 'the me has the later at: ' + (read.me.at - saved.me.at));
+    assert.ok(theirs.me.at > saved.me.at && read.me.at > theirs.me.at, 'each copy’s at is when it was read: ' + [saved.me.at, theirs.me.at, read.me.at]);
+  } finally {
+    saving = false;
+    gas.context.res27Bootstrap_ = realBoot;
+    clock.stop();
+  }
+});
+
 test('changing the setup mid-challenge updates today, keeps earlier days', () => {
   const { gas, post } = world();
   const r = register(post);
   gas.setNow('2027-01-12T19:00:00-07:00');
   post({ action: 'save', token: r.token, date: '2027-01-11', answers: { video: 1, workout: 1, sleep: 1 } });
-  post({ action: 'save', token: r.token, date: '2027-01-12', answers: { video: 1, workout: 1, mobility: 1 } });
+  post({ action: 'save', token: r.token, date: '2027-01-12', answers: { video: 1, workout: 1, skill: 1, protein: 1 } });
   const next = Object.assign({}, SETUP, { track: Object.assign({}, SETUP.track, { mobility: false, skill: false }) });
   const up = post({ action: 'setup', token: r.token, setup: next, shirt: 'tee', size: 'L' });
   assert.equal(up.ok, true, up.error);
   const me = up.me;
   assert.equal(me.person.shirt, 'tee');
   assert.equal(me.person.size, 'L');
-  assert.ok(!me.checklists['2027-01-12'].some((i) => i.id === 'mobility'), 'today follows the new setup');
-  assert.equal(me.history['2027-01-12'].a.mobility, undefined);
-  assert.equal(me.history['2027-01-12'].a.workout, 1, 'answers that still apply are kept');
-  assert.ok(me.checklists['2027-01-11'].some((i) => i.id === 'mobility'), 'yesterday keeps its own list');
+  // (Tuesday: one of the usual mobility days, 1.14.0.)
+  const has = (date, id) => me.checklists[date].some((i) => i.id === id);
+  assert.ok(!has('2027-01-12', 'mobility') && !has('2027-01-12', 'skill'), 'today follows the new setup');
+  assert.equal(me.history['2027-01-12'].a.skill, undefined);
+  assert.deepEqual([me.history['2027-01-12'].a.workout, me.history['2027-01-12'].a.protein], [1, 1], 'answers that still apply are kept');
+  assert.ok(has('2027-01-11', 'skill'), 'yesterday keeps its own list');
 });
 
 test('removed participants are signed out', () => {

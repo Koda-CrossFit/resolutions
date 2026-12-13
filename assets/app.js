@@ -6,7 +6,7 @@
   var C = window.RES27_CONTENT;
   var PROD_API_URL = 'https://script.google.com/macros/s/AKfycbwWjHrhE6k3vVPDXD4qi3VLxZVAXMykAFIKocoUiq0BtXdv2XLy7Oo0GRfrP48fHytnyw/exec';
   var API_URL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '/api' : PROD_API_URL;
-  var APP_VERSION = '1.8.0';
+  var APP_VERSION = '1.9.0';
 
   /* ============================================================ small helpers */
 
@@ -44,6 +44,60 @@
   }
   /** The Other habit typed in for this goal ('' for a goal with none). */
   function presetOtherText(goal) { var g = goalInfo(goal); return g && presetOn(goal, 'other') ? String(g.presetOther || '') : ''; }
+
+  // Finisher and mobility days (1.9.0). Kevin, 12/10/2026: "They should be able to pick how many days
+  // per week they'd like to do and what days they will get put on. same with mobility work". A day is 1
+  // (Monday) to 7 (Sunday), as on the server, and so are the usual days for someone who hasn't picked
+  // (res27FillPicks_): finishers by how many a week, and mobility on the days between.
+  var DAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  var DAY_LONG = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  var FINISHER_DAYS = { 1: [3], 2: [1, 3], 3: [1, 3, 5] };
+  var MOBILITY_DAYS = [2, 4];
+  var AREAS_MAX = 2; // "people should be able to choose more than 1" (Kevin, 12/10/2026)
+  function weekdayOf(date) { return keyDate(date).getDay() || 7; }
+  /** A list of days with each one once, in week order ([] when it isn't a list). */
+  function cleanDays(list) {
+    return (Array.isArray(list) ? list : []).map(Number).filter(function (n, i, all) { return DAY_SHORT[n - 1] && all.indexOf(n) === i; }).sort(function (a, b) { return a - b; });
+  }
+  /** "Mon, Wed" */
+  function daysText(days) { return days.map(function (n) { return DAY_SHORT[n - 1]; }).join(', '); }
+  function areaLabel(id) { var x = C.mobilityAreas.filter(function (a) { return a.id === id; })[0]; return x ? x.label : ''; }
+  function cleanAreas(list) { return (Array.isArray(list) ? list : []).filter(function (id, i, all) { return areaLabel(id) && all.indexOf(id) === i; }).slice(0, AREAS_MAX); }
+  /** "Hips and quads + Ankles and calves" */
+  function areasText(ids) { return ids.map(areaLabel).join('\u00a0+ '); } // (a no-break space: a line never starts with "+")
+  /**
+   * The areas in words typed before there were any to pick ("Hips and ankles"): the server's rule
+   * (res27AreasFrom_), except that words that name none leave it to them.
+   */
+  function areasFrom(words) {
+    var t = String(words || '').toLowerCase();
+    return [
+      ['shoulders', /shoulder|upper back|thoracic|t-?spine|overhead|front rack|wrist|\blats?\b|\bpecs?\b|chest|neck/],
+      ['hips', /\bhips?\b|squat|quad|knee|groin|glute/],
+      ['hamstrings', /hamstring|\bhams?\b|\bhamm(?:y|ies)\b/], // ("tight hammies", as on the server since its review, 12/11/2026)
+      ['ankles', /ankle|\bcal(f|ves)\b|achilles/],
+    ].map(function (x) { return { id: x[0], at: t.search(x[1]) }; }).filter(function (x) { return x.at >= 0; })
+      .sort(function (a, b) { return a.at - b.at; }).slice(0, AREAS_MAX).map(function (x) { return x.id; });
+  }
+
+  // Habits of their own. Kevin, 12/10/2026: "let's make it so people can pick multiple of their own
+  // additional habits" (one until 1.9.0). The server refuses a fourth.
+  var OWN_MAX = 3;
+  /**
+   * Someone's own habits, cleaned: no blanks, no repeats (in any case or spacing), OWN_MAX at most.
+   * Takes the boxes of a draft or a setup's `own`. Everything that reads them comes through here: each
+   * place that had its own idea of the list was a way to lose one.
+   */
+  function ownList(list) {
+    return (Array.isArray(list) ? list : []).map(function (h) {
+      var text = h && typeof h === 'object' ? h.text : h;
+      return String(text === null || text === undefined ? '' : text).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60).trim();
+    }).filter(function (text, i, all) {
+      return text && all.slice(0, i).every(function (x) { return x.toLowerCase() !== text.toLowerCase(); });
+    }).slice(0, OWN_MAX);
+  }
+  /** The same as the boxes to show for them: an empty one when there are none. */
+  function ownBoxes(list) { var own = ownList(list); return own.length ? own : ['']; }
   /**
    * The Protein goal's range and example for a main focus (Kevin 12/9/2026): Performance and Muscle
    * Gain have their own, per pound of bodyweight (content.js `protein`); the others get the range for
@@ -430,14 +484,36 @@
     programName: 'Koda Resolutions 2027', startDate: '2027-01-11', endDate: '2027-02-21', lengthDays: 42, registrationOpen: true,
     remotePrice: 99, venmo: '@kevin-schuetz-5', venmoUrl: 'https://venmo.com/u/kevin-schuetz-5', zelle: 'kodaironview@gmail.com', cardUrl: '',
     coaches: ['Kevin', 'Riley', 'Jamie', 'Maggie'], contactEmail: 'kodaironview@gmail.com', siteUrl: '', cookbookUrl: '',
-    sizes: { tee: ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'], tank: ['XS', 'S', 'M', 'L', 'XL', '2XL'] }, sleepChoices: [7, 7.5, 8, 8.5, 9], finisherChoices: [1, 2, 3],
+    sizes: { tee: ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'], tank: ['XS', 'S', 'M', 'L', 'XL', '2XL'] }, sleepChoices: [7, 7.5, 8, 8.5, 9], finisherChoices: [1, 2, 3], mobilityChoices: [2, 3],
     beta: null,
   };
+
+  /**
+   * Safe values for what older copies don't have (1.9.0): a config or a 'me' saved on this phone by an
+   * older page, or sent by the server before 1.14.0. Every one of them comes through here, so the rest
+   * of the app can count on the days, the areas, `own` and pickDays being there. What isn't filled in
+   * is how those older lists score: their finisher is the weekly one, and keeps its own rule (score).
+   */
+  function safeConfig(c) { return Object.assign({}, DEFAULT_CONFIG, c && typeof c === 'object' ? c : null); }
+  function safeMe(me) {
+    if (!me || !me.person) return me;
+    var s = me.person.setup = Object.assign({}, me.person.setup);
+    s.track = s.track || {};
+    s.finisherDays = cleanDays(s.finisherDays);
+    if (!s.finisherDays.length) s.finisherDays = (FINISHER_DAYS[s.finishersPerWeek] || FINISHER_DAYS[2]).slice();
+    s.mobilityAreas = cleanAreas(Array.isArray(s.mobilityAreas) ? s.mobilityAreas : areasFrom(s.mobility));
+    s.mobilityDays = cleanDays(s.mobilityDays);
+    if (!s.mobilityDays.length) s.mobilityDays = MOBILITY_DAYS.slice();
+    if (!Array.isArray(s.own)) s.own = (Array.isArray(s.other) ? s.other : []).map(function (text, i) { return { n: i + 1, text: String(text) }; });
+    s.pickDays = s.pickDays === true;
+    if (me.config) me.config = safeConfig(me.config);
+    return me;
+  }
 
   var S = {
     token: store.get('res27.token', ''),
     me: null,
-    config: store.get('res27.config', null) || DEFAULT_CONFIG,
+    config: safeConfig(store.get('res27.config', null)),
     draft: normalizeDraft(store.get('res27.draft', null)),
     password: '',
     edit: null,
@@ -494,9 +570,20 @@
     askSent: null,
     addonAsk: '', // the add-on whose "Send a request?" is open on the Add-ons page (its key)
     addonBusy: false,
+    pickOver: '', // the days, areas or own habits someone just tapped past the most of: that line turns to the warning color
+    keepBusy: false, // "Keep these" on the Pick your days card is on its way
+    saving: null, // the edit page (S.edit) whose save is on its way: see editSave
+    addOnsAt: 0, // the server's time an add-on request from here was saved: an older copy keeps this list, see applyMe
+    emailOffAt: 0, // the server's time the stop link here turned their daily email off: an older copy shows it off too
+    programs: null, // the finisher and mobility workouts (assets/programs.js), once they've loaded
+    programsLoading: false,
+    programsError: false,
+    woOpen: {}, // the workouts opened on the list, by day and item: kept for this visit
+    place: store.get('res27.place', '') === 'home' ? 'home' : 'gym', // At the gym or At home, remembered on this phone
+    saveLost: 0, // answers the last saves came back without: the list had changed
   };
   var cached = store.get('res27.me', null);
-  if (S.token && cached && cached.token === S.token) { S.me = cached.me; S.loadedDay = cached.loadedDay || ''; }
+  if (S.token && cached && cached.token === S.token) { S.me = safeMe(cached.me); S.loadedDay = cached.loadedDay || ''; }
 
   function newDraft() {
     return {
@@ -510,8 +597,11 @@
       // (and otherText: an Other habit they typed or picked).
       goal: '', track: { nutrition: true, workout: true, sleep: true, protein: null, hydration: null, finishers: null, skill: null, mobility: null, recovery: null, other: null }, touched: {},
       plan: '', planOther: '', macros: { protein: '', carbs: '', fat: '', calories: '', wantHelp: false },
-      sleepHours: 7, proteinG: '', bodyweight: '', hydrationOz: '', hydrationMode: 'weight', finishersPerWeek: 2,
-      skill: '', mobility: '', other: [''], coaches: [],
+      sleepHours: 7, proteinG: '', bodyweight: '', hydrationOz: '', hydrationMode: 'weight',
+      // Finishers start on Mon and Wed and mobility on Tue and Thu, with no area picked: that's theirs.
+      finisherDays: FINISHER_DAYS[2].slice(), mobilityAreas: [], mobilityDays: MOBILITY_DAYS.slice(),
+      // other: the boxes for habits of their own, as they're typed (ownList cleans them).
+      skill: '', other: [''], coaches: [],
       // The gym's add-ons they picked (1.10.0): keys of request add-ons, sent on with the sign-up.
       addOns: [],
       // This sign-up was shown the beta ("don't send any money"), so it goes as a beta one: if the
@@ -542,9 +632,17 @@
       if (had ? saved.touched[x.id] === true : x.recommended ? d.track[x.id] === false : d.track[x.id] !== null) touched[x.id] = true;
     });
     d.sleepHours = sleepValue(d);
-    d.finishersPerWeek = finisherValue(d);
-    d.other = [String((Array.isArray(d.other) && d.other[0]) || '')];
-    if (had ? saved.touched.otherText === true : !!d.other[0].trim()) touched.otherText = true;
+    // A draft from before there were days (1.9.0) has how many finishers a week and the mobility words:
+    // the usual days for that many, and the areas the words name, if any. One with days has what they
+    // picked so far, even if that's none yet.
+    var picked = function (k) { return !!(saved && Array.isArray(saved[k])); };
+    d.finisherDays = picked('finisherDays') ? cleanDays(saved.finisherDays) : (FINISHER_DAYS[d.finishersPerWeek] || FINISHER_DAYS[2]).slice();
+    d.mobilityAreas = picked('mobilityAreas') ? cleanAreas(saved.mobilityAreas) : areasFrom(d.mobility);
+    d.mobilityDays = picked('mobilityDays') ? cleanDays(saved.mobilityDays) : MOBILITY_DAYS.slice();
+    delete d.finishersPerWeek;
+    delete d.mobility;
+    d.other = ownBoxes(d.other);
+    if (had ? saved.touched.otherText === true : ownList(d.other).length > 0) touched.otherText = true;
     d.touched = touched;
     // The rest follow the goal (a draft from before 12/7/2026 gets its goal's habits now).
     applyGoalPresets(d);
@@ -556,19 +654,20 @@
   /**
    * Sign-up (Kevin, 12/7/2026: "pre-set based on the goal where people can change it still"): the
    * habits start on the goal's recommended ones (the rest wait for a Yes or No) and follow the goal
-   * if it changes, except the ones the person answered, which stay as they are. Other comes typed
-   * in with the goal's suggestion, until they type or pick their own.
+   * if it changes, except the ones the person answered, which stay as they are. Their own habits come
+   * with the goal's suggestion typed in the first box, until they type or pick any: then nothing
+   * there changes with the goal.
    */
   function applyGoalPresets(d) {
     var touched = d.touched || (d.touched = {});
     C.tracking.forEach(function (x) { if (!touched[x.id]) d.track[x.id] = presetOn(d.goal, x.id) ? true : null; });
     // Other's habit is the goal's suggestion while Other is on, unless it's theirs: typed or picked,
     // or one showing when they said Yes to Other themselves.
-    var own = touched.otherText || (touched.other && d.track.other === true && String(d.other[0] || '').trim());
+    var own = touched.otherText || (touched.other && d.track.other === true && ownList(d.other).length > 0);
     if (!own) d.other = [d.track.other === true ? presetOtherText(d.goal) : ''];
   }
-  /** The habits as they show (to see whether a new goal changed them): Other's habit only while it's on. */
-  function habitsKey(d) { return JSON.stringify([d.track, d.track.other === true ? String(d.other[0] || '') : '']); }
+  /** The habits as they show (to see whether a new goal changed them): their own only while those are on. */
+  function habitsKey(d) { return JSON.stringify([d.track, d.track.other === true ? ownList(d.other) : []]); }
   function saveDraft() { store.set('res27.draft', S.draft); }
   function cacheMe() { if (S.me && S.token) store.set('res27.me', { token: S.token, me: S.me, loadedDay: S.loadedDay }); }
   function persistPending() { store.set('res27.pending', S.pending); }
@@ -602,6 +701,8 @@
         }
         throw err;
       }
+      // (The day the phone asked for: a copy is for that day, see applyMe.)
+      if (data.me) data.me.sentDay = payload.today;
       return data;
     });
   }
@@ -609,7 +710,7 @@
 
   function loadConfig() {
     return api('config', { token: '' }).then(function (r) {
-      S.config = Object.assign({}, DEFAULT_CONFIG, r.config);
+      S.config = safeConfig(r.config);
       store.set('res27.config', S.config);
       S.configLoaded = true;
       S.configOk = true;
@@ -649,9 +750,19 @@
   /**
    * Takes a fresh 'me' from the server. A day saved here after that reply was read keeps the newer copy
    * (unless it's a walkthrough that went to another day somewhere else: its days changed with it).
+   * A copy older than the one shown is left out (force: a walkthrough's new day, which always goes in).
    */
-  function applyMe(me) {
-    if (S.me && S.me.person && me.person && S.me.person.id === me.person.id) {
+  function applyMe(me, force) {
+    safeMe(me);
+    var same = !!(S.me && S.me.person && me.person && S.me.person.id === me.person.id);
+    // (Read by the server before a save whose reply, with the newer copy, came back first: taken, it undid
+    // that save on screen, and a Save there undid it for good. at: the server's own time, review 12/11/2026.)
+    if (same && !force && me.at && S.me.at && me.at < S.me.at) { render(); catchUp(); return; }
+    if (same) {
+      // An add-on request saved after this copy was read stays on their list.
+      if (S.addOnsAt && !(me.at >= S.addOnsAt)) me.person.addOns = S.me.person.addOns;
+      // So does a daily email the stop link turned off.
+      if (S.emailOffAt && !(me.at >= S.emailOffAt)) me.person.dailyEmail = false;
       if (S.me.program.tour === me.program.tour) Object.keys(S.me.history || {}).forEach(function (d) {
         var mine = S.me.history[d], theirs = me.history[d];
         if (mine && (!theirs || (Number(mine.t) || 0) > (Number(theirs.t) || 0))) me.history[d] = mine;
@@ -660,8 +771,13 @@
       if (gymIdOf(S.me.person.gym) !== gymIdOf(me.person.gym)) forgetGymViews();
     }
     S.me = me;
-    S.loadedDay = localToday();
-    S.config = Object.assign({}, DEFAULT_CONFIG, me.config);
+    // An edit page nobody has changed yet is drawn again from this, not from what it was opened with (a
+    // copy from before a save, after a reload while it was on its way: review 12/11/2026).
+    if (S.edit && S.edit.d && S.edit.base && S.edit.base === JSON.stringify(S.edit.d)) { S.edit.d = null; S.edit.fresh = true; }
+    // The day this copy is for: the day the phone asked for it. (One asked for before midnight and back
+    // after it keeps the page waiting for today's, which catchUp asks for: see stale, review 12/11/2026.)
+    S.loadedDay = me.sentDay || localToday();
+    S.config = safeConfig(me.config);
     store.set('res27.config', S.config);
     S.configOk = true;
     if (!S.config.beta) store.del('res27.beta');
@@ -669,7 +785,15 @@
     S.loadError = '';
     cacheMe();
     render();
+    catchUp();
   }
+
+  /**
+   * The copy shown is for an earlier day than this phone's (asked for before midnight, back after it):
+   * today's is asked for at once, not at the next minute's check (review 12/11/2026). While another copy
+   * is on its way loadMe waits, and that copy's applyMe asks again if it isn't today's either.
+   */
+  function catchUp() { if (S.token && S.me && stale()) loadMe(true); }
 
   function signOutLocal() {
     S.session += 1;
@@ -684,6 +808,8 @@
     S.token = '';
     S.me = null;
     S.loadedDay = '';
+    S.addOnsAt = 0;
+    S.emailOffAt = 0;
     S.sheet = null;
     S.after = '';
     store.del('res27.token');
@@ -700,6 +826,8 @@
     S.dailyBusy = false;
     S.askText = ''; S.askBusy = false; S.askError = ''; S.askSent = null;
     S.addonAsk = ''; S.addonBusy = false;
+    S.keepBusy = false; S.woOpen = {}; S.saveLost = 0;
+    S.busy = false; S.saving = null; S.edit = null; // (an edit page's save on its way: see editSave)
     destroyPlayer();
     // Back on the landing page: fresh dates (a beta may have ended while signed in).
     S.configLoaded = false;
@@ -784,6 +912,7 @@
     else if (r.name === 'addons') { tab = 'addons'; inner = viewAddOns(); }
     else if (r.name === 'day' && r.args[0]) { inner = viewToday(r.args[0]); }
     else { inner = viewToday(null); }
+    if (tab === 'today') loadPrograms(); // (only for someone with finishers or mobility, and only once)
     var dayKey = (tab === 'today') ? (S.renderedDayNext || null) : null;
     if (tab === 'today' && S.renderedDay && dayKey && S.renderedDay === dayKey && document.getElementById('videoMount')) {
       refreshDayParts();
@@ -802,6 +931,11 @@
    * caret, and so does a heading given focus after a card went away (an id and tabindex -1: the
    * Add-ons page's title, Today's checklist heading), through fresh data arriving later too.
    */
+  /** Change password's fields as they are now: typed, or put there by a password manager, which may send no input event. */
+  function syncTyped() {
+    ['pwCurrent', 'pwNew'].forEach(function (f) { var n = app.querySelector('[data-field="' + f + '"]'); if (n) S.edit[f] = n.value; });
+  }
+
   function paint(html) {
     var a = document.activeElement, keep = null, same = location.hash === S.lastPaintHash;
     if (same && a && app.contains(a) && a.dataset && (a.dataset.field || a.dataset.search !== undefined || a.dataset.cbsearch !== undefined || a.dataset.ask !== undefined)) {
@@ -815,7 +949,17 @@
     var opened = same ? Array.prototype.map.call(app.querySelectorAll('details[open][id]'), function (d) { return d.id; }) : [];
     var y = window.scrollY;
     S.lastPaintHash = location.hash;
+    if (S.edit && S.edit.section === 'password') syncTyped();
     app.innerHTML = html;
+    // Typed passwords (Change password) go back into their fields, shown if they were: a repaint (fresh
+    // data when the phone wakes, a save's reply) never takes them (review 12/11/2026).
+    if (S.edit && S.edit.section === 'password') ['pwCurrent', 'pwNew'].forEach(function (f) {
+      var n = app.querySelector('[data-field="' + f + '"]');
+      if (!n) return;
+      if (S.edit[f]) n.value = S.edit[f];
+      var b = S.edit['show_' + f] && n.parentNode.querySelector('[data-act="reveal"]');
+      if (b) { n.type = 'text'; b.innerHTML = icon('eyeOff'); b.setAttribute('aria-label', 'Hide password'); }
+    });
     opened.forEach(function (id) { var d = document.getElementById(id); if (d && d.tagName === 'DETAILS') d.open = true; });
     if (opened.length) window.scrollTo(0, y);
     if (keep) {
@@ -937,9 +1081,12 @@
     list.setAttribute('aria-busy', 'true');
     if (end) end.outerHTML = '<span class="spinner" aria-hidden="true"></span>';
     var waiting = Object.keys(S.pending || {}).filter(function (d) { return S.pending[d] && Object.keys(S.pending[d]).length; });
+    var cancel = list.parentNode && list.parentNode.querySelector('[data-act="close-sheet"]');
+    if (cancel) cancel.disabled = true;
+    if (waiting.length || savingNow() || S.saving || S.keepBusy) list.insertAdjacentHTML('afterend', '<p class="muted tour-wait" role="status">Saving your last change first…</p>');
     // (A save already on its way goes first too, so its answer lands in the day it was tapped on. Ten seconds at most.)
     var until = Date.now() + 10000;
-    var settled = function () { return savingNow() && Date.now() < until ? new Promise(function (ok) { setTimeout(ok, 150); }).then(settled) : null; };
+    var settled = function () { return (savingNow() || S.saving || S.keepBusy) && Date.now() < until ? new Promise(function (ok) { setTimeout(ok, 150); }).then(settled) : null; };
     Promise.all(waiting.map(function (d) { clearTimeout(S.saveTimers[d]); delete S.saveTimers[d]; return flushSave(d); })).then(settled).then(function () {
       return api('tourDay', { day: day });
     }).then(function (r) {
@@ -951,12 +1098,14 @@
       clearTimeout(S.retryTimer);
       S.saveTimers = {}; S.inflight = {}; S.again = {}; S.pending = {}; S.retryDelay = 0; S.saveState = 'idle';
       S.loadingMe = false; S.dailyBusy = false; S.addonBusy = false; S.askBusy = false; S.askText = ''; S.askError = '';
+      S.keepBusy = false; S.woOpen = {}; S.saveLost = 0;
+      S.busy = false; S.saving = null; // (an edit page's save on its way: see editSave)
       persistPending();
       destroyPlayer();
       forgetGymViews();
       S.me.history = {};
       closeSheet();
-      applyMe(r.me);
+      applyMe(r.me, true);
       go('#/today');
       window.scrollTo(0, 0);
     }, function (e) {
@@ -977,9 +1126,10 @@
   }
   function unitsOf(items) { var u = []; items.forEach(function (it) { it.units.forEach(function (x) { u.push(x); }); }); return u; }
   /**
-   * A day's score out of 10, the same math as the backend. Units are [key, weight, kind, label or goal]:
-   * kind 0 counts every day, 1 (finisher) only on days it's done, 2 (bonus task) goes on top of the 10.
-   * shortfall is the missed finishers (times their weight) on the last day of a week.
+   * A day's score out of 10, the same math as the backend. Units are [key, weight, kind, words or goal]:
+   * kind 0 counts every day it's on the list, 2 (bonus task) goes on top of the 10. Only days saved
+   * before 1.9.0 have kind 1, the weekly finisher, which counts on days it's done, and a shortfall: the
+   * finishers missed that week (times their weight), on its last day.
    */
   function score(units, a, shortfall) {
     var items = {}, earned = 0, max = 0, bonus = 0, answered = 0;
@@ -1012,7 +1162,7 @@
   }
   function finisherUnit(units) { return units.filter(function (u) { return u[0] === 'finisher'; })[0] || null; }
   function finishersDone(endDate) { var n = 0; for (var i = 0; i < 7; i++) if (answersFor(addDays(endDate, -i)).finisher === 1) n++; return n; }
-  /** Missed finishers count against the last day of each week, at the goal saved with that day. */
+  /** On days saved before 1.9.0: missed finishers count against the last day of each week, at the goal saved with that day. */
   function shortfallFor(date, units) {
     if (weekEndOf(date) !== date) return 0;
     var f = finisherUnit(units), goal = f ? Number(f[3]) || 0 : 0;
@@ -1025,13 +1175,18 @@
     if (e && e.u && e.u.length) return itemsFromUnits(e.u, date);
     return null;
   }
+  /** What one of their own habits (other1, other2…) was called on a saved day: the words saved with it, else that number's now. */
+  function ownWords(unit) {
+    var now = S.me.person.setup.own.filter(function (h) { return 'other' + h.n === unit[0]; })[0];
+    return String(unit[3] || (now && now.text) || 'Habit');
+  }
   function itemsFromUnits(units, date) {
     var thatDay = dayInfo(date) || {};
     var today = S.me.checklists && S.me.checklists[S.me.program.today];
     var ref = today || S.me.preview || [];
     var byKey = {};
     ref.forEach(function (it) { it.units.forEach(function (u) { byKey[u[0]] = { item: it, unit: u }; }); });
-    var names = { video: 'Watched the video', nutrition: 'Followed my nutrition plan', workout: 'Daily workout', sleep: 'Sleep', protein: 'Protein goal', hydration: 'Hydration', finisher: 'Finisher workout', skill: 'Skill work', mobility: 'Mobility', recovery: 'Recovery session', bonus: 'Bonus task' };
+    var names = { video: 'Watched the video', nutrition: 'Followed my nutrition plan', workout: 'Daily workout', sleep: 'Sleep', protein: 'Protein goal', hydration: 'Hydration', finisher: 'Finisher', skill: 'Skill work', mobility: 'Mobility', recovery: 'Recovery session', bonus: 'Bonus task' };
     var meals = { 'nutrition:m1': 'Breakfast', 'nutrition:m2': 'Lunch', 'nutrition:m3': 'Dinner', 'nutrition:snack': 'Snacks or none' };
     var out = [], seen = {};
     units.forEach(function (u) {
@@ -1039,17 +1194,23 @@
       if (seen[id]) return;
       seen[id] = true;
       var own = units.filter(function (v) { return String(v[0]).split(':')[0] === id; });
-      var m = id === 'bonus' ? null : byKey[u[0]];
+      // Today's list names the rest of them, but not these (1.9.0): which workout it was is that day's
+      // own, and so are the words of a habit of theirs. A finisher from before there were days keeps the
+      // weekly goal it was saved with, like its score does.
+      var weekly = id === 'finisher' && Number(u[2]) === 1, theirs = /^other\d+$/.test(id);
+      var m = theirs || /^(bonus|finisher|mobility)$/.test(id) ? null : byKey[u[0]];
       out.push({
         id: id,
-        label: id === 'bonus' ? (thatDay.bonus || names.bonus) : m ? m.item.label : (names[id] || 'Habit'),
-        // The finisher shows the weekly goal it was saved with, like its score does.
-        sub: id === 'finisher' && own[0] && own[0][3] ? 'Goal: ' + own[0][3] + ' a week · counts on the days you do one' : m && id !== 'video' ? m.item.sub : '',
+        label: id === 'bonus' ? (thatDay.bonus || names.bonus) : theirs ? ownWords(u) : m ? m.item.label : weekly ? 'Finisher workout' : (names[id] || 'Habit'),
+        sub: weekly && u[3] ? 'Goal: ' + u[3] + ' a week · counts on the days you do one' : m && id !== 'video' ? m.item.sub : '',
         icon: m ? m.item.icon : ({ video: 'play', nutrition: 'plate', workout: 'dumbbell', sleep: 'moon', protein: 'protein', hydration: 'drop', finisher: 'bolt', skill: 'target', mobility: 'stretch', recovery: 'recovery', bonus: 'spark' })[id] || 'star',
         kind: id === 'nutrition' ? 'meals' : undefined,
         bonus: id === 'bonus',
-        // slot 4: the meal name, or the weekly goal the finisher was saved with
-        units: own.map(function (v) { return [v[0], v[1], v[2], v[0] === 'finisher' ? v[3] : meals[v[0]]]; }),
+        // (No pick, so no workout: which one it was is known only while the day is open, and working it
+        // out from their setup as it is now showed another one after a change of goal, areas or days a
+        // week, review 12/11/2026. A locked day has the plain row with its answer.)
+        // slot 4: the meal name, the words of a habit of theirs, or the weekly goal a finisher was saved with
+        units: own.map(function (v) { return [v[0], v[1], v[2], v[3] || meals[v[0]]]; }),
       });
     });
     return out;
@@ -1099,9 +1260,9 @@
   /* ============================================================ overdue days */
 
   /**
-   * Everyday habits on a day's list with no Yes or No yet (the finisher and a bonus task are
-   * optional, and meals are checkboxes: an unchecked meal is an answer, "not on plan"). Null when
-   * the day has no list.
+   * Habits on a day's list with no Yes or No yet, finishers and mobility included on their days (a
+   * bonus task is optional, and so was the weekly finisher of a day saved before 1.9.0; meals are
+   * checkboxes: an unchecked meal is an answer, "not on plan"). Null when the day has no list.
    */
   function habitsLeft(date) {
     var items = itemsForDate(date);
@@ -1285,9 +1446,9 @@
   }
   function needsDetails(d) { var t = d.track; return !!(t.nutrition || t.sleep || t.protein || t.hydration || t.finishers || t.skill || t.mobility); }
   function trackAnswered(d) { return C.tracking.every(function (t) { return d.track[t.id] === true || d.track[t.id] === false; }); }
-  /** A habit still to answer, an Other habit not typed, or a habit missing its details. */
+  /** A habit still to answer, none of their own typed, or a habit missing its details. */
   function habitsIncomplete(d) {
-    return !trackAnswered(d) || (d.track.other === true && !String(d.other[0] || '').trim()) || (needsDetails(d) && Object.keys(validateStep('details', d)).length > 0);
+    return !trackAnswered(d) || (d.track.other === true && !ownList(d.other).length) || (needsDetails(d) && Object.keys(validateStep('details', d)).length > 0);
   }
   /** Whether Continue on this step shows the habits first instead of going back to Review (joinNext). */
   function habitsFirst(step, d) {
@@ -1641,20 +1802,69 @@
         var html = '<div class="track' + (v === true ? ' is-yes' : '') + (flag && v === null ? ' is-missing' : '') + '" data-track="' + t.id + '"><span class="t-icon">' + icon(t.icon) + '</span><span><span class="t-title">' + esc(t.label) + (presetOn(d.goal, t.id) ? ' <span class="badge badge-silver">Recommended</span>' : '') + '</span><span class="t-sub">' + esc(t.sub) + '</span>' +
           (flag && v === null ? '<span class="t-need">Choose Yes or No</span>' : '') + '</span>' +
           ynHtml('track', 'data-id="' + t.id + '"', v, t.label);
-        // Other: the habit is typed right here.
-        if (t.id === 'other' && v === true) {
-          html += '<div class="track-more"><label class="field" style="margin:0"><span class="label">Your habit</span><input class="input' + (S.errors.other ? ' is-invalid' : '') + '" data-field="other.0" value="' + esc(d.other[0] || '') + '" placeholder="e.g. No alcohol" maxlength="60" autocapitalize="sentences">' + fieldErr('other') + '</label>' +
-            ideaChips('other', C.otherIdeas, String(d.other[0] || '').trim()) + '</div>';
-        }
+        // Their own habits are typed right here.
+        if (t.id === 'other' && v === true) html += '<div class="track-more">' + ownHabits(d) + '</div>';
         return html + '</div>';
       }).join('') + '</div>';
   }
 
+  /**
+   * Habits of their own (1.9.0, up to three): a box for each one, together, a button for the next,
+   * then ideas to tap. With more than one, each box has a button to take it off.
+   */
+  function ownHabits(d) {
+    var boxes = d.other, ideas = C.otherIdeas.slice();
+    var box = function (text, i) {
+      return '<div class="field own-box"><label class="' + (i ? 'sr-only' : 'label') + '" for="own' + i + '">' + (i ? 'Habit ' + (i + 1) : boxes.length > 1 ? 'Your habits' : 'Your habit') + '</label>' +
+        '<span class="own-row"><input class="input' + (!i && S.errors.other ? ' is-invalid' : '') + '" id="own' + i + '" data-field="other.' + i + '" value="' + esc(text) + '" placeholder="e.g. ' + esc([ideas[0], ideas[2], ideas[3]][i]) + '" maxlength="60" autocapitalize="sentences">' +
+        (boxes.length > 1 ? '<button class="own-x" data-act="own-remove" data-i="' + i + '" aria-label="Remove habit ' + (i + 1) + '">' + icon('x') + '</button>' : '') + '</span>' +
+        '<span class="hint own-same" role="status">' + (ownRepeat(boxes, i) ? OWN_SAME : '') + '</span>' + (i ? '' : fieldErr('other')) + '</div>';
+    };
+    var full = ownList(boxes).length >= OWN_MAX;
+    return boxes.map(function (text, i) { return box(text, i); }).join('') +
+      (boxes.length < OWN_MAX ? '<button class="btn btn-secondary btn-block own-add" data-act="own-add">' + icon('plus', 'ico-sm') + 'Add another habit</button>'
+        : full ? pickLine('other', 'That’s three, the most you can add. Take one off to add another.') : '') +
+      '<p class="idea-label">Ideas: tap to add or remove.</p>' + ideaChips('other', ideas, ownList(boxes));
+  }
+  var OWN_SAME = 'You already have this one, so it counts once.';
+  /** Whether a box has a habit that's already in one above it. */
+  function ownRepeat(boxes, i) {
+    var mine = ownList([boxes[i]])[0];
+    return !!mine && ideaOn(mine, ownList(boxes.slice(0, i)));
+  }
+  /** As they type one: which boxes repeat another, and which ideas are on, without a repaint. */
+  function ownTyped(d) {
+    Array.prototype.forEach.call(app.querySelectorAll('.own-box'), function (el, i) {
+      var line = el.querySelector('.own-same'), text = ownRepeat(d.other, i) ? OWN_SAME : '';
+      if (line && line.textContent !== text) line.textContent = text;
+    });
+    var own = ownList(d.other);
+    Array.prototype.forEach.call(app.querySelectorAll('[data-act="idea"][data-target="other"]'), function (el) { markIdea(el, own); });
+  }
+  /** Whether a habit (an idea, say) is in what they have: one typed another way ("no alcohol") is the same one. */
+  function ideaOn(x, current) { return [].concat(current).some(function (c) { return String(c || '').trim().toLowerCase() === x.toLowerCase(); }); }
+  function markIdea(el, current) { var on = ideaOn(el.dataset.val, current); el.classList.toggle('is-on', on); el.setAttribute('aria-pressed', on); }
+
   function ideaChips(target, list, current) {
-    return '<div class="chips" style="margin-top:10px">' + list.map(function (x) {
-      var on = Array.isArray(current) ? current.indexOf(x) >= 0 : current === x;
-      return '<button class="chip chip-sm' + (on ? ' is-on' : '') + '" data-act="idea" data-target="' + target + '" data-val="' + esc(x) + '">' + esc(x) + '</button>';
+    return '<div class="chips idea-chips">' + list.map(function (x) {
+      var on = ideaOn(x, current);
+      return '<button class="chip chip-sm' + (on ? ' is-on' : '') + '" data-act="idea" data-target="' + target + '" data-val="' + esc(x) + '" aria-pressed="' + on + '">' + esc(x) + '</button>';
     }).join('') + '</div>';
+  }
+  /** An idea of their own habits tapped: on the list, or off it again. At three it waits until one comes off (pickOver: that line turns to the warning color). */
+  function ownIdea(d, text) {
+    var own = ownList(d.other), at = own.map(function (x) { return x.toLowerCase(); }).indexOf(text.toLowerCase());
+    if (at >= 0) own.splice(at, 1);
+    else if (own.length >= OWN_MAX) { S.pickOver = 'other'; return; }
+    else own.push(text);
+    d.other = ownBoxes(own);
+    ownTouched(d);
+  }
+  /** Their own habits are theirs now, and so is the Yes they're under: both stay put if they pick another goal. */
+  function ownTouched(d) {
+    var touched = d.touched || (d.touched = {});
+    touched.otherText = true;
+    if (d.track && d.track.other === true) touched.other = true;
   }
 
   function stepDetails(d, editing) {
@@ -1692,24 +1902,70 @@
           : '<label class="field" style="margin:0"><span class="label">Your bodyweight (lbs)</span><input class="input' + (S.errors.hydrationOz ? ' is-invalid' : '') + '" inputmode="numeric" data-field="bodyweight" value="' + esc(d.bodyweight) + '" placeholder="e.g. 180"><span class="hint" id="hydroCalc">' + (calc ? 'Your goal: <b style="color:var(--text)">' + calc + ' oz</b> a day. We only keep the goal, not your weight.' : 'We only keep the goal, not your weight.') + '</span>' + fieldErr('hydrationOz') + '</label>') +
         '</section>');
     }
-    if (t.finishers) {
-      parts.push('<section class="card detail-card"><h3>' + icon('bolt') + 'Finishers</h3><p class="lead-sm">How many finisher workouts will you aim for each week? Each one counts on the day you do it, and any you miss count against Sunday’s score.</p><div class="chips">' +
-        finisherChoices().map(function (n) { return '<button class="chip' + (Number(d.finishersPerWeek) === n ? ' is-on' : '') + '" data-act="fin" data-val="' + n + '">' + n + ' / week</button>'; }).join('') + '</div></section>');
-    }
+    if (t.finishers) parts.push(finisherCard(d) + (t.mobility ? '' : healthHtml()));
     if (t.skill) {
       parts.push('<section class="card detail-card"><h3>' + icon('target') + 'Skill work</h3><p class="lead-sm">Which skill do you want to work on?</p><input class="input' + (S.errors.skill ? ' is-invalid' : '') + '" data-field="skill" value="' + esc(d.skill) + '" placeholder="e.g. Double-unders" maxlength="60">' + fieldErr('skill') + ideaChips('skill', C.skillIdeas, d.skill) + '</section>');
     }
-    if (t.mobility) {
-      parts.push('<section class="card detail-card"><h3>' + icon('stretch') + 'Mobility</h3><p class="lead-sm">What mobility do you want to work on?</p><input class="input' + (S.errors.mobility ? ' is-invalid' : '') + '" data-field="mobility" value="' + esc(d.mobility) + '" placeholder="e.g. Hips and ankles" maxlength="60">' + fieldErr('mobility') + ideaChips('mobility', C.mobilityIdeas, d.mobility) + '</section>');
-    }
+    if (t.mobility) parts.push(mobilityCard(d) + healthHtml());
     return (editing ? '' : '<h1>A few details</h1><p class="lead">These fill in your daily checklist.</p>') + parts.join('');
+  }
+
+  /* ---- picking finisher and mobility days (1.9.0): at sign-up, on the Profile and from Today's card ---- */
+
+  function finisherCard(d) {
+    return '<section class="card detail-card" id="finisherCard"><h3>' + icon('bolt') + 'Finishers</h3><p class="lead-sm">Quick workouts for your goal, 10 to 15 minutes each. Do them after class or at home.</p>' +
+      '<div class="pick-label">Which days?</div>' + dayButtons(d, 'finisherDays', 'Finisher days') +
+      pickLine('finisherDays', 'Pick 1 to 3 days. Leave a day between finishers if you can.') + '</section>';
+  }
+  function mobilityCard(d) {
+    return '<section class="card detail-card" id="mobilityCard"><h3>' + icon('stretch') + 'Mobility</h3>' +
+      '<div class="pick-label">What do you want to loosen up?</div><div class="area-grid" role="group" aria-label="What do you want to loosen up?">' +
+        C.mobilityAreas.map(function (x) {
+          var on = d.mobilityAreas.indexOf(x.id) >= 0;
+          return '<button class="pick-btn area-btn' + (on ? ' is-on' : '') + '" data-act="pick" data-target="mobilityAreas" data-val="' + x.id + '" aria-pressed="' + on + '">' + esc(x.label) + '</button>';
+        }).join('') + '</div>' +
+      pickLine('mobilityAreas', 'Pick 1 or 2. Each takes about 10 minutes, so two is about 20.') +
+      '<div class="pick-label pick-next">Which days?</div>' + dayButtons(d, 'mobilityDays', 'Mobility days') +
+      pickLine('mobilityDays', 'Pick 2 or 3 days.') + '</section>';
+  }
+  /** The week in one row of buttons, for one of the draft's lists of days. */
+  function dayButtons(d, target, label) {
+    return '<div class="day-row" role="group" aria-label="' + esc(label) + '">' + DAY_SHORT.map(function (name, i) {
+      var on = d[target].indexOf(i + 1) >= 0;
+      return '<button class="pick-btn day-btn' + (on ? ' is-on' : '') + '" data-act="pick" data-target="' + target + '" data-val="' + (i + 1) + '" aria-pressed="' + on + '" aria-label="' + DAY_LONG[i] + '">' + name + '</button>';
+    }).join('') + '</div>';
+  }
+  /**
+   * The line under a group of picks: how many to pick, or what's missing after Continue. A tap past the
+   * most changes nothing but this line: it says so, in the warning color (and a screen reader reads it out).
+   */
+  function pickLine(target, text) {
+    var over = S.pickOver === target;
+    // (Its words say why the tap did nothing, as own habits' do: review 12/11/2026.)
+    if (over && target !== 'other') text = 'That’s ' + pickMost(target) + (target === 'mobilityAreas' ? ' areas' : ' days') + ', the most. Tap one off to pick another.';
+    return S.errors[target] ? fieldErr(target) : '<p class="pick-line' + (over ? ' is-over" role="alert' : '') + '">' + esc(text) + '</p>';
+  }
+  /** Once under the finisher and mobility cards. */
+  function healthHtml() { return '<p class="health-line">' + icon('info', 'ico-sm') + '<span>' + esc(C.healthLine) + '</span></p>'; }
+  /** The most days or areas one person can pick. */
+  function pickMost(target) { return target === 'mobilityAreas' ? AREAS_MAX : Math.max.apply(null, target === 'finisherDays' ? finisherChoices() : mobilityChoices()); }
+  /** Whether a group of picks (or their own habits) is at its most, so its "the most" line still holds. */
+  function pickFull(d, target) { return target === 'other' ? ownList(d.other).length >= OWN_MAX : (d[target] || []).length >= pickMost(target); }
+  /** A day or an area tapped: on, or off again (pickLine says when that's one too many). */
+  function pickTap(d, target, val) {
+    var list = d[target], at = list.indexOf(val);
+    S.pickOver = '';
+    if (at >= 0) list.splice(at, 1);
+    else if (list.length >= pickMost(target)) S.pickOver = target;
+    else { list.push(val); if (target !== 'mobilityAreas') list.sort(function (a, b) { return a - b; }); }
+    if (S.errors[target] && !validateStep('days', d)[target]) delete S.errors[target];
   }
   // Choices from the backend, kept inside Kevin's rules even if an old config is cached on this phone.
   function sleepChoices() { var c = ((S && S.config && S.config.sleepChoices) || []).filter(function (h) { return h >= 7; }); return c.length ? c : [7, 7.5, 8, 8.5, 9]; }
   function finisherChoices() { var c = ((S && S.config && S.config.finisherChoices) || []).filter(function (n) { return n >= 1 && n <= 3; }); return c.length ? c : [1, 2, 3]; }
-  /** The sleep goal and finishers a week that will be saved (the same on Review). */
+  function mobilityChoices() { var c = ((S && S.config && S.config.mobilityChoices) || []).filter(function (n) { return n >= 2 && n <= 3; }); return c.length ? c : [2, 3]; }
+  /** The sleep goal that will be saved (the same on Review). */
   function sleepValue(d) { return sleepChoices().indexOf(Number(d.sleepHours)) >= 0 ? Number(d.sleepHours) : 7; }
-  function finisherValue(d) { return finisherChoices().indexOf(Number(d.finishersPerWeek)) >= 0 ? Number(d.finishersPerWeek) : 2; }
 
   function stepCoaches(d, editing) {
     // The person's gym's own coaches (Gyms tab, 11/23/2026).
@@ -1724,7 +1980,14 @@
       (d.coaches.length ? '<p class="center" style="margin-top:16px"><button class="btn-link" data-act="coach-none">Clear my picks</button></p>' : '');
   }
 
-  function setupFromDraft(d) {
+  /**
+   * What gets saved. ourPicks: someone whose days or areas are still our guess (setup.pickDays) is
+   * saving something else, like a new goal. A save that has days or areas in it counts as their own
+   * pick, and Today would stop asking: so those are left out, and so is how many finishers a week
+   * (another phone may have picked a different number since this one loaded: the server keeps the days
+   * it has, review 12/11/2026). The mobility words, for a server from before 1.14.0, are what's stored.
+   */
+  function setupFromDraft(d, ourPicks) {
     var t = {};
     C.tracking.forEach(function (x) { t[x.id] = d.track[x.id] === true; });
     var s = { goal: d.goal, track: t };
@@ -1736,10 +1999,15 @@
     if (t.sleep) s.sleepHours = sleepValue(d);
     if (t.protein) s.proteinG = Math.round(Number(d.proteinG) || 0);
     if (t.hydration) s.hydrationOz = hydrationOz(d);
-    if (t.finishers) s.finishersPerWeek = finisherValue(d);
+    if (t.finishers) {
+      if (!ourPicks) { s.finishersPerWeek = d.finisherDays.length; s.finisherDays = d.finisherDays.slice(); }
+    }
     if (t.skill) s.skill = d.skill;
-    if (t.mobility) s.mobility = d.mobility;
-    if (t.other) s.other = [String(d.other[0] || '').trim()].filter(Boolean);
+    if (t.mobility) {
+      s.mobility = ourPicks ? S.me.person.setup.mobility : d.mobilityAreas.map(areaLabel).join(', ');
+      if (!ourPicks) { s.mobilityAreas = d.mobilityAreas.slice(); s.mobilityDays = d.mobilityDays.slice(); }
+    }
+    if (t.other) { s.own = ownList(d.other); s.other = s.own.slice(); } // (other: for the server from before 1.14.0)
     s.coaches = d.coaches.slice();
     return s;
   }
@@ -1748,20 +2016,26 @@
     return d.bodyweight && Number(d.bodyweight) > 50 ? Math.round(Number(d.bodyweight) / 2) : Math.round(Number(d.hydrationOz) || 0);
   }
 
-  function checklistPreviewText(d) {
-    var t = d.track, out = ['Daily video'];
-    if (t.nutrition) out.push(d.plan === 'other' ? 'Nutrition: ' + (d.planOther || 'your plan') : 'Nutrition: ' + ((planInfo(d.plan) || {}).label || 'pick a plan'));
-    if (t.workout) out.push('Daily workout');
-    if (t.sleep) out.push('Sleep ' + sleepValue(d) + '+ hrs');
-    if (t.protein) out.push('Protein ' + (Number(d.proteinG) || '?') + ' g');
-    if (t.hydration) out.push('Water ' + (hydrationOz(d) || '?') + ' oz');
-    if (t.finishers) out.push('Finishers ' + finisherValue(d) + '/week');
-    if (t.skill) out.push('Skill: ' + (d.skill || '?'));
-    if (t.mobility) out.push('Mobility: ' + (d.mobility || '?'));
-    if (t.recovery) out.push('Recovery');
-    if (t.other && String(d.other[0] || '').trim()) out.push(String(d.other[0]).trim());
+  /**
+   * What their checklist will have, for the review step and the Profile: [what it is, its words] for
+   * each item. (The Profile goes by what it is: an own habit's words can start "Mobility:" too, review
+   * 12/11/2026.)
+   */
+  function checklistPreview(d) {
+    var t = d.track, out = [['video', 'Daily video']];
+    if (t.nutrition) out.push(['nutrition', d.plan === 'other' ? 'Nutrition: ' + (d.planOther || 'your plan') : 'Nutrition: ' + ((planInfo(d.plan) || {}).label || 'pick a plan')]);
+    if (t.workout) out.push(['workout', 'Daily workout']);
+    if (t.sleep) out.push(['sleep', 'Sleep ' + sleepValue(d) + '+ hrs']);
+    if (t.protein) out.push(['protein', 'Protein ' + (Number(d.proteinG) || '?') + ' g']);
+    if (t.hydration) out.push(['hydration', 'Water ' + (hydrationOz(d) || '?') + ' oz']);
+    if (t.finishers) out.push(['finishers', 'Finishers: ' + (daysText(d.finisherDays) || '?')]);
+    if (t.skill) out.push(['skill', 'Skill: ' + (d.skill || '?'), d.skill || '?']);
+    if (t.mobility) out.push(['mobility', 'Mobility: ' + (areasText(d.mobilityAreas) || '?') + (d.mobilityDays.length ? ' (' + daysText(d.mobilityDays) + ')' : '')]);
+    if (t.recovery) out.push(['recovery', 'Recovery']);
+    if (t.other) ownList(d.other).forEach(function (o) { out.push(['other', o]); });
     return out;
   }
+  function checklistPreviewText(d) { return checklistPreview(d).map(function (x) { return x[1]; }); }
 
   function stepReview(d) {
     var g = gymInfo(d.gym), offered = payMethods(g), beta = !!betaInfo() || !!d.sawBeta;
@@ -1834,7 +2108,12 @@
     if (step === 'goal' && !d.goal) e.goal = 'Pick one to continue.';
     if (step === 'track') {
       if (!trackAnswered(d)) e.track = 'Choose Yes or No for each habit.';
-      if (d.track.other === true && !String(d.other[0] || '').trim()) e.other = 'Type the habit you want to track, or choose No.';
+      if (d.track.other === true && !ownList(d.other).length) e.other = 'Type the habit you want to track, or choose No.';
+    }
+    if (step === 'details' || step === 'days' || (editing && step === 'track')) {
+      if (d.track.finishers && finisherChoices().indexOf(d.finisherDays.length) < 0) e.finisherDays = 'Pick 1 to 3 days for your finishers.';
+      if (d.track.mobility && !d.mobilityAreas.length) e.mobilityAreas = 'Pick what you want to loosen up.';
+      if (d.track.mobility && mobilityChoices().indexOf(d.mobilityDays.length) < 0) e.mobilityDays = 'Pick 2 or 3 days for your mobility.';
     }
     if (step === 'details' || (editing && step === 'track')) {
       var t = d.track;
@@ -1844,7 +2123,6 @@
       if (t.protein && !(grams >= 30 && grams <= 500)) e.proteinG = 'Enter your daily protein goal in grams (30 to 500).';
       if (t.hydration && hydrationOz(d) < 24) e.hydrationOz = d.hydrationMode === 'custom' ? 'Enter your daily goal in ounces.' : 'Enter your bodyweight to set your goal.';
       if (t.skill && !String(d.skill).trim()) e.skill = 'Name the skill you’ll work on.';
-      if (t.mobility && !String(d.mobility).trim()) e.mobility = 'Name the area you’ll work on.';
     }
     if (step === 'review' && String(S.password).length < 6) e.password = 'Use at least 6 characters.';
     return e;
@@ -1936,11 +2214,12 @@
       S.draft = newDraft();
       store.del('res27.draft');
       S.sheet = { html: welcomeSheet(r.me, r.emailed, r) };
-      S.me = r.me; S.loadedDay = localToday();
+      S.me = safeMe(r.me); S.loadedDay = r.me.sentDay || localToday();
       if (onTour()) { store.del('res27.ready'); store.del('res27.noinstall'); } // (another take starts clean)
       cacheMe();
       S.after = ''; // a new sign-up starts on Today, with its welcome
       go('#/today');
+      catchUp();
     }, function (e) {
       S.busy = false;
       S.formError = e.message;
@@ -2106,11 +2385,12 @@
       S.busy = false;
       S.token = r.token;
       store.set('res27.token', r.token);
-      S.me = r.me; S.loadedDay = localToday();
+      S.me = safeMe(r.me); S.loadedDay = r.me.sentDay || localToday();
       cacheMe();
       // Signed in on the page the link asked for, the hash doesn't change: start it at the top anyway.
       S.lastRouteKey = '';
       go(takeAfter());
+      catchUp();
     }, function (e) {
       S.busy = false;
       S.formError = e.message;
@@ -2136,10 +2416,11 @@
     api('resetFinish', { token: '', email: S.resetEmail, code: code, password: password }).then(function (r) {
       S.busy = false; S.resetStage = 'email';
       S.token = r.token; store.set('res27.token', r.token);
-      S.me = r.me; S.loadedDay = localToday(); cacheMe();
+      S.me = safeMe(r.me); S.loadedDay = r.me.sentDay || localToday(); cacheMe();
       toast('Password updated. You’re signed in.');
       S.lastRouteKey = '';
       go(takeAfter());
+      catchUp();
     }, function (e) { S.busy = false; S.formError = e.message; render(); });
   }
 
@@ -2246,13 +2527,11 @@
       '<span class="badge ' + (watched ? 'badge-good' : '') + '">' + (watched ? icon('check', 'ico-sm') + 'Watched' : 'Counts toward ' + (date === S.me.program.today ? 'today’s' : 'this day’s') + ' score') + '</span>' +
       (v && v.standIn ? onTour() ? '<span class="badge">Sample video from 2026</span>' : '<span class="badge badge-warn" title="The 2027 video isn’t filmed yet. The beta plays the 2026 video this day reuses.">Beta: 2026 stand-in video</span>' : '') + '</div>' +
       '<h2>' + esc(day.title || 'Day ' + day.n) + '</h2>' + (day.about ? '<p>' + esc(day.about) + '</p>' : '') +
-      (day.action ? '<div class="action-box">' + icon('target') + '<span><b>' + (date === S.me.program.today ? 'Today’s action' : 'Day ' + day.n + ' action') + '</b>' + esc(day.action) + '</span></div>' : '');
+      (day.action ? '<div class="action-box">' + icon('target') + '<span><b>' + (date === S.me.program.today ? 'Today’s action' : 'Day ' + day.n + ' action') + '</b>' + esc(day.action) + '</span></div>' + mobilityTests(day.action, 'action-tests') : '');
   }
 
   function dayBody(date, day) {
-    var parts = [checklistCard(date, day)];
-    var t = S.me.person.setup.track || {};
-    if (t.finishers && date === S.me.program.today && S.me.finishers && S.me.finishers.length) parts.push(finishersCard());
+    var parts = [date === S.me.program.today ? pickDaysCard() : '', checklistCard(date, day)];
     var tip = goalTip(day.week);
     if (tip) parts.push('<section class="card card-pad" style="margin-top:16px"><div class="kicker">Coach tip · ' + esc(goalLabel(S.me.person.setup.goal)) + '</div><p style="margin:8px 0 0;font-size:15.5px;font-weight:500">' + esc(tip) + '</p></section>');
     if (date === S.me.program.today) parts.push(installCard());
@@ -2261,9 +2540,54 @@
 
   function goalTip(week) { var list = C.tips[S.me.person.setup.goal]; return list ? list[Math.max(0, Math.min(list.length - 1, (week || 1) - 1))] : ''; }
 
+  /**
+   * "Pick your days" (1.9.0): for someone who had finishers or mobility before those had days. The server
+   * puts them on the usual ones and asks (setup.pickDays) until they choose their own or keep these. No X:
+   * it can't be put away by accident.
+   */
+  function pickDaysCard() {
+    var s = S.me.person.setup, fin = s.track.finishers === true, mob = s.track.mobility === true;
+    if (!s.pickDays || !(fin || mob)) return '';
+    var on = function (days) { return ' on ' + andList(days.map(function (n) { return DAY_SHORT[n - 1]; })); };
+    var areas = areasText(s.mobilityAreas).toLowerCase();
+    var ours = [];
+    if (fin) ours.push('your finishers' + on(s.finisherDays));
+    if (mob) ours.push('your mobility' + (areas ? ' (' + areas + ')' : '') + on(s.mobilityDays));
+    return '<section class="card card-pad pick-days" style="margin-top:16px"><h3>Pick your days</h3>' +
+      '<p>' + (fin && mob ? 'Finishers and mobility now have their own days, with the workouts and stretches in the app' : fin ? 'Finishers now have their own days, with the workouts in the app' : 'Mobility now has its own days, with the stretches in the app') + '. We put ' + esc(ours.join(' and ')) + '.</p>' +
+      '<div class="pick-days-btns"><a class="btn btn-primary" href="#/edit/days">Choose my days</a><button class="btn btn-secondary" data-act="keep-days"' + (S.keepBusy || S.saving ? ' aria-disabled="true"' : '') + '>' + (S.keepBusy ? '<span class="spinner"></span>Saving…' : 'Keep these') + '</button></div></section>';
+  }
+  /** "Keep these": the days and areas we put them on are their own pick from now on, so the card is done. */
+  function keepDays() {
+    if (!S.me || S.keepBusy || S.saving) return; // (a save from the days page is still on its way)
+    var session = S.session;
+    S.keepBusy = true;
+    render();
+    focusOn('[data-act="keep-days"]');
+    api('setup', { setup: setupFromDraft(draftFromPerson()) }).then(function (r) {
+      if (session !== S.session) return;
+      S.keepBusy = false;
+      if (S.edit) S.lastRouteKey = ''; // (an edit page that waited for this opens as a new page: see editSave)
+      applyMe(r.me);
+      render();
+      // (Focus goes to the list that's now in the card's place, not to the top of the page.)
+      focusOn('#previewHead, #checklistHead');
+      toast('Saved. You can change your days any time on your Profile.', false, 4000);
+    }, function (e) {
+      if (session !== S.session) return;
+      S.keepBusy = false;
+      if (S.edit) S.lastRouteKey = '';
+      render();
+      focusOn('[data-act="keep-days"]');
+      toast('That change didn’t save: ' + e.message, true);
+    });
+  }
+
   function saveStateHtml() {
     var s = S.saveState;
     if (s === 'saving') return '<span class="save-state is-saving" role="status"><span class="dot"></span>Saving…</span>';
+    // (1.9.0) Their list changed somewhere else since this page got it, so the server had no place for an answer.
+    if (s === 'saved' && S.saveLost) return '<span class="save-state is-changed" role="status"><span class="dot"></span><span>Your list changed, so ' + (S.saveLost === 1 ? 'one answer wasn’t' : S.saveLost + ' answers weren’t') + ' kept.</span></span>';
     if (s === 'saved') return '<span class="save-state is-saved" role="status"><span class="dot"></span>Saved</span>';
     if (s === 'error') return '<button class="save-state is-error" data-act="retry-save" style="border:0;background:none">' + icon('info', 'ico-sm') + 'Not saved · retry</button>';
     return '<span class="save-state"><span class="dot"></span>Saves as you tap</span>';
@@ -2290,7 +2614,7 @@
     var lockNote = can ? '' : stale()
       ? '<div class="note locked-note">' + icon('clock', 'ico-sm') + ' Updating to today…</div>'
       : '<div class="note locked-note">' + icon('lock', 'ico-sm') + ' This day is locked. Each week stays open until midnight on the ' + esc(openDayName()) + ' after it, when the scores are pulled.</div>';
-    return '<section class="card" id="checklistCard" data-date="' + date + '" style="margin-top:16px"><div class="card-head"><h3>Your checklist</h3>' + (can ? saveStateHtml() : '<span class="badge">' + fmtScore(sc.score) + ' / 10</span>') + '</div>' +
+    return '<section class="card" id="checklistCard" data-date="' + date + '" style="margin-top:16px"><div class="card-head"><h3 id="checklistHead" tabindex="-1">Your checklist</h3>' + (can ? saveStateHtml() : '<span class="badge">' + fmtScore(sc.score) + ' / 10</span>') + '</div>' +
       '<ul class="checklist">' + rows + '</ul>' + perfect + lockNote + '</section>';
   }
 
@@ -2310,30 +2634,143 @@
     var k = it.units[0][0];
     var v = a[k];
     var state = v === 1 ? ' is-done' : v === 0 ? ' is-no' : '';
-    var extra = '';
-    return '<li class="ci' + state + (it.bonus ? ' is-bonus' : '') + '"><span class="ci-icon">' + (v === 1 ? icon('check') : icon(it.icon || 'star')) + '</span>' +
-      '<div><div class="ci-label">' + esc(it.label) + extra + '</div>' + (it.sub ? '<div class="ci-sub">' + esc(it.bonus && date !== S.me.program.today ? String(it.sub).replace(/^Today only/, 'That day only') : it.sub) + '</div>' : '') + '</div>' +
-      '<div class="yn" role="group" aria-label="' + esc(it.label) + '"' + dis + '>' +
+    // A finisher or mobility on one of its days names its workout and opens it, right in the row (1.9.0).
+    var wo = workoutOf(date, it), label = wo ? wo.label : it.label;
+    var sub = wo ? wo.sub : it.bonus && date !== S.me.program.today ? String(it.sub || '').replace(/^Today only/, 'That day only') : it.sub;
+    return '<li class="ci' + state + (it.bonus ? ' is-bonus' : '') + (wo ? ' ci-wo' : '') + '"><span class="ci-icon">' + (v === 1 ? icon('check') : icon(it.icon || 'star')) + '</span>' +
+      '<div><div class="ci-label">' + esc(label) + '</div>' + (sub ? '<div class="ci-sub">' + esc(sub) + '</div>' : '') + '</div>' +
+      '<div class="yn" role="group" aria-label="' + esc(label) + '"' + dis + '>' +
         '<button class="yn-btn yes' + (v === 1 ? ' is-on' : '') + '" data-act="answer" data-date="' + date + '" data-key="' + esc(k) + '" data-val="1" aria-pressed="' + (v === 1) + '"' + (can ? '' : ' disabled') + '>' + (v === 1 ? icon('check', 'ico-sm') : '') + 'Yes</button>' +
         '<button class="yn-btn no' + (v === 0 ? ' is-on' : '') + '" data-act="answer" data-date="' + date + '" data-key="' + esc(k) + '" data-val="0" aria-pressed="' + (v === 0) + '"' + (can ? '' : ' disabled') + '>No</button>' +
-      '</div></li>';
+      '</div>' + (wo ? workoutHtml(date, wo, can) : it.bonus ? mobilityTests(it.label, 'ci-wide') : '') + '</li>';
+  }
+
+  /* ---- the workout on a finisher or mobility row (1.9.0). Kevin, 12/10/2026: "let's program the workouts" ---- */
+
+  /**
+   * The workouts (assets/programs.js, built from the coaches' program in content/programs-2027.js): loaded
+   * the first time Today or a day's page shows for someone with finishers or mobility, and kept. Nothing
+   * waits for it: Yes and No work without it, and the row says so while it loads or if it can't.
+   */
+  function loadPrograms(force) {
+    if (S.programs || S.programsLoading || (!force && S.programsError) || !S.me || S.me.program.phase === 'before' || !hasWorkouts()) return;
+    S.programsLoading = true;
+    S.programsError = false;
+    var tag = document.createElement('script');
+    var done = function () {
+      clearTimeout(timer);
+      S.programsLoading = false;
+      S.programs = window.RES27_PROGRAMS || null; // (one that comes in after the 15 seconds still counts)
+      S.programsError = !S.programs;
+      repaintChecklist();
+    };
+    var timer = setTimeout(done, 15000);
+    tag.onload = done;
+    tag.onerror = done;
+    tag.src = 'assets/programs.js?v=' + APP_VERSION;
+    document.head.appendChild(tag);
+  }
+  /** Whether there are workouts to show them: they track finishers or mobility, or did on the day they're looking at. */
+  function hasWorkouts() {
+    var t = S.me.person.setup.track, r = route();
+    return !!(t.finishers || t.mobility) || (r.name === 'day' && (itemsForDate(r.args[0]) || []).some(function (it) { return !!it.pick; }));
+  }
+  /** Which finishers are theirs: the workouts follow their goal. */
+  function finisherTrack() { return S.programs.tracks.strength.goals.indexOf(S.me.person.setup.goal) >= 0 ? 'strength' : 'lean'; }
+
+  /**
+   * What a finisher or mobility row says: its name, the line under it, and its workout (fin, or mob: one
+   * session for each area). Null for a row without one: anything else on the list, or one with no pick
+   * (done on a day that isn't one of theirs), which is just "Finisher" or "Mobility".
+   */
+  function workoutOf(date, it) {
+    var pick = it.pick, P = S.programs;
+    if (!pick || (it.id !== 'finisher' && it.id !== 'mobility')) return null;
+    if (it.id === 'finisher') {
+      if (!P) return { id: it.id, label: 'Finisher', sub: '' };
+      var f = P.finisherFor(finisherTrack(), pick.w, pick.i - 1, pick.of);
+      return f ? { id: it.id, label: 'Finisher: ' + f.name, sub: f.min + ' min · ' + f.focus, pick: pick, fin: f } : null;
+    }
+    var areas = cleanAreas(pick.areas), label = 'Mobility' + (areas.length ? ': ' + areasText(areas) : '');
+    if (!P) return { id: it.id, label: label, sub: '' };
+    var mob = areas.map(function (a) { return { area: a, m: P.mobilityFor(a, pick.w, pick.i - 1, pick.of) }; }).filter(function (x) { return x.m; });
+    return mob.length ? { id: it.id, label: label, sub: mob.reduce(function (n, x) { return n + x.m.min; }, 0) + ' min', pick: pick, mob: mob } : null;
+  }
+
+  /**
+   * Under the row's Yes and No: the button that opens its workout, and the workout while it's open
+   * (S.woOpen). Stretches run to a couple of phone screens, so they end with a Hide too, which goes back
+   * up to the row and its Yes.
+   */
+  function workoutHtml(date, wo, can) {
+    var open = !!S.woOpen[date + '|' + wo.id], loaded = !!(wo.fin || wo.mob);
+    var btn = function (act, text, more) {
+      return '<button class="btn btn-secondary btn-block wo-btn" data-act="' + act + '" data-date="' + date + '" data-key="' + wo.id + '"' + (more || '') + '>' + text + '</button>';
+    };
+    if (!loaded) return '<div class="ci-wide">' + (S.programsError ? btn('wo-load', 'We couldn’t load the workout. Tap to try again.') : btn('wo-load', 'Loading the workout…', ' aria-disabled="true"')) + '</div>';
+    return '<div class="ci-wide">' + btn('wo-open', (open ? 'Hide' : wo.fin ? 'See the workout' : 'See the stretches') + icon('chevD', 'ico-sm'), ' aria-expanded="' + open + '"') +
+      (!open ? '' : '<div class="wo">' + (wo.fin ? finisherHtml(date, wo, can) : mobilityHtml(wo) + btn('wo-open', 'Hide', ' data-val="end"')) + '</div>') + '</div>';
+  }
+
+  /** An open finisher: the order is the one to follow it in. At the gym or At home changes the moves, and the phone remembers it. */
+  function finisherHtml(date, wo, can) {
+    var f = wo.fin, home = S.place === 'home';
+    var lines = function (at) {
+      return S.programs.linesFor('finisher', at, { day: diffDays(S.me.program.start, date) + 1, week: wo.pick.w, track: finisherTrack(), slot: f.slot, place: S.place });
+    };
+    return '<div class="seg wo-place" role="group" aria-label="Where you’re doing it">' + [['gym', 'At the gym'], ['home', 'At home']].map(function (x) {
+        return '<button data-act="wo-place" data-val="' + x[0] + '" class="' + (S.place === x[0] ? 'is-on' : '') + '" aria-pressed="' + (S.place === x[0]) + '">' + x[1] + '</button>';
+      }).join('') + '</div>' +
+      lines('top').map(woNote).join('') +
+      '<p class="wo-format">' + noBreak(f.format) + '</p>' + lines('warmup').map(woSmall).join('') +
+      '<ul class="wo-moves">' + (home ? f.home : f.gym).map(function (move) { return '<li' + (/^Rest\b/.test(move) ? ' class="is-rest"' : '') + '>' + noBreak(move) + '</li>'; }).join('') + '</ul>' +
+      woLine('How:', f.how) + woLine('Easier:', f.easier) + lines('easier').map(woSmall).join('') +
+      woVideos(S.programs.V, f.videos) +
+      (can ? woSmall('Doing it on another day? Come back to this day and tap Yes.') : '');
+  }
+  /** Open mobility: the week's note once, then each area's stretches. */
+  function mobilityHtml(wo) {
+    var P = S.programs, note = P.focus[wo.pick.w];
+    return (note ? woNote(note) : '') + woSmall(P.painLine) + wo.mob.map(function (x) {
+      return '<section class="wo-area"><h4>' + esc(areaLabel(x.area)) + '</h4><p class="wo-session">' + esc(x.m.name) + ' · ' + x.m.min + ' min</p>' +
+        x.m.drills.map(function (drill) {
+          return '<div class="wo-drill"><h5>' + esc(drill.name) + '</h5><p class="wo-dose">' + esc(drill.dose) + '</p><p class="wo-line">' + esc(drill.how) + '</p>' +
+            (drill.home ? woLine('At home:', drill.home) : '') +
+            (drill.caution ? '<p class="wo-line wo-caution">' + icon('info', 'ico-sm') + '<span>' + esc(drill.caution) + '</span></p>' : '') + woVideos(P.MV, drill.videos) + '</div>';
+        }).join('') + '</section>';
+    }).join('');
+  }
+  /**
+   * A move that fits on a line keeps its hyphenated words whole ("V-ups", not "V-" and "ups" on the next
+   * line), and a weight its unit ("35/20 lb", not "lb)" alone on the next one).
+   */
+  function noBreak(text) { return esc(text).replace(/\S+-\S+/g, '<span class="nw">$&</span>').replace(/(\d) (lb|kg)\b/g, '$1&nbsp;$2'); }
+  function woNote(text) { return '<p class="wo-note">' + esc(text) + '</p>'; }
+  function woSmall(text) { return '<p class="wo-small">' + esc(text) + '</p>'; }
+  function woLine(name, text) { return '<p class="wo-line"><b>' + name + '</b> ' + esc(text) + '</p>'; }
+  /** Links to the demo videos (they open YouTube in a new tab). list: the program's videos, as key: [title, YouTube id]. */
+  function woVideos(list, keys) {
+    var found = (keys || []).filter(function (k) { return list[k]; });
+    return found.length ? '<div class="wo-videos">' + found.map(function (k) {
+      return '<a href="https://www.youtube.com/watch?v=' + encodeURIComponent(list[k][1]) + '" target="_blank" rel="noopener">' + icon('play', 'ico-sm') + '<span><span class="sr-only">Video: </span>' + esc(list[k][0]) + '</span></a>';
+    }).join('') + '</div>' : '';
+  }
+  /**
+   * Under a bonus task or a day's action that asks for a mobility test or clip (the bonus on Days 6 and 41,
+   * the action on Day 29): the test for each of their own areas, when they track mobility. Nothing until
+   * the workouts have loaded. cls: the box it's in.
+   */
+  function mobilityTests(text, cls) {
+    var s = S.me.person.setup;
+    if (!S.programs || !s.track.mobility || !/mobility (test|clip)/i.test(String(text || ''))) return '';
+    var tests = s.mobilityAreas.filter(function (a) { return S.programs.mobility[a]; });
+    return tests.length ? '<div class="' + cls + '">' + tests.map(function (a) { return '<p class="wo-line"><b>Your mobility test (' + esc(areaLabel(a)) + '):</b> ' + esc(S.programs.mobility[a].test) + '</p>'; }).join('') + '</div>' : '';
   }
 
   function weekRange(date) {
     var p = S.me.program, n = diffDays(p.start, date), wk = Math.floor(n / 7);
     var from = addDays(p.start, wk * 7);
     return [from, addDays(from, 6)];
-  }
-
-  function finishersCard() {
-    var p = S.me.program, range = weekRange(p.today), done = 0;
-    for (var d = range[0]; d <= range[1]; d = addDays(d, 1)) if (answersFor(d).finisher === 1) done++;
-    var goal = S.me.person.setup.finishersPerWeek || 2;
-    return '<section class="card" id="finishersCard" style="margin-top:16px"><div class="card-head"><h3>This week’s finishers</h3><span class="badge ' + (done >= goal ? 'badge-good' : '') + '">' + done + ' of ' + goal + ' done</span></div>' +
-      S.me.finishers.map(function (f) {
-        var link = f.videos && f.videos[0] ? ' <a href="' + esc(f.videos[0].url) + '" target="_blank" rel="noopener" class="btn-link" style="font-size:13.5px">Demo video</a>' : '';
-        return '<div class="list-row" style="align-items:flex-start"><span class="ci-icon">' + icon('bolt') + '</span><span class="grow"><span class="title">' + esc(f.name) + '</span><span class="meta" style="display:block;white-space:pre-line">' + esc(f.workout) + '</span>' + link + '</span></div>';
-      }).join('') + '</section>';
   }
 
   function railHtml() {
@@ -2384,13 +2821,15 @@
     var tmp = document.createElement('div');
     tmp.innerHTML = checklistCard(date, day);
     card.replaceWith(tmp.firstChild);
-    if (sel) { var again = document.querySelector('#checklistCard ' + sel); if (again) again.focus({ preventScroll: true }); }
+    if (sel) {
+      // (After "Tap to try again", the workout that comes in is the button that opens it: the focus goes there.)
+      var again = document.querySelector('#checklistCard ' + sel) || (a.dataset.act === 'wo-load' ? document.querySelector('#checklistCard [data-act="wo-open"][data-key="' + a.dataset.key + '"]') : null);
+      if (again) again.focus({ preventScroll: true });
+    }
     var hero = document.getElementById('dayHero');
     if (hero) hero.innerHTML = dayHero(date, day);
     var meta = document.getElementById('videoMeta');
     if (meta) meta.innerHTML = videoMeta(date, day);
-    var fc = document.getElementById('finishersCard');
-    if (fc && S.me.finishers && S.me.finishers.length) { var t2 = document.createElement('div'); t2.innerHTML = finishersCard(); fc.replaceWith(t2.firstChild); }
   }
 
   /** The gym's Venmo link with the amount (theirs: a spouse's is less) and a note filled in, as on the Hyrox pages. */
@@ -2474,16 +2913,19 @@
     var list = S.me.preview || [];
     // (Its heading takes focus when "I’ve paid" puts the PushPress card above it away.)
     var preview = '<section class="card" style="margin-top:16px"><div class="card-head"><h3 id="previewHead" tabindex="-1">Your daily checklist</h3><a class="btn-link" style="font-size:14px" href="#/edit/track">Edit</a></div>' +
-      '<div class="card-body" style="padding-bottom:6px"><p class="muted" style="margin:0">Starting Day 1, you’ll check these off every day.</p></div>' +
+      '<div class="card-body" style="padding-bottom:6px"><p class="muted" style="margin:0">Starting Day 1, here’s your daily checklist.</p></div>' +
       '<ul class="checklist">' + list.map(function (it) {
-        return '<li class="ci"><span class="ci-icon">' + icon(it.icon || 'star') + '</span><div><div class="ci-label">' + esc(it.label) + '</div>' + (it.sub ? '<div class="ci-sub">' + esc(it.sub) + '</div>' : '') + '</div><span class="badge">' + (it.kind === 'meals' ? '4 meals' : it.units[0][2] === 1 ? 'weekly goal' : it.units[0][2] === 2 ? 'bonus' : 'yes / no') + '</span></li>';
+        // Finishers and mobility say which days they're on (1.9.0): "2 days a week" for those.
+        var on = it.id === 'finisher' ? person.setup.finisherDays : it.id === 'mobility' ? person.setup.mobilityDays : [];
+        var days = String(it.sub || '').indexOf(daysText(on)) >= 0 ? on.length : 0;
+        return '<li class="ci"><span class="ci-icon">' + icon(it.icon || 'star') + '</span><div><div class="ci-label">' + esc(it.label) + '</div>' + (it.sub ? '<div class="ci-sub">' + esc(it.sub) + '</div>' : '') + '</div><span class="badge">' + (it.kind === 'meals' ? '4 meals' : it.units[0][2] === 1 ? 'weekly goal' : it.units[0][2] === 2 ? 'bonus' : days ? days + (days === 1 ? ' day' : ' days') + ' a week' : 'yes / no') + '</span></li>';
       }).join('') + '</ul></section>';
     var getReady = '<section class="card" style="margin-top:16px"><div class="card-head"><h3>Get ready for Day 1</h3><span class="badge">' + C.getReady.filter(function (x, i) { return ready[i]; }).length + ' of ' + C.getReady.length + '</span></div><ul class="checklist">' +
       C.getReady.map(function (g, i) {
         var on = !!ready[i];
         var more = g.cookbook ? ' <a href="#/cookbook">Open the cookbook</a>' : g.link ? ' <a href="' + g.link + '">Open</a>' : '';
         return '<li class="ci' + (on ? ' is-done' : '') + '"><span class="ci-icon">' + icon(on ? 'check' : 'calendar') + '</span><div><div class="ci-label">' + esc(g.title) + '</div><div class="ci-sub">' + esc(g.text) + more + '</div></div>' +
-          '<button class="yn-btn yes' + (on ? ' is-on' : '') + '" data-act="ready" data-i="' + i + '" aria-pressed="' + on + '">' + (on ? icon('check', 'ico-sm') + 'Done' : 'Done?') + '</button></li>';
+          '<button class="yn-btn yes ready-btn' + (on ? ' is-on' : '') + '" data-act="ready" data-i="' + i + '" aria-pressed="' + on + '">' + (on ? icon('check', 'ico-sm') + 'Done' : 'Done?') + '</button></li>';
       }).join('') + '</ul></section>';
     var tip = goalTip(1);
     return '<div class="with-rail"><div>' +
@@ -2492,7 +2934,7 @@
         '<div class="day" style="font-size:52px;margin-top:10px">' + (days === 1 ? 'Starts tomorrow' : days + ' days to go') + '</div>' +
         '<div class="date">Day 1 is ' + esc(fmtLong(p.start)) + ' · ' + esc(weeksText(p.length)) + ', through ' + esc(fmt(p.end, { month: 'short', day: 'numeric' })) + '</div>' +
         '<div class="hero-stats"><span class="hero-stat">' + icon('target', 'ico-sm') + esc(goalLabel(person.setup.goal)) + '</span>' + (person.setup.track && person.setup.track.nutrition ? '<span class="hero-stat">' + icon('plate', 'ico-sm') + esc(person.setup.plan === 'other' ? person.setup.planOther : (planInfo(person.setup.plan) || {}).label) + '</span>' : '') + '</div>' +
-      '</section>' + pay + preview + getReady +
+      '</section>' + pay + pickDaysCard() + preview + getReady +
       (tip ? '<section class="card card-pad" style="margin-top:16px"><div class="kicker">Coach tip · ' + esc(goalLabel(person.setup.goal)) + '</div><p style="margin:8px 0 0;font-size:15.5px;font-weight:500">' + esc(tip) + '</p></section>' : '') +
       installCard() +
     '</div><aside class="rail">' + railHtml() + '</aside></div>';
@@ -2590,6 +3032,7 @@
     S.pending[date][key] = val;
     persistPending();
     S.saveState = 'saving';
+    S.saveLost = 0;
     updateChecklistOnly(date);
     // An overdue day just got its last answer.
     var caughtUp = date !== S.me.program.today && before > 0 && habitsLeft(date) === 0;
@@ -2619,8 +3062,19 @@
     S.saveState = 'saving';
     return api('save', { date: date, answers: sent, patch: true }).then(function (r) {
       if (session !== S.session || !S.me) return;
+      var kept = (r.entry && r.entry.a) || {};
+      var lost = Object.keys(sent).filter(function (k) { return (sent[k] === 1 || sent[k] === 0) && kept[k] !== sent[k]; }).length;
+      var was = itemsForDate(date) || [];
+      // (A finisher or mobility kept only for its Yes goes when that Yes does: the list changed without an
+      // answer being lost, so it's drawn again with no "wasn't kept", review 12/11/2026.)
+      var has = {}, page = {};
+      ((r.entry && r.entry.u) || []).forEach(function (u) { has[u[0]] = true; });
+      unitsOf(was).forEach(function (u) { page[u[0]] = true; });
+      var differs = Object.keys(has).some(function (k) { return !page[k]; }) || Object.keys(page).some(function (k) { return !has[k]; });
       S.me.history[date] = r.entry;
       S.me.totals = r.totals;
+      if (lost) S.saveLost += lost;
+      if (lost || differs) listChanged(date, was);
       var left = S.pending[date] || {};
       Object.keys(sent).forEach(function (k) { if (left[k] === sent[k]) delete left[k]; });
       if (!Object.keys(left).length) delete S.pending[date];
@@ -2644,6 +3098,18 @@
       S.saveState = savingNow() ? 'saving' : hasPending() ? 'error' : 'saved';
       updateChecklistOnly(date);
     });
+  }
+
+  /**
+   * The answer to a save left out something this page sent (1.9.0): the list changed on another phone or
+   * computer since this page got it, and that habit isn't on it any more. The day's list is made again from
+   * the answer (keeping what we know of the habits still on it), and fresh data follows for the rest.
+   */
+  function listChanged(date, was) {
+    var now = itemsFromUnits((S.me.history[date] || {}).u || [], date);
+    S.me.checklists = S.me.checklists || {};
+    S.me.checklists[date] = now.map(function (it) { return was.filter(function (x) { return x.id === it.id; })[0] || it; });
+    loadMe(true);
   }
 
   /** A save on its way or scheduled (a tap's 650 ms timer counts), so the label should say "Saving…". */
@@ -3120,7 +3586,11 @@
 
   function viewProfile() {
     var p = S.me.person, s = p.setup, g = gymInfo(p.gym);
-    var checklist = checklistPreviewText(draftFromPerson()).slice(1).map(function (x) { return x.replace(/^Nutrition: .*/, 'Nutrition').replace(/^Skill: /, '').replace(/^Mobility: /, ''); });
+    var dp = draftFromPerson(), preview = checklistPreview(dp).slice(1), short = { nutrition: 'Nutrition', finishers: 'Finishers', mobility: 'Mobility' };
+    var checklist = preview.map(function (x) { return short[x[0]] || (x[0] === 'skill' ? x[2] : x[1]); });
+    // (Their days get a row of their own, which opens the short days page: review 12/11/2026.)
+    var days = preview.filter(function (x) { return x[0] === 'finishers' || x[0] === 'mobility'; }).map(function (x) { return x[1]; }).join(' · ');
+    var daysLabel = dp.track.finishers && dp.track.mobility ? 'Finisher and mobility days' : dp.track.finishers ? 'Finisher days' : 'Mobility days';
     var plan = s.track && s.track.nutrition ? (s.plan === 'other' ? 'Other: ' + s.planOther : (planInfo(s.plan) || {}).label) : 'Not tracking nutrition';
     var row = function (ic, label, value, href) {
       return '<a class="list-row" href="' + href + '"><span class="ci-icon">' + icon(ic) + '</span><span class="grow"><span class="meta">' + esc(label) + '</span><span class="title" style="display:block">' + value + '</span></span>' + icon('chevR') + '</a>';
@@ -3167,6 +3637,7 @@
         row('target', 'Main focus', esc(goalLabel(s.goal)), '#/edit/goal') +
         row('plate', 'Nutrition plan', esc(plan), '#/edit/track') +
         row('check', 'Daily checklist', esc(checklist.join(' · ') || 'Video only'), '#/edit/track') +
+        (days ? row('calendar', daysLabel, esc(days), '#/edit/days?from=profile') : '') +
         // (A gym with no coaches listed has no ranking to change.)
         (g.coaches.length ? row('users', 'Coach preference', esc((s.coaches || []).join(', ') || 'No preference'), '#/edit/coaches') : '') +
         (shirtLocked
@@ -3305,7 +3776,7 @@
       if (session !== S.session) return;
       S.addonBusy = false;
       S.addonAsk = '';
-      if (Array.isArray(r.addOns) && S.me && S.me.person) { S.me.person.addOns = r.addOns; cacheMe(); }
+      if (Array.isArray(r.addOns) && S.me && S.me.person) { S.me.person.addOns = r.addOns; if (r.at) S.addOnsAt = r.at; cacheMe(); }
       render();
       focusOn('[data-done="' + key + '"]');
       toast(r.test || r.status === 'test' ? 'Test account: nobody was emailed.' : r.status === 'sent' ? 'Request sent' : 'Saved — we’ll pass it on shortly');
@@ -3335,10 +3806,11 @@
     d.proteinG = s.proteinG || '';
     d.hydrationOz = s.hydrationOz || '';
     d.hydrationMode = s.hydrationOz ? 'custom' : 'weight';
-    d.finishersPerWeek = Math.min(3, s.finishersPerWeek || 2);
+    d.finisherDays = s.finisherDays.slice();
     d.skill = s.skill || '';
-    d.mobility = s.mobility || '';
-    d.other = s.other && s.other.length ? [s.other[0]] : [''];
+    d.mobilityAreas = s.mobilityAreas.slice();
+    d.mobilityDays = s.mobilityDays.slice();
+    d.other = ownBoxes(s.own);
     d.coaches = (s.coaches || []).slice();
     d.shirt = p.shirt;
     d.size = p.size;
@@ -3346,16 +3818,85 @@
     return d;
   }
 
+  /**
+   * A save from an edit page, and where its reply finds them (review 12/11/2026). Back pressed while it
+   * saves: they stay where they went, and an edit page opened meanwhile waits for the save (viewEdit), so
+   * its draft has what was saved: nothing there can undo it, and nothing tapped there is lost.
+   * Returns the save's own handlers: landed() is true when they're still on the page (so the reply moves
+   * them on), failed(e) shows the error there, or as a message wherever they are now. Both do nothing
+   * once they've signed out.
+   */
+  function editSave() {
+    var mine = S.edit, here = location.hash, session = S.session;
+    S.busy = true; S.saving = mine;
+    render();
+    var still = function () { return S.edit === mine && location.hash === here; };
+    var done = function () {
+      // (Dropped once they've signed out, or a walkthrough moved to another day: neither leaves a page
+      // waiting for it, review 12/11/2026.)
+      var ours = S.saving === mine;
+      if (ours) { S.busy = false; S.saving = null; }
+      if (session !== S.session) { if (ours) render(); return false; }
+      if (S.edit !== mine && S.edit) {
+        S.edit.d = null; // (the page that waited: viewEdit makes its draft now,
+        S.lastRouteKey = ''; // and it opens as a new page, its first field focused)
+      }
+      return true;
+    };
+    return {
+      landed: function () {
+        if (!done()) return null;
+        var here2 = still();
+        if (S.edit === mine) S.edit = null;
+        return here2;
+      },
+      failed: function (e, noScroll) {
+        if (!done()) return;
+        if (still()) { S.formError = e.message; render(); if (!noScroll) window.scrollTo(0, 0); return; }
+        if (S.edit === mine) S.edit = null;
+        toast('That change didn’t save: ' + e.message, true);
+        render();
+      },
+    };
+  }
+
+  /** The page an edit link draws: the days link with no finishers or mobility, like any other, shows the habits page ('track'). */
+  function editShows(section, d) {
+    if (section === 'days') return d.track.finishers || d.track.mobility ? 'days' : 'track';
+    return /^(gym|goal|coaches|shirt|password)$/.test(section) ? section : 'track';
+  }
+
+  /** Where an edit page goes after Save or Cancel: the days page goes back to Today's card, or to the Profile it was opened from. */
+  function editBack() { return S.edit && S.edit.section === 'days' && S.edit.from !== 'profile' ? '#/today' : '#/profile'; }
+
   function viewEdit(section) {
-    if (!S.edit || S.edit.section !== section) { S.edit = { section: section, d: draftFromPerson() }; S.errors = {}; S.formError = ''; }
+    if (!S.edit || S.edit.section !== section) { S.edit = { section: section, d: draftFromPerson(), from: route().params.from || '' }; S.errors = {}; S.formError = ''; S.pickOver = ''; }
+    // (Opened while another page's change, or "Keep these", is still saving: it waits for that, see editSave.)
+    if ((S.saving && S.edit !== S.saving) || S.keepBusy) {
+      S.edit.d = null;
+      return flowFrame({ steps: [], step: '', body: '<h1>One moment</h1><div class="edit-wait" role="status"><span class="spinner"></span><span>Saving your last change…</span></div>', foot: '<button class="btn btn-secondary" data-act="cancel-edit">Cancel</button>', backAct: 'cancel-edit' });
+    }
+    if (!S.edit.d) {
+      S.edit.d = draftFromPerson(); S.edit.base = '';
+      if (S.edit.fresh) {
+        // (Made again for fresh data, it's the same page: its "the most" line and errors stay, while
+        // they're still so: another phone may have changed what they're about, review 12/11/2026.)
+        var shown = editShows(section, S.edit.d);
+        var still = shown === 'password' ? S.errors : validateStep(shown, S.edit.d, true);
+        Object.keys(S.errors).forEach(function (k) { if (!still[k]) delete S.errors[k]; });
+        if (S.pickOver && !pickFull(S.edit.d, S.pickOver)) S.pickOver = '';
+      } else { S.errors = {}; S.pickOver = ''; }
+      S.edit.fresh = false;
+    }
     var d = S.edit.d, body;
+    var during = S.me.program.phase === 'during' ? '<p class="muted" style="font-size:13.5px;margin-top:16px">Changes apply to today and every day after. Days you already finished keep their own list.</p>' : '';
     if (section === 'gym' && gymLocked()) {
       // From Day 1 the gym is Kevin's call (the server refuses a change too).
       body = '<h1>Your gym</h1><p class="lead">' + esc(gymInfo(S.me.person.gym).name) + '. Your gym can’t change once the challenge has started. Ask Kevin.</p>';
       return flowFrame({ steps: [], step: '', body: body, foot: '<button class="btn btn-secondary" data-act="cancel-edit">Back</button>', backAct: 'cancel-edit' });
     }
     if (section === 'gym') body = stepGym(d, true);
-    else if (section === 'goal') body = stepGoal(d, 'Your main focus', 'Your coaching tips follow it.');
+    else if (section === 'goal') body = stepGoal(d, 'Your main focus', 'Your coaching tips' + (d.track.finishers ? ' and finisher workouts' : '') + ' follow it.');
     else if (section === 'coaches') body = stepCoaches(d, true);
     else if (section === 'shirt') {
       var shirtGym = gymInfo(d.gym);
@@ -3365,11 +3906,18 @@
       body = '<h1>Change password</h1><p class="lead">You’ll stay signed in here. Other devices will need the new password.</p>' +
         '<label class="field"><span class="label">Current password</span><input class="input" type="password" data-field="pwCurrent" autocomplete="current-password" data-autofocus></label>' +
         '<label class="field"><span class="label">New password</span><span class="input-wrap"><input class="input" type="password" data-field="pwNew" autocomplete="new-password"><button class="icon-btn reveal" type="button" data-act="reveal" aria-label="Show password">' + icon('eye') + '</button></span><span class="hint">At least 6 characters.</span></label>';
+    } else if (section === 'days' && (d.track.finishers || d.track.mobility)) {
+      // "Choose my days" on Today's card (1.9.0): just these two, not the whole checklist.
+      var fin = d.track.finishers, mob = d.track.mobility;
+      body = '<h1>Pick your days</h1><p class="lead">' + (S.edit.from !== 'profile' ? 'You can change them any time on your Profile.'
+        : fin && mob ? 'Your finishers and mobility show on your checklist on the days you pick.' : fin ? 'Your finishers show on your checklist on the days you pick.' : 'Your mobility shows on your checklist on the days you pick.') + '</p>' +
+        (d.track.finishers ? finisherCard(d) : '') + (d.track.mobility ? mobilityCard(d) : '') + healthHtml() + during;
     } else {
       section = 'track';
-      body = stepTrack(d, true) + (needsDetails(d) ? '<div style="height:18px"></div>' + stepDetails(d, true) : '') +
-        (S.me.program.phase === 'during' ? '<p class="muted" style="font-size:13.5px;margin-top:16px">Changes apply to today and every day after. Days you already finished keep their own list.</p>' : '');
+      body = stepTrack(d, true) + (needsDetails(d) ? '<div style="height:18px"></div>' + stepDetails(d, true) : '') + during;
     }
+    // (The draft as first drawn: still the same when fresh data comes, it's made again from that, see applyMe.)
+    if (!S.edit.base) S.edit.base = JSON.stringify(d);
     var foot = '<button class="btn btn-secondary" data-act="cancel-edit">Cancel</button><button class="btn btn-primary" data-act="save-edit" data-section="' + section + '"' + (S.busy ? ' disabled' : '') + '>' + (S.busy ? '<span class="spinner"></span>' : 'Save') + '</button>';
     return flowFrame({ steps: [], step: '', body: body, foot: foot, backAct: 'cancel-edit' });
   }
@@ -3391,11 +3939,12 @@
         return;
       }
       var hadPicks = (was.setup.coaches || []).length > 0, oldTeam = String(was.team || '').trim(), oldCoach = String(was.coach || '').trim();
-      S.busy = true; render();
+      var gymSave = editSave();
       // Only the gym goes. The server keeps everything else, and clears what was the old gym's: coach
       // picks it doesn't list, and the team and coach Kevin gave them there (11/23/2026 review).
       api('setup', swap ? { gym: gid, shirt: 'tee', size: d.size } : { gym: gid }).then(function (r) {
-        S.busy = false; S.edit = null;
+        var stillGym = gymSave.landed();
+        if (stillGym === null) return; // (signed out meanwhile)
         applyMe(r.me); // (which drops what the page held from the old gym: forgetGymViews)
         var g = gymInfo(gid), old = gymInfo(was.gym), picks = hadPicks && !(r.me.person.setup.coaches || []).length;
         var c = r.cleared || { team: oldTeam && !r.me.person.team ? oldTeam : '', coach: oldCoach && !r.me.person.coach ? oldCoach : '' };
@@ -3415,19 +3964,22 @@
         var msg = 'Saved. Your gym is ' + g.name + '.' + (swap ? ' Your shirt is a T-Shirt, ' + d.size + '.' : '') + (gone ? ' ' + gone : '') +
           (!picks ? '' : g.coaches.length ? ' Your coach picks were from your old gym, so pick again from ' + g.short + '’s coaches.' : ' Your coach picks were from your old gym, so they’re cleared.');
         toast(msg, false, gone || swap ? 6000 : 0);
-        go('#/profile');
-      }, function (e) { S.busy = false; S.formError = e.message; render(); window.scrollTo(0, 0); });
+        if (stillGym) go('#/profile');
+      }, function (e) { gymSave.failed(e); });
       return;
     }
     if (section === 'password') {
+      syncTyped();
       var cur = S.edit.pwCurrent || '', next = S.edit.pwNew || '';
       if (!cur) { S.formError = 'Enter your current password. Forgot it? Sign out and use Forgot password.'; render(); return; }
       if (next.length < 6) { S.formError = 'Your new password needs at least 6 characters.'; render(); return; }
-      S.busy = true; render();
+      var pwSave = editSave();
       api('password', { current: cur, password: next }).then(function (r) {
-        S.busy = false; S.token = r.token; store.set('res27.token', r.token); cacheMe(); S.edit = null;
-        toast('Password changed.'); go('#/profile');
-      }, function (e) { S.busy = false; S.formError = e.message; render(); });
+        var stillPw = pwSave.landed();
+        if (stillPw === null) return; // (signed out meanwhile: the new token isn't kept)
+        S.token = r.token; store.set('res27.token', r.token); cacheMe();
+        toast('Password changed.'); if (stillPw) go('#/profile'); else render();
+      }, function (e) { pwSave.failed(e, true); });
       return;
     }
     S.errors = validateStep(section === 'track' ? 'track' : section, d, true);
@@ -3439,13 +3991,18 @@
       if (first && first.scrollIntoView) first.scrollIntoView({ block: 'center', behavior: 'smooth' });
       return;
     }
-    var body = { setup: setupFromDraft(d) };
-    if (section === 'shirt') { body.shirt = d.shirt; body.size = d.size; }
-    S.busy = true; render();
+    // A shirt saves on its own (1.9.0): a size has nothing to do with the habits, so this phone's copy
+    // of them doesn't go along (it could be older than what they saved on another one). The days go
+    // with the pages that show them, and with the rest once they're their own pick (setupFromDraft).
+    var picks = section === 'track' || section === 'days';
+    var body = section === 'shirt' ? { shirt: d.shirt, size: d.size } : { setup: setupFromDraft(d, !picks && S.me.person.setup.pickDays) };
+    var back = editBack(), save = editSave();
     api('setup', body).then(function (r) {
-      S.busy = false; S.edit = null; applyMe(r.me);
-      toast('Saved.'); go('#/profile');
-    }, function (e) { S.busy = false; S.formError = e.message; render(); window.scrollTo(0, 0); });
+      var still = save.landed();
+      if (still === null) return;
+      applyMe(r.me);
+      toast('Saved.'); if (still) go(back);
+    }, function (e) { save.failed(e); });
   }
 
   /**
@@ -3536,7 +4093,7 @@
     api('emailOff', { token: '', u: r.params.u || '', s: r.params.s || '' }).then(function (res) {
       st.busy = false; st.done = true; st.first = res.first || '';
       // Signed in as that person on this phone: the Profile's switch shows it at once.
-      if (S.me && S.me.person && S.me.person.id === r.params.u) { S.me.person.dailyEmail = false; cacheMe(); }
+      if (S.me && S.me.person && S.me.person.id === r.params.u) { S.me.person.dailyEmail = false; if (res.at) S.emailOffAt = res.at; cacheMe(); }
       if (route().name !== 'email-off') return;
       render();
       focusIn('#emailOff h1');
@@ -3596,12 +4153,11 @@
   function setDraftField(d, field, value) {
     if (field.indexOf('macros.') === 0) { d.macros[field.slice(7)] = value; return; }
     if (field.indexOf('other.') === 0) {
+      // A habit of their own (the boxes only show while those are on).
       d.other[Number(field.slice(6))] = value;
-      // Their own Other habit: it stays put if they pick another goal, and so does the Yes it's
-      // typed under (the box only shows while Other is on).
-      var tch = d.touched || (d.touched = {});
-      tch.otherText = true;
-      if (d.track && d.track.other === true) tch.other = true;
+      S.pickOver = '';
+      ownTouched(d);
+      ownTyped(d);
       return;
     }
     d[field] = value;
@@ -3819,28 +4375,48 @@
         // Their own answer: it stays put if they pick another goal.
         (d.touched || (d.touched = {}))[el.dataset.id] = true;
         // Other turned on with nothing typed: their goal's suggestion, if it has one.
-        if (el.dataset.id === 'other' && d.track.other && !String(d.other[0] || '').trim()) d.other = [presetOtherText(d.goal)];
+        if (el.dataset.id === 'other' && d.track.other && !ownList(d.other).length) d.other = [presetOtherText(d.goal)];
         if (S.errors.track && trackAnswered(d)) delete S.errors.track;
         if (el.dataset.id === 'other' && d.track.other !== true) delete S.errors.other;
         rerender(); break;
       case 'plan': d.plan = el.dataset.plan; delete S.errors.plan; rerender(); break;
       case 'sleep': d.sleepHours = Number(el.dataset.val); rerender(); break;
-      case 'fin': d.finishersPerWeek = Number(el.dataset.val); rerender(); break;
+      case 'pick':
+        // A day for finishers or mobility, or an area (1.9.0). The button keeps focus through the repaint.
+        pickTap(d, el.dataset.target, el.dataset.target === 'mobilityAreas' ? el.dataset.val : Number(el.dataset.val));
+        rerender();
+        focusOn('[data-act="pick"][data-target="' + el.dataset.target + '"][data-val="' + el.dataset.val + '"]');
+        break;
+      case 'own-add':
+        // Another habit of their own (1.9.0): the next box, or one that's there and still empty.
+        S.pickOver = '';
+        var emptyBox = d.other.map(function (x) { return ownList([x]).length; }).indexOf(0);
+        if (emptyBox < 0) { d.other.push(''); emptyBox = d.other.length - 1; rerender(); }
+        var ownBox = document.getElementById('own' + emptyBox);
+        if (ownBox) ownBox.focus();
+        break;
+      case 'own-remove':
+        S.pickOver = '';
+        d.other.splice(Number(el.dataset.i), 1);
+        if (!d.other.length) d.other = [''];
+        ownTouched(d);
+        delete S.errors.other;
+        rerender();
+        focusOn('[data-act="own-add"]');
+        break;
       case 'hydro-mode':
         d.hydrationMode = el.dataset.val;
         if (d.hydrationMode === 'custom' && !d.hydrationOz && d.bodyweight > 50) d.hydrationOz = Math.round(d.bodyweight / 2);
         rerender(); break;
       case 'idea':
         if (el.dataset.target === 'other') {
-          // One Other habit: an idea fills it in, tapping it again clears it.
-          d.other = [String(d.other[0] || '').trim() === el.dataset.val ? '' : el.dataset.val];
-          // (Theirs now, and the Yes the chips show under: both stay put if they pick another goal.)
-          var tchOther = d.touched || (d.touched = {});
-          tchOther.otherText = true;
-          if (d.track.other === true) tchOther.other = true;
+          S.pickOver = '';
+          ownIdea(d, el.dataset.val);
           delete S.errors.other;
         } else { d[el.dataset.target] = el.dataset.val; delete S.errors[el.dataset.target]; }
-        rerender(); break;
+        rerender();
+        focusOn('[data-act="idea"][data-target="' + el.dataset.target + '"][data-val="' + el.dataset.val.replace(/["\\]/g, '\\$&') + '"]');
+        break;
       case 'coach':
         var name = el.dataset.name, i = d.coaches.indexOf(name);
         if (i >= 0) d.coaches.splice(i, 1); else d.coaches.push(name);
@@ -3859,6 +4435,7 @@
       case 'reveal':
         var input = el.parentNode.querySelector('input');
         if (input) { var show = input.type === 'password'; input.type = show ? 'text' : 'password'; el.innerHTML = icon(show ? 'eyeOff' : 'eye'); el.setAttribute('aria-label', show ? 'Hide password' : 'Show password'); }
+        if (input && S.edit && input.dataset.field) S.edit['show_' + input.dataset.field] = show; // (kept through a repaint: see paint)
         break;
       case 'copy':
         var text = el.dataset.text;
@@ -3883,6 +4460,23 @@
         S.renderedDay = null;
         render();
         break;
+      case 'keep-days': keepDays(); break;
+      case 'wo-open':
+        // A finisher or mobility opens right in its row, and stays open (or closed) for this visit (1.9.0).
+        var woKey = el.dataset.date + '|' + el.dataset.key;
+        S.woOpen[woKey] = !S.woOpen[woKey];
+        updateChecklistOnly(el.dataset.date);
+        if (el.dataset.val === 'end') {
+          var woBtn = document.querySelector('[data-act="wo-open"][data-key="' + el.dataset.key + '"]');
+          if (woBtn) { woBtn.focus({ preventScroll: true }); woBtn.scrollIntoView({ block: 'center' }); }
+        }
+        break;
+      case 'wo-place':
+        S.place = el.dataset.val === 'home' ? 'home' : 'gym';
+        store.set('res27.place', S.place);
+        repaintChecklist();
+        break;
+      case 'wo-load': loadPrograms(true); repaintChecklist(); break;
       case 'retry-save': Object.keys(S.pending).forEach(function (dt) { flushSave(dt); }); break;
       case 'ready':
         var ready = store.get('res27.ready', {}) || {};
@@ -3898,7 +4492,11 @@
       case 'tour': openSheet(tourSheet()); break;
       case 'tour-day': tourGo(Number(el.dataset.day), el); break;
       case 'save-edit': saveEdit(el.dataset.section); break;
-      case 'cancel-edit': S.edit = null; S.errors = {}; S.formError = ''; go('#/profile'); break;
+      case 'cancel-edit':
+        var back = editBack(); // (the days page is opened from Today's card, or from the Profile)
+        S.edit = null; S.errors = {}; S.formError = '';
+        go(back);
+        break;
       case 'signout':
         if (hasPending() && !window.confirm('Some answers haven’t saved yet. Sign out anyway and lose them?')) break;
         signOutLocal(); toast('Signed out.'); go('#/');
@@ -3915,6 +4513,7 @@
   window.addEventListener('hashchange', function () {
     if (route().name !== 'join') S.formError = '';
     if (route().name !== 'edit') S.edit = null;
+    S.pickOver = '';
     if (route().name !== 'addons' && !S.addonBusy) S.addonAsk = '';
     if (route().name !== 'forgot') S.resetStage = S.resetStage === 'code' && route().name === 'forgot' ? 'code' : 'email';
     render();
@@ -3936,7 +4535,11 @@
     if (old || stale()) loadMe(true);
     flushAllPending();
   });
-  window.addEventListener('online', function () { S.boardTriedAt = 0; S.cookbookError = ''; flushAllPending(); });
+  window.addEventListener('online', function () {
+    S.boardTriedAt = 0; S.cookbookError = '';
+    if (S.programsError) { loadPrograms(true); repaintChecklist(); }
+    flushAllPending();
+  });
   // A tab left open past midnight: lock yesterday's screen and fetch today.
   setInterval(function () {
     if (S.token && S.me && document.visibilityState === 'visible' && stale()) { render(); loadMe(true); }

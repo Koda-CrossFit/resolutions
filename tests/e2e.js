@@ -24,10 +24,55 @@ function check(name, ok, detail) {
 }
 const get = (p) => fetch(BASE + p).then((r) => r.json());
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+/**
+ * Holds the reply to a page's /api requests with that action (h.handler, a route handler for the page's /api): each goes
+ * on to the server at once, but the page gets its reply only after h.letGo(), as on a slow connection. h.reached: the
+ * server has answered; h.delivered: the page has the reply (not once that page has gone: a reload). Let it go and unroute
+ * it in a finally.
+ */
+const holdReply = (action) => {
+  let letGo;
+  const gate = new Promise((r) => { letGo = r; });
+  const h = { reached: false, delivered: false, letGo: () => letGo() };
+  h.handler = async (route) => {
+    if (!new RegExp('"action":"' + action + '"').test(route.request().postData() || '')) return route.fallback();
+    try {
+      const reply = await route.fetch();
+      h.reached = true;
+      await gate;
+      await route.fulfill({ response: reply });
+      h.delivered = true;
+    } catch (e) { /* (the page it was for has gone) */ }
+  };
+  return h;
+};
+/**
+ * Holds a page's /api requests with that action on their way (h.handler, as holdReply's): the server gets each only after
+ * h.letGo(), as on a slow connection, and the page gets its reply then. h.held: one is waiting; h.delivered: the page has
+ * the reply. Let it go and unroute it in a finally.
+ */
+const holdRequest = (action) => {
+  let letGo;
+  const gate = new Promise((r) => { letGo = r; });
+  const h = { held: false, delivered: false, letGo: () => letGo() };
+  h.handler = async (route) => {
+    if (!new RegExp('"action":"' + action + '"').test(route.request().postData() || '')) return route.fallback();
+    h.held = true;
+    await gate;
+    try {
+      const reply = await route.fetch();
+      await route.fulfill({ response: reply });
+      h.delivered = true;
+    } catch (e) { /* (the page it was for has gone) */ }
+  };
+  return h;
+};
 
 // The six gyms (11/23/2026) as the app has them (assets/content.js), for the color checks.
 const CONTENT = (() => { const window = {}; vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'assets', 'content.js'), 'utf8'), { window }); return JSON.parse(JSON.stringify(window.RES27_CONTENT)); })();
 const GYM_IDS = CONTENT.gyms.map((g) => g.id);
+// The finisher and mobility workouts (1.9.0), as the app loads them.
+const PROGRAMS = (() => { const window = {}; vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'assets', 'programs.js'), 'utf8'), { window }); return window.RES27_PROGRAMS; })();
 /** The sign-up's first step: pick a gym (and Continue). */
 const pickGym = async (p, id) => { await p.waitForSelector('.gym-tile'); await p.click(`[data-act="pick-gym"][data-id="${id}"]`); };
 const gymStep = async (p, id) => { await pickGym(p, id); await p.click('[data-act="next"]'); };
@@ -38,7 +83,8 @@ const habitsOn = (p) => p.evaluate(() => {
     h[row.dataset.track] = { v: row.querySelector('.yn-btn.yes.is-on') ? 'Y' : row.querySelector('.yn-btn.no.is-on') ? 'N' : '-', rec: !!row.querySelector('.t-title .badge') };
   });
   const other = document.querySelector('[data-field="other.0"]');
-  return { h, other: other ? other.value : null, lead: (document.querySelector('.flow-body .lead') || {}).textContent || '' };
+  const own = Array.from(document.querySelectorAll('[data-field^="other."]')).map((e) => e.value).join('|');
+  return { h, other: other ? other.value : null, own, lead: (document.querySelector('.flow-body .lead') || {}).textContent || '' };
 });
 /** The habits marked as needing an answer, and whether the first of them is on screen. */
 const markedOn = (p) => p.evaluate(() => {
@@ -46,6 +92,17 @@ const markedOn = (p) => p.evaluate(() => {
   const r = els[0] ? els[0].getBoundingClientRect() : null;
   return { missing: els.map((e) => e.dataset.track), inView: !!r && r.top >= 0 && r.bottom <= window.innerHeight, scrollY: Math.round(window.scrollY) };
 });
+/**
+ * The finisher and mobility cards as shown (1.9.0): the days (1 = Monday) and areas picked, each card's
+ * lines under its buttons ("!" in front: the warning color), and how many health lines the page has.
+ */
+const picksOn = (p) => p.evaluate(() => {
+  const on = (target) => Array.from(document.querySelectorAll('[data-act="pick"][data-target="' + target + '"][aria-pressed="true"]')).map((b) => b.dataset.val).join(',');
+  const lines = (sel) => Array.from(document.querySelectorAll(sel + ' .pick-line, ' + sel + ' .error')).map((l) => (l.classList.contains('is-over') ? '!' : '') + l.textContent.trim()).filter(Boolean);
+  return { fin: on('finisherDays'), areas: on('mobilityAreas'), mob: on('mobilityDays'), finLines: lines('#finisherCard'), mobLines: lines('#mobilityCard'), health: document.querySelectorAll('.health-line').length };
+});
+/** Taps finisher or mobility days (1 = Monday) or areas, one after another (picksOn reads them back in screen order). */
+const tapPicks = async (p, target, vals) => { for (const v of vals) await p.click('[data-act="pick"][data-target="' + target + '"][data-val="' + v + '"]'); };
 const yesOf = (s) => Object.keys(s.h).filter((k) => s.h[k].v === 'Y').join(',');
 const recOf = (s) => Object.keys(s.h).filter((k) => s.h[k].rec).join(',');
 /** WCAG contrast of two #rrggbb colors. */
@@ -161,8 +218,11 @@ const stayLocal = (route) => {
   // adds protein and Other "8,000+ steps" (12/7/2026).
   await page.waitForSelector('[data-act="track"]');
   const trackText = await page.textContent('.flow-body');
-  check('habits page wording: Koda Workout first, Skill work, Mobility line',
-    /Koda Workout, Run, Bike/.test(trackText) && /Skill work/.test(trackText) && !/CF skill/i.test(trackText) && /Focused improvement in one area/.test(trackText) && /Daily protein minimum/.test(trackText) && /Cold plunge, sauna/.test(trackText), '');
+  // (1.9.0) Finishers and mobility say how many days a week, and the last row is up to three habits of their own.
+  check('habits page wording: Koda Workout first, Skill work, finisher and mobility days, your own habits',
+    /Koda Workout, Run, Bike/.test(trackText) && /Skill work/.test(trackText) && !/CF skill/i.test(trackText) && /Quick 10 to 15 minute workouts, 1 to 3 days a week/.test(trackText) &&
+    /About 10 minutes of stretching, 2 or 3 days a week/.test(trackText) && /Your own habits/.test(trackText) && /Anything else you want to track\. Add up to 3\./.test(trackText) &&
+    !/Focused improvement in one area/.test(trackText) && /Daily protein minimum/.test(trackText) && /Cold plunge, sauna/.test(trackText), trackText.replace(/\s+/g, ' ').slice(0, 300));
   const fatLoss = await habitsOn(page);
   check('Fat Loss starts on its recommended habits: nutrition, workout, sleep, protein and Other "8,000+ steps", each marked Recommended',
     yesOf(fatLoss) === 'nutrition,workout,sleep,protein,other' && recOf(fatLoss) === 'nutrition,workout,sleep,protein,other' && fatLoss.other === '8,000+ steps' && /The ones we recommend for Fat Loss start on Yes\. You can change any of them\./.test(fatLoss.lead), JSON.stringify(fatLoss));
@@ -187,13 +247,17 @@ const stayLocal = (route) => {
   check('a new sign-up step opens at the top', scrollY === 0, 'scrollY=' + scrollY);
   const plans = await page.$$eval('[data-act="plan"]', (els) => els.map((e) => e.dataset.plan));
   check('Macros is the second nutrition plan', plans[0] === 'recommended' && plans[1] === 'macros', plans.join(','));
-  const fins = await page.$$eval('[data-act="fin"]', (els) => els.map((e) => e.dataset.val));
-  check('finisher choices are 1, 2 or 3 a week', fins.join(',') === '1,2,3', fins.join(','));
+  // (1.9.0) Finishers and mobility have days, picked on the week's buttons, and mobility its areas.
+  const dayNames = await page.$$eval('#finisherCard .day-btn', (els) => els.map((e) => e.textContent + ':' + e.getAttribute('aria-label')).join(','));
+  const startPicks = await picksOn(page);
+  check('details page: the week in buttons (Mon to Sun, full names for screen readers), finishers on Mon and Wed, mobility on Tue and Thu with no area picked yet, one health line',
+    dayNames === 'Mon:Monday,Tue:Tuesday,Wed:Wednesday,Thu:Thursday,Fri:Friday,Sat:Saturday,Sun:Sunday' && startPicks.fin === '1,3' && startPicks.areas === '' && startPicks.mob === '2,4' && startPicks.health === 1 &&
+    startPicks.finLines.join('|') === 'Pick 1 to 3 days. Leave a day between finishers if you can.' && startPicks.mobLines.join('|') === 'Pick 1 or 2. Each takes about 10 minutes, so two is about 20.|Pick 2 or 3 days.', JSON.stringify([dayNames, startPicks]));
   check('no Other card on the details page (it moved to the habits page)', !/Your other habits/.test(await page.textContent('.flow-body')));
   await page.click('[data-plan="recommended"]');
-  await page.click('[data-act="fin"][data-val="3"]');
+  await tapPicks(page, 'finisherDays', [5]);
   await page.fill('[data-field="bodyweight"]', '170');
-  await page.fill('[data-field="mobility"]', 'Hips');
+  await tapPicks(page, 'mobilityAreas', ['hips']);
   await page.screenshot({ path: path.join(OUT, '02c-details.png'), fullPage: true });
   await page.click('[data-act="next"]');
   await page.click('[data-act="coach"][data-name="Maggie"]');
@@ -209,7 +273,8 @@ const stayLocal = (route) => {
   check('one tap returns to Review', /#\/join\/review/.test(page.url()), page.url());
   await page.waitForSelector('.review-sec');
   const review = await page.textContent('.flow-body');
-  check('Review: no consent checkbox, the Other habit is listed', (await page.$('input[type="checkbox"]')) === null && !/I understand this is a fitness/.test(review) && /Read 10 pages/.test(review) && /Finishers 3\/week/.test(review));
+  check('Review: no consent checkbox, their own habit, the finisher days and the mobility area and days are listed', (await page.$('input[type="checkbox"]')) === null && !/I understand this is a fitness/.test(review) && /Read 10 pages/.test(review) &&
+    /Finishers: Mon, Wed, Fri/.test(review) && /Mobility: Hips and quads \(Tue, Thu\)/.test(review), review.replace(/\s+/g, ' ').slice(0, 400));
   await page.screenshot({ path: path.join(OUT, '02d-review.png'), fullPage: true });
   await page.click('[data-act="next"]');
   await page.waitForSelector('#sheet', { timeout: 15000 });
@@ -313,36 +378,56 @@ const stayLocal = (route) => {
   check('fresh data unlocks it', !/Updating to today/.test(after));
   await ctx.close();
 
-  // ---------------------------------------------------------------- finishers on the last day of a week
-  // Sunday Jan 24 (Day 14), goal 2 a week, one finisher logged Friday: the app and the sheet must agree.
+  // ---------------------------------------------------------------- finishers on their own days (1.9.0)
+  // Until 1.9.0 finishers were a weekly goal, and the ones missed counted against Sunday. Now they're on
+  // the days picked, like any other habit (Kevin, 12/10/2026: "They should be able to pick how many days
+  // per week they'd like to do and what days they will get put on"). Sunday Jan 24 (Day 14): someone signed
+  // up from a page that only knew "2 a week" (so Mon and Wed, the usual two), who did one on Friday anyway.
   await get('/dev/time?set=' + encodeURIComponent('2027-01-24T19:00:00-07:00'));
   const api = (body) => fetch(BASE + '/api', { method: 'POST', body: JSON.stringify(Object.assign({ type: 'res27' }, body)) }).then((r) => r.json());
-  const fin = await api({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Fin', last: 'Isher', email: 'fin@koda.test', password: 'koda2027', shirt: 'tee', size: 'M', setup: { goal: 'performance', track: { workout: true, finishers: true }, finishersPerWeek: 2, coaches: [] } });
-  check('finisher tester signs up', fin.ok, fin.error);
+  const fin = await api({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Fin', last: 'Isher', email: 'fin.isher@example.com', password: 'koda2027', shirt: 'tee', size: 'M', setup: { goal: 'performance', track: { workout: true, finishers: true }, finishersPerWeek: 2, coaches: [] } });
+  check('finisher tester signs up (from a page that sends only how many a week): finishers on Mon and Wed, as our pick', fin.ok && fin.me.person.setup.finisherDays.join() === '1,3' && fin.me.person.setup.pickDays === true, fin.error || JSON.stringify(fin.me.person.setup));
   const friday = await api({ action: 'save', token: fin.token, date: '2027-01-22', answers: { video: 1, workout: 1, finisher: 1 } });
-  check('Friday finisher saved', friday.ok, friday.error);
+  check('a finisher done on Friday, not one of their days, is kept', friday.ok && friday.entry.a.finisher === 1 && friday.entry.u.some((u) => u[0] === 'finisher'), friday.error || JSON.stringify(friday.entry));
   const c4 = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const p4 = await c4.newPage();
   p4.on('pageerror', (e) => errors.push(e.message));
-  await p4.goto(BASE + '/dev/as?email=fin%40koda.test&password=koda2027&to=' + encodeURIComponent('#/today'));
+  await p4.goto(BASE + '/dev/as?email=fin.isher%40example.com&password=koda2027&to=' + encodeURIComponent('#/today'));
   await p4.waitForSelector('#checklistCard .ci');
   await wait(600);
   let finText = await p4.textContent('#checklistCard');
-  check('Sunday says the missed finisher counts against today', /Finishers this week: 1 of 2\. The one you missed counts against today’s score/.test(finText), finText.slice(0, 200));
+  check('Sunday has no finisher on its list, and nothing about the week’s finishers', !(await p4.$('[data-act="answer"][data-key="finisher"]')) && !/Finishers this week|counts against today/.test(finText), finText.slice(0, 200));
   await p4.click('[data-act="answer"][data-key="video"][data-val="1"]');
   await p4.click('[data-act="answer"][data-key="workout"][data-val="1"]');
   await wait(1800);
-  let ring = (await p4.textContent('#dayHero .ring .pct')).trim();
-  let sunday = (await get('/dev/rows?tab=Check-ins')).filter((r) => r.Name === 'Fin Isher' && r.Date === '2027-01-24');
-  // video 1 + workout 2 done, plus 1 missed finisher on the list: 3 of 4 = 7.5
-  check('app and sheet agree on Sunday with a missed finisher (7.5)', ring === '7.5' && sunday.length === 1 && Number(sunday[0].Score) === 7.5, ring + ' vs ' + (sunday[0] && sunday[0].Score));
-  await p4.screenshot({ path: path.join(OUT, '05-sunday-missed-finisher.png'), fullPage: true });
-  await p4.click('[data-act="answer"][data-key="finisher"][data-val="1"]');
-  await wait(1800);
-  ring = (await p4.textContent('#dayHero .ring .pct')).trim();
+  const ring = (await p4.textContent('#dayHero .ring .pct')).trim();
   finText = await p4.textContent('#checklistCard');
-  sunday = (await get('/dev/rows?tab=Check-ins')).filter((r) => r.Name === 'Fin Isher' && r.Date === '2027-01-24');
-  check('hitting the weekly goal makes Sunday a 10, in the app and the sheet', ring === '10' && !/Finishers this week/.test(finText) && /Perfect day/.test(finText) && Number(sunday[0].Score) === 10, ring + ' / ' + (sunday[0] && sunday[0].Score));
+  const sunday = (await get('/dev/rows?tab=Check-ins')).filter((r) => r.Name === 'Fin Isher' && r.Date === '2027-01-24');
+  check('nothing counts against Sunday: the video and the workout make it a 10, in the app and the sheet', ring === '10' && /Perfect day/.test(finText) && sunday.length === 1 && Number(sunday[0].Score) === 10, ring + ' vs ' + (sunday[0] && sunday[0].Score));
+  await p4.screenshot({ path: path.join(OUT, '05-sunday-no-finisher.png'), fullPage: true });
+  // Friday's page: just "Finisher" with its Yes (no workout: it wasn't one of their days). Wednesday's:
+  // the 2nd of week 2's two, by name, with its workout to open.
+  await p4.goto(BASE + '/#/day/2027-01-22');
+  await p4.waitForSelector('[data-act="answer"][data-key="finisher"]');
+  const friRow = await p4.evaluate(() => { const li = document.querySelector('[data-act="answer"][data-key="finisher"]').closest('.ci'); return { label: li.querySelector('.ci-label').textContent, yes: !!li.querySelector('.yn-btn.yes.is-on'), open: !!li.querySelector('[data-act="wo-open"], [data-act="wo-load"]') }; });
+  await p4.goto(BASE + '/#/day/2027-01-20');
+  await p4.waitForSelector('[data-act="wo-open"][data-key="finisher"]', { timeout: 15000 });
+  const wedRow = await p4.evaluate(() => { const li = document.querySelector('[data-act="answer"][data-key="finisher"]').closest('.ci'); return { label: li.querySelector('.ci-label').textContent, sub: li.querySelector('.ci-sub').textContent, button: li.querySelector('[data-act="wo-open"]').textContent }; });
+  const wk2 = PROGRAMS.finisherFor('strength', 2, 1, 2); // (Performance: the strength finishers)
+  check('…Friday’s page shows just "Finisher" with its Yes; Wednesday’s shows week 2’s second finisher by name, with "See the workout"',
+    friRow.label === 'Finisher' && friRow.yes && !friRow.open && wedRow.label === 'Finisher: ' + wk2.name && wedRow.sub === wk2.min + ' min · ' + wk2.focus && /See the workout/.test(wedRow.button), JSON.stringify([friRow, wedRow]));
+  // (Review 12/11/2026) Friday's Yes taken back: a finisher there only for its Yes goes with it. The page draws the list
+  // again at once, so its score is the server's without a reload, and nothing says an answer "wasn't kept".
+  await p4.goto(BASE + '/#/day/2027-01-22');
+  await p4.waitForSelector('#checklistCard[data-date="2027-01-22"] [data-act="answer"][data-key="finisher"]');
+  await p4.click('[data-act="answer"][data-key="finisher"][data-val="1"]');
+  await p4.waitForFunction(() => /^Saved$|Your list changed/.test(((document.querySelector('#checklistCard .save-state') || {}).textContent || '').trim()), null, { timeout: 8000 });
+  await wait(300);
+  const friAfter = await p4.evaluate(() => ({ ring: document.querySelector('#dayHero .ring .pct').textContent, done: document.querySelector('#dayHero .hero-stat b').textContent, state: document.querySelector('#checklistCard .save-state').textContent.trim(), finisher: !!document.querySelector('#checklistCard [data-act="answer"][data-key="finisher"]') }));
+  const friServer = (await api({ action: 'me', token: fin.token })).me.history['2027-01-22'];
+  check('…Friday’s Yes taken back: the finisher, there only for its Yes, goes from the page at once; the page’s score is the server’s (no reload) and it says just "Saved"',
+    !friAfter.finisher && Number(friAfter.ring) === friServer.s && friAfter.done === friServer.d + ' of ' + friServer.n && friAfter.state === 'Saved' && !friServer.u.some((u) => u[0] === 'finisher') && friServer.a.finisher === undefined,
+    JSON.stringify([friAfter, friServer.s, friServer.d, friServer.n]));
   await c4.close();
   await get('/dev/time?set=' + encodeURIComponent('2027-01-20T19:30:00-07:00'));
 
@@ -385,8 +470,17 @@ const stayLocal = (route) => {
   // (Its goal is General Health, which starts Other on Yes since 12/7/2026, and protein and hydration
   // since 12/9: Other comes back on, with the habit they typed back then.)
   const oldOther = await habitsOn(p5);
-  check('an old saved sign-up asks again about the optional habits, with "Choose Yes or No" on each (its goal’s Other on, with their own habit)',
-    oldMissing.join(',') === 'skill,mobility,recovery' && needText === 3 && yesOf(oldOther) === 'nutrition,workout,sleep,protein,hydration,finishers,other' && oldOther.other === 'a', oldMissing.join(',') + ' / ' + needText + ' / ' + JSON.stringify(oldOther.h.other) + ' ' + oldOther.other);
+  // (Its two habits of its own come back in two boxes, 1.9.0.)
+  const oldOwn = await p5.$$eval('.own-box input', (els) => els.map((e) => e.value));
+  check('an old saved sign-up asks again about the optional habits, with "Choose Yes or No" on each (its goal’s Other on, with both habits of its own)',
+    oldMissing.join(',') === 'skill,mobility,recovery' && needText === 3 && yesOf(oldOther) === 'nutrition,workout,sleep,protein,hydration,finishers,other' && oldOther.other === 'a' && oldOwn.join('|') === 'a|b', oldMissing.join(',') + ' / ' + needText + ' / ' + JSON.stringify(oldOther.h.other) + ' ' + oldOwn.join('|'));
+  // Its "5 a week" (more than there can be now) turns into the usual days for two; mobility, turned on
+  // now, starts on Tue and Thu with no area picked.
+  for (const [id, v] of [['skill', 0], ['mobility', 1], ['recovery', 0]]) await p5.click(`[data-act="track"][data-id="${id}"][data-val="${v}"]`);
+  await p5.click('[data-act="next"]');
+  await p5.waitForSelector('#finisherCard');
+  const oldPicks = await picksOn(p5);
+  check('…its finishers come back on Mon and Wed, and mobility on Tue and Thu with no area picked', oldPicks.fin === '1,3' && oldPicks.areas === '' && oldPicks.mob === '2,4', JSON.stringify(oldPicks));
   await c5.close();
   // A very narrow phone (or zoomed text): the dates wrap instead of losing the year.
   const c6 = await browser.newContext({ viewport: { width: 300, height: 700 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -1054,7 +1148,7 @@ const stayLocal = (route) => {
   await get('/dev/cell?email=olive.okc%40example.com&col=Team&value=Iron');
   const okcPeople = [];
   for (const n of ['Ada', 'Ben', 'Cal']) okcPeople.push(await signUp('okc', n, n.toLowerCase() + '.okc@example.com', 'Iron'));
-  for (const email of ['demo@koda.test', 'taylor.e2e@example.com', 'fin@koda.test']) await get('/dev/cell?email=' + encodeURIComponent(email) + '&col=Team&value=Iron');
+  for (const email of ['demo@koda.test', 'taylor.e2e@example.com', 'fin.isher@example.com']) await get('/dev/cell?email=' + encodeURIComponent(email) + '&col=Team&value=Iron');
   const tulsaPeople = [await signUp('tulsa', 'Tia', 'tia.tulsa@example.com', ''), await signUp('tulsa', 'Tom', 'tom.tulsa@example.com', '')];
   for (const [i, r] of okcPeople.concat(tulsaPeople).entries()) {
     await api({ action: 'save', token: r.token, date: '2027-01-18', answers: { video: 1, workout: 1, sleep: i % 2, 'nutrition:m1': 1, 'nutrition:m2': 1, 'nutrition:m3': 1 }, patch: true });
@@ -1923,6 +2017,9 @@ const stayLocal = (route) => {
   check('dev world: a beta for the member-price check', (await api({ action: 'adminSetup', key: ADMINKEY, settings: { beta_start: '2026-12-05', beta_days: 7 } })).ok);
   const cbeta = await phone();
   const pb = watch(await cbeta.newPage());
+  // (The phone on the server's date, Dec 6: the app shows the beta only through its last day by the phone's own date, so
+  // on the real clock these checks failed from Dec 12, 2026 on.)
+  await pb.clock.setFixedTime(new Date('2026-12-06T10:00:00-07:00'));
   await pb.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?beta=1&gym=ironview#/'));
   await pb.waitForSelector('[data-type="member"]');
   await pb.click('[data-type="member"]');
@@ -2077,7 +2174,8 @@ const stayLocal = (route) => {
   await pgGoal('health');
   const health4 = await habitsOn(pg);
   check('…so after the reload hydration (never tapped) still follows the goal: on again for General Health', fat4.h.hydration.v === '-' && health4.h.hydration.v === 'Y' && health4.h.skill.v === 'N' && health4.other === 'Lights out by 10', JSON.stringify(health4.h));
-  // Typing over the suggestion, or picking an idea, without tapping Yes: Other is theirs, on Yes.
+  // Typing over the suggestion, or tapping an idea, without tapping Yes: their own habits are theirs, on
+  // Yes. (Since 1.9.0 an idea goes in next to the suggestion, and both are theirs then.)
   await pgStart('Tess', 'tess.goals@example.com');
   await pgGoal('health');
   await pg.fill('[data-field="other.0"]', 'Walk the dog');
@@ -2090,8 +2188,8 @@ const stayLocal = (route) => {
   await pgBack();
   await pgGoal('muscle');
   const coraH = await habitsOn(pg);
-  check('an Other habit typed or picked over the suggestion (no Yes tapped) stays on Yes through a goal without one',
-    tessH.h.other.v === 'Y' && tessH.other === 'Walk the dog' && coraH.h.other.v === 'Y' && coraH.other === 'No alcohol', JSON.stringify({ tess: [tessH.h.other.v, tessH.other], cora: [coraH.h.other.v, coraH.other] }));
+  check('an own habit typed over the suggestion, or an idea tapped next to it (no Yes tapped), stays on Yes through a goal without one',
+    tessH.h.other.v === 'Y' && tessH.own === 'Walk the dog' && coraH.h.other.v === 'Y' && coraH.own === '8,000+ steps|No alcohol', JSON.stringify({ tess: [tessH.h.other.v, tessH.own], cora: [coraH.h.other.v, coraH.own] }));
   // A sign-up saved on a phone by the version before this (no list of answered habits): its answers
   // stay, the unanswered ones take the goal's.
   await pg.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=okc#/'));
@@ -2563,6 +2661,48 @@ const stayLocal = (route) => {
   check('an add-on taken off since the page loaded: "That add-on isn’t offered any more.", its card gone after the fresh data, and focus on the Add-ons title (not lost to the page)',
     gone.toast === 'That add-on isn’t offered any more.' && gone.focus === 'addonsTitle' && gone.cards === 4 && (await reqTab('dana.paylink@example.com')).length === 2, JSON.stringify(gone));
   await c22.close();
+  // (Sixth review 12/11/2026) An add-on asked for while fresh data asked for before it is still on its way (the phone woke
+  // on the Add-ons page): that copy is older than the request, so when it lands after it the request stays on their list.
+  // (It put the list back as it was: the add-on said "Request it" again, and the Profile's row one request fewer.)
+  const c22b = await phone();
+  const p22b = watch(await c22b.newPage());
+  /** The Add-ons page: the add-ons it says were requested, the rows in Your requests, and the add-ons with a Request button. */
+  const askedOn = () => p22b.evaluate(() => ({
+    done: Array.from(document.querySelectorAll('.addon-done')).map((d) => d.dataset.done).join(','), mine: document.querySelectorAll('.addon-reqs .list-row').length,
+    asks: Array.from(document.querySelectorAll('[data-act="addon-ask"]')).map((b) => b.dataset.key).join(','),
+  }));
+  await p22b.goto(asUrl('dana.paylink@example.com', '#/addons'));
+  await p22b.waitForSelector('[data-act="addon-ask"][data-key="open-gym"]');
+  const olderCopy = { first: await askedOn() };
+  const heldOlder = holdReply('me');
+  await p22b.route('**/api', heldOlder.handler);
+  try {
+    await p22b.clock.setFixedTime(new Date(Date.now() + 11 * 60 * 1000));
+    await p22b.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    for (let i = 0; i < 60 && !heldOlder.reached; i++) await wait(50);
+    olderCopy.reached = heldOlder.reached; // (the server has read their list, from before the request)
+    await p22b.click('[data-act="addon-ask"][data-key="open-gym"]');
+    await p22b.click('[data-act="addon-send"][data-key="open-gym"]');
+    await p22b.waitForSelector('.addon-done[data-done="open-gym"]', { timeout: 8000 }).catch(() => {});
+    olderCopy.sent = await askedOn();
+    heldOlder.letGo();
+    for (let i = 0; i < 60 && !heldOlder.delivered; i++) await wait(50);
+    await wait(300);
+    olderCopy.delivered = heldOlder.delivered;
+    olderCopy.after = await askedOn();
+  } finally {
+    heldOlder.letGo();
+    await p22b.unroute('**/api', heldOlder.handler);
+  }
+  await p22b.click('.tabbar a[href="#/profile"]');
+  await p22b.waitForSelector('.list-row[href="#/addons"]');
+  olderCopy.row = await p22b.textContent('.list-row[href="#/addons"]');
+  const danaAll = await reqTab('dana.paylink@example.com');
+  const hasOpenGym = (s) => s.done.split(',').indexOf('open-gym') >= 0 && s.asks.split(',').indexOf('open-gym') < 0;
+  check('an add-on requested while fresh data asked for before it is on its way (the phone woke): that older copy, landing after, leaves it requested (its card, Your requests, the Profile’s Add-ons row)',
+    olderCopy.first.mine === 2 && !hasOpenGym(olderCopy.first) && olderCopy.reached && hasOpenGym(olderCopy.sent) && olderCopy.sent.mine === 3 && olderCopy.delivered &&
+    hasOpenGym(olderCopy.after) && olderCopy.after.mine === 3 && olderCopy.row === 'Add-ons3 requested' && danaAll.length === 3, JSON.stringify([olderCopy, danaAll.length]));
+  await c22b.close();
 
   // (6) A remote spot at Norman (a Pay Link, no Pay Note, no add-ons): nothing to pick, "$99 by
   // PushPress", "Pay $99 in PushPress". The page here was loaded with an add-on Norman has since
@@ -2936,7 +3076,7 @@ const stayLocal = (route) => {
     await p.click('[data-act="next"]');
     await p.waitForSelector('[data-plan="recommended"]');
     await p.click('[data-plan="recommended"]');
-    if ((more || []).includes('mobility')) await p.fill('[data-field="mobility"]', 'Hips');
+    if ((more || []).includes('mobility')) await p.click('[data-act="pick"][data-target="mobilityAreas"][data-val="hips"]');
     if ((more || []).includes('hydration')) await p.fill('[data-field="bodyweight"]', '180');
     for (let i = 0; i < 4 && !(await p.$('.review-sec')); i++) { await p.click('[data-act="next"]'); await wait(250); }
     await p.waitForSelector('.review-sec');
@@ -3161,7 +3301,8 @@ const stayLocal = (route) => {
   await p32.screenshot({ path: path.join(OUT, 'tour-03-day6.png'), fullPage: true });
   check('walkthrough, Day 6: yesterday is left blank, so the Overdue card shows', /Yesterday · Day 5/.test(tour6.overdue) && badge6 === '1', JSON.stringify([tour6.overdue, badge6]));
   await p32.goto(BASE + '/#/leaderboard');
-  await p32.waitForFunction(() => /Team Summit/.test(document.getElementById('main').innerText));
+  // (Their own card says Team Summit before the standings are in: wait for those too.)
+  await p32.waitForFunction(() => /Team Summit/.test(document.getElementById('main').innerText) && !document.querySelector('#main [aria-busy="true"]'));
   const tourBoard = await p32.evaluate(() => document.getElementById('main').innerText.replace(/\s+/g, ' '));
   await p32.screenshot({ path: path.join(OUT, 'tour-04-leaderboard.png'), fullPage: true });
   check('walkthrough: the leaderboard has sample teams and says the scores are samples', /Week 1 of 6 · sample numbers/.test(tourBoard) && /Team Summit · \d(st|nd|rd|th) of 4 teams/.test(tourBoard) && /Team standings/.test(tourBoard), tourBoard.slice(0, 260));
@@ -3194,6 +3335,2543 @@ const stayLocal = (route) => {
   const counts = await api({ action: 'adminSummary', key: ADMINKEY });
   check('…and the totals and charge list leave the walkthrough out', counts.ok && !/film\+tour/.test(JSON.stringify(counts.membersToCharge || [])) && counts.gyms.filter((g) => g.id === 'ironview')[0].people === 0, JSON.stringify([counts.total, counts.membersToCharge]));
   await c32.close();
+  // (Fourth and fifth review 12/11/2026) "Show a day" while a change from an edit page is still saving (its reply slow, the
+  // Back arrow at once): it waits for that save, as it does for check-ins (the list stays up, busy, and the day isn't asked
+  // for yet), ten seconds at most (the page's clock is moved on here). Then it goes to the day and drops that reply, and
+  // nothing waits for it any more: every edit page opens as usual at once, before the reply comes and after it (each said
+  // "Saving your last change…" for good).
+  /** The list of days: its aria-busy while it's up (null: it's gone). */
+  const tourList = (p) => p.evaluate(() => { const l = document.querySelector('#sheet .tour-days'); return l ? l.getAttribute('aria-busy') : null; });
+  /** Whether the day at the top says want (within 8 seconds), the list gone. */
+  const tourOn = (p, want) => p.waitForFunction((want) => !document.getElementById('sheet') && Array.from(document.querySelectorAll('.day-pill, .side-progress .big')).some((e) => e.textContent.trim() === want), want, { timeout: 8000 }).then(() => true, () => false);
+  const c34 = await phone();
+  const p34 = watch(await c34.newPage());
+  await p34.goto(asUrl('film+tour@example.com', '#/profile'));
+  await p34.waitForSelector('a[href="#/edit/goal"]');
+  /** Each edit page in turn, opened as its Profile row does: what it shows within 3 seconds (its heading and buttons, or "waiting"), then Cancel. */
+  const editPages = async (p) => {
+    const seen = [];
+    for (const hash of ['#/edit/goal', '#/edit/track', '#/edit/coaches', '#/edit/shirt', '#/edit/password']) {
+      await p.evaluate((h) => { location.hash = h; }, hash);
+      await p.waitForSelector('.flow-foot [data-act="save-edit"]', { timeout: 3000 }).catch(() => {});
+      seen.push(await p.evaluate(() => location.hash + ' ' + (document.querySelector('.flow-body .edit-wait') ? 'waiting' :
+        ((document.querySelector('.flow-body h1') || {}).textContent || '') + ': ' + Array.from(document.querySelectorAll('.flow-foot button')).map((b) => b.textContent.trim()).join('|'))));
+      await p.click('.flow-foot [data-act="cancel-edit"]');
+      await p.waitForFunction(() => !/^#\/edit\//.test(location.hash), null, { timeout: 3000 }).catch(() => {});
+    }
+    return seen;
+  };
+  const EDIT_PAGES = ['#/edit/goal Your main focus', '#/edit/track Your daily checklist', '#/edit/coaches Your coaches', '#/edit/shirt Your shirt', '#/edit/password Change password'].map((s) => s + ': Cancel|Save').join();
+  await p34.click('a[href="#/edit/goal"]');
+  await p34.click('[data-goal="muscle"]');
+  const tourSave = {};
+  const heldTour = holdReply('setup');
+  let tourAsked = 0;
+  const countTour = (r) => { if (/\/api$/.test(r.url()) && /"action":"tourDay"/.test(r.postData() || '')) tourAsked += 1; };
+  p34.on('request', countTour);
+  await p34.route('**/api', heldTour.handler);
+  try {
+    await p34.click('[data-act="save-edit"]');
+    await p34.click('.flow-head [data-act="cancel-edit"]');
+    await p34.waitForFunction(() => location.hash === '#/profile');
+    await p34.click('button.day-pill');
+    await p34.waitForSelector('.tour-days');
+    await p34.click('[data-act="tour-day"][data-day="2"]');
+    await wait(700);
+    tourSave.waiting = { list: await tourList(p34), asked: tourAsked };
+    await p34.clock.setFixedTime(new Date(Date.now() + 11000)); // (ten seconds on: it stops waiting)
+    tourSave.went = await tourOn(p34, 'Day 2 of 42');
+    tourSave.before = await editPages(p34);
+    tourSave.reached = heldTour.reached;
+    const reply = p34.waitForResponse((r) => /"action":"setup"/.test(r.request().postData() || ''), { timeout: 3000 }).catch(() => {});
+    heldTour.letGo();
+    await reply;
+  } finally {
+    heldTour.letGo();
+    p34.off('request', countTour);
+    await p34.unroute('**/api', heldTour.handler);
+  }
+  await wait(300);
+  tourSave.delivered = heldTour.delivered;
+  tourSave.after = await editPages(p34);
+  await p34.waitForSelector('.day-pill');
+  tourSave.day = await p34.evaluate(() => document.querySelector('.day-pill').textContent.trim());
+  tourSave.asked = tourAsked;
+  check('walkthrough: a goal saving (its reply slow), the Back arrow, then Show a day: it waits for the save (the list busy, the day not asked for), ten seconds at most; then it goes to the day, and every edit page opens as usual at once (no "Saving your last change…"), before the reply comes and after it',
+    tourSave.waiting.list === 'true' && tourSave.waiting.asked === 0 && tourSave.went && tourSave.asked === 1 &&
+    tourSave.reached && tourSave.delivered && tourSave.before.join() === EDIT_PAGES && tourSave.after.join() === EDIT_PAGES && tourSave.day === 'Day 2 of 42', JSON.stringify(tourSave));
+  await c34.close();
+  // (Fifth review 12/11/2026) …a goal saved on a slow connection (the request itself slow on its way), the Back arrow, then
+  // Show a day: it waits for the save, so the server has it before the day is asked for. The day keeps it, the next edit page
+  // shows it, and a habit saved there keeps it. (The day used to be asked for at once and answered from before the save; the
+  // save's own reply was then dropped with the day it was for, and a Save on the next page put the old goal back.)
+  const c35 = await phone();
+  const p35 = watch(await c35.newPage());
+  await p35.goto(asUrl('film+tour@example.com', '#/profile'));
+  await p35.waitForSelector('a[href="#/edit/goal"]');
+  await p35.click('a[href="#/edit/goal"]');
+  await p35.click('[data-goal="performance"]');
+  const tourSlow = {};
+  const slowSave = holdRequest('setup');
+  let slowAsked = 0, savedFirst = null;
+  const countSlow = (r) => { if (/\/api$/.test(r.url()) && /"action":"tourDay"/.test(r.postData() || '')) { slowAsked += 1; if (savedFirst === null) savedFirst = slowSave.delivered; } };
+  p35.on('request', countSlow);
+  await p35.route('**/api', slowSave.handler);
+  try {
+    await p35.click('[data-act="save-edit"]');
+    await p35.click('.flow-head [data-act="cancel-edit"]');
+    await p35.waitForFunction(() => location.hash === '#/profile');
+    await p35.click('button.day-pill');
+    await p35.waitForSelector('.tour-days');
+    await p35.click('[data-act="tour-day"][data-day="3"]');
+    await wait(700);
+    tourSlow.waiting = { held: slowSave.held, list: await tourList(p35), asked: slowAsked };
+    slowSave.letGo();
+    tourSlow.went = await tourOn(p35, 'Day 3 of 42');
+  } finally {
+    slowSave.letGo();
+    p35.off('request', countSlow);
+    await p35.unroute('**/api', slowSave.handler);
+  }
+  tourSlow.savedFirst = savedFirst;
+  await p35.evaluate(() => { location.hash = '#/edit/goal'; });
+  await p35.waitForSelector('.flow-foot [data-act="save-edit"]', { timeout: 3000 }).catch(() => {});
+  tourSlow.goal = await p35.evaluate(() => (document.querySelector('[data-act="goal"][aria-checked="true"]') || { dataset: {} }).dataset.goal || '');
+  await p35.click('.flow-foot [data-act="cancel-edit"]');
+  await p35.evaluate(() => { location.hash = '#/edit/track'; });
+  await p35.waitForSelector('[data-act="track"][data-id="recovery"]', { timeout: 3000 }).catch(() => {});
+  tourSlow.lead = await p35.evaluate(() => (document.querySelector('.flow-body .lead') || {}).textContent || '');
+  if (await p35.$('[data-act="track"][data-id="recovery"]')) {
+    await p35.click('[data-act="track"][data-id="recovery"][data-val="1"]');
+    await p35.click('[data-act="save-edit"]');
+    await p35.waitForFunction(() => location.hash === '#/profile', null, { timeout: 8000 }).catch(() => {});
+  }
+  const tourIn = await api({ action: 'login', email: 'film+tour@example.com', password: 'koda2027' });
+  const tourSetup = (await api({ action: 'me', token: tourIn.token })).me.person.setup;
+  check('walkthrough: a goal saved on a slow connection, the Back arrow, then Show a day: the day is asked for only once the save is in, the next edit page shows the goal saved, and a habit saved there keeps it',
+    tourSlow.waiting.held && tourSlow.waiting.list === 'true' && tourSlow.waiting.asked === 0 && tourSlow.savedFirst === true && tourSlow.went &&
+    tourSlow.goal === 'performance' && /for Performance\.$/.test(tourSlow.lead) && tourSetup.goal === 'performance' && tourSetup.track.recovery === true, JSON.stringify([tourSlow, tourSetup.goal, tourSetup.track]));
+  await c35.close();
+  // (Sixth review 12/11/2026) …while it waits for that save, the list says so ("Saving your last change first…", a status
+  // a screen reader reads) and its Cancel is off. With nothing saving first there's no such line; Cancel is off while
+  // the day loads either way.
+  /** The list of days: its aria-busy, the line under it (and its role), and whether its Cancel is off. */
+  const tourWait = (p) => p.evaluate(() => {
+    const l = document.querySelector('#sheet .tour-days'), note = document.querySelector('#sheet .tour-wait'), cancel = document.querySelector('#sheet [data-act="close-sheet"]');
+    return { list: l ? l.getAttribute('aria-busy') : null, note: note ? note.textContent.trim() : '', role: note ? note.getAttribute('role') : '', cancelOff: !!cancel && cancel.disabled };
+  });
+  const c36 = await phone();
+  const p36 = watch(await c36.newPage());
+  await p36.goto(asUrl('film+tour@example.com', '#/profile'));
+  await p36.waitForSelector('a[href="#/edit/goal"]');
+  await p36.click('a[href="#/edit/goal"]');
+  await p36.click('[data-goal="health"]');
+  const firstSave = {};
+  const heldFirst = holdReply('setup');
+  await p36.route('**/api', heldFirst.handler);
+  try {
+    await p36.click('[data-act="save-edit"]');
+    await p36.click('.flow-head [data-act="cancel-edit"]');
+    await p36.waitForFunction(() => location.hash === '#/profile');
+    await p36.click('button.day-pill');
+    await p36.waitForSelector('.tour-days');
+    await p36.click('[data-act="tour-day"][data-day="2"]');
+    await p36.waitForSelector('#sheet .tour-wait', { timeout: 3000 }).catch(() => {});
+    firstSave.waiting = await tourWait(p36);
+    heldFirst.letGo();
+    firstSave.went = await tourOn(p36, 'Day 2 of 42');
+  } finally {
+    heldFirst.letGo();
+    await p36.unroute('**/api', heldFirst.handler);
+  }
+  const heldDay = holdRequest('tourDay');
+  await p36.route('**/api', heldDay.handler);
+  try {
+    await p36.click('button.day-pill');
+    await p36.waitForSelector('.tour-days');
+    await p36.click('[data-act="tour-day"][data-day="4"]');
+    for (let i = 0; i < 60 && !heldDay.held; i++) await wait(50);
+    firstSave.plain = await tourWait(p36);
+    heldDay.letGo();
+    firstSave.went2 = await tourOn(p36, 'Day 4 of 42');
+  } finally {
+    heldDay.letGo();
+    await p36.unroute('**/api', heldDay.handler);
+  }
+  check('walkthrough: Show a day while a change saves first says so under the list ("Saving your last change first…", role status), its Cancel off, then goes to the day; with nothing saving first there’s no such line, and Cancel is off while the day loads',
+    firstSave.waiting.list === 'true' && firstSave.waiting.note === 'Saving your last change first…' && firstSave.waiting.role === 'status' && firstSave.waiting.cancelOff && firstSave.went &&
+    heldDay.held && firstSave.plain.list === 'true' && firstSave.plain.note === '' && firstSave.plain.cancelOff && firstSave.went2, JSON.stringify(firstSave));
+  await c36.close();
+  // (Sixth review 12/11/2026) Show a day whose answer comes after fresh data the phone asked for meanwhile (it woke), read
+  // once the day had changed: that copy is newer by the server's clock, but Show a day's answer still goes in, so the days
+  // before have their sample answers. (Left out as the older copy, they were empty: Show a day clears them for the new day's.)
+  const c37 = await phone();
+  const p37 = watch(await c37.newPage());
+  await p37.goto(asUrl('film+tour@example.com', '#/today'));
+  await p37.waitForSelector('button.day-pill');
+  const forced = {};
+  const heldShow = holdReply('tourDay');
+  await p37.route('**/api', heldShow.handler);
+  try {
+    await p37.click('button.day-pill');
+    await p37.waitForSelector('.tour-days');
+    await p37.click('[data-act="tour-day"][data-day="5"]');
+    for (let i = 0; i < 60 && !heldShow.reached; i++) await wait(50);
+    forced.reached = heldShow.reached; // (the server is on Day 5 now; the page hasn't heard yet)
+    const woke = p37.waitForResponse((r) => /"action":"me"/.test(r.request().postData() || ''), { timeout: 5000 }).then((r) => r.json()).catch(() => null);
+    await p37.clock.setFixedTime(new Date(Date.now() + 11 * 60 * 1000));
+    await p37.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    const wokeMe = await woke;
+    forced.wokeDay = wokeMe && wokeMe.me ? wokeMe.me.program.tour : null;
+    await wait(300);
+    forced.before = heldShow.delivered;
+    heldShow.letGo();
+    forced.went = await tourOn(p37, 'Day 5 of 42');
+  } finally {
+    heldShow.letGo();
+    await p37.unroute('**/api', heldShow.handler);
+  }
+  await wait(300);
+  forced.day = await todayOn(p37);
+  forced.hash = await p37.evaluate(() => location.hash);
+  check('walkthrough: Show a day answered after fresh data the phone asked for meanwhile, read once the day had changed: it still lands on the new day as Show a day sent it, the days before with their sample answers',
+    forced.reached && forced.wokeDay === 5 && !forced.before && forced.went && forced.hash === '#/today' && /^xxxx/.test(forced.day.week) && !forced.day.overdue, JSON.stringify(forced));
+  await c37.close();
+  }
+  // ---------------------------------------------------------------- finishers, mobility and own habits (1.9.0, 12/10/2026)
+  // Kevin, 12/10/2026: "They should be able to pick how many days per week they'd like to do and what days they will
+  // get put on. same with mobility work", "For mobility people should be able to choose more than 1", and "let's make
+  // it so people can pick multiple of their own additional habits". The workouts come from assets/programs.js (PROGRAMS).
+  {
+  await get('/dev/reset?at=' + encodeURIComponent('2026-12-11T10:00:00-07:00'));
+  const at = (iso) => get('/dev/time?set=' + encodeURIComponent(iso));
+  const P = PROGRAMS;
+  // A copy of someone's data saved on a phone by app 1.8.0 with backend 1.13.0 (a real one, made by the app as it was
+  // before 1.9.0, 12/11/2026; trimmed to what the page reads from it: its days and settings come from the server here).
+  const OLD_COPY = {"person":{"id":"RESVR9M","first":"Saved","last":"Looker","email":"saved.look@example.com","type":"Member","payment":"","paid":null,"payState":"none","price":0,"spouse":"","spouseApplied":false,"shirt":"tee","size":"M","coach":"","team":"","gym":"ironview","dailyEmail":true,"setup":{"goal":"fatloss","track":{"nutrition":true,"workout":true,"sleep":true,"protein":false,"hydration":false,"finishers":true,"skill":false,"mobility":true,"recovery":false,"other":true},"plan":"recommended","planOther":"","macros":null,"sleepHours":7,"proteinG":0,"hydrationOz":0,"finishersPerWeek":2,"skill":"","mobility":"Hips and ankles","other":["No alcohol"],"coaches":[]},"askToCoach":false,"addOns":[]},"program":{"start":"2027-01-11","end":"2027-02-21","length":42,"today":"2027-01-20","dayNumber":10,"phase":"during","week":2,"editFrom":"2027-01-18","editTo":"2027-01-20","preview":false,"beta":false},"history":{"2027-01-11":{"a":{"video":1,"workout":1,"finisher":1,"mobility":1},"u":[["video",1,0],["nutrition:m1",1,0],["nutrition:m2",1,0],["nutrition:m3",1,0],["nutrition:snack",1,0],["workout",2,0],["sleep",2,0],["finisher",1,1,2],["mobility",1,0],["other1",1,0],["bonus",1,2]],"d":3,"n":6,"s":4.2,"b":0,"p":4.2,"e":5,"m":12,"f":0,"t":1799712000000},"2027-01-13":{"a":{"video":1,"workout":1,"other1":1},"u":[["video",1,0],["nutrition:m1",1,0],["nutrition:m2",1,0],["nutrition:m3",1,0],["nutrition:snack",1,0],["workout",2,0],["sleep",2,0],["finisher",1,1,2],["mobility",1,0],["other1",1,0],["bonus",1,2]],"d":3,"n":6,"s":3.6,"b":0,"p":3.6,"e":4,"m":11,"f":0,"t":1799884800000},"2027-01-15":{"a":{"video":1,"workout":1,"other1":1},"u":[["video",1,0],["nutrition:m1",1,0],["nutrition:m2",1,0],["nutrition:m3",1,0],["nutrition:snack",1,0],["workout",2,0],["sleep",2,0],["finisher",1,1,2],["mobility",1,0],["other1",1,0]],"d":3,"n":6,"s":3.6,"b":0,"p":3.6,"e":4,"m":11,"f":0,"t":1800057600000},"2027-01-17":{"a":{"video":1,"workout":1,"other1":1},"u":[["video",1,0],["nutrition:m1",1,0],["nutrition:m2",1,0],["nutrition:m3",1,0],["nutrition:snack",1,0],["workout",2,0],["sleep",2,0],["finisher",1,1,2],["mobility",1,0],["other1",1,0],["bonus",1,2]],"d":3,"n":6,"s":3.3,"b":0,"p":3.3,"e":4,"m":12,"f":1,"t":1800230400000},"2027-01-20":{"a":{"video":1,"finisher":1},"u":[["video",1,0],["nutrition:m1",1,0],["nutrition:m2",1,0],["nutrition:m3",1,0],["nutrition:snack",1,0],["workout",2,0],["sleep",2,0],["finisher",1,1,2],["mobility",1,0],["other1",1,0]],"d":1,"n":6,"s":1.7,"b":0,"p":1.7,"e":2,"m":12,"f":0,"t":1800489600000}},"checklists":{"2027-01-18":[{"id":"video","label":"Watched the daily video","sub":"Build Your Plate by Hand","icon":"play","units":[["video",1,0]]},{"id":"nutrition","label":"Followed my nutrition plan","sub":"Resolutions Recommended Plan","icon":"plate","kind":"meals","units":[["nutrition:m1",1,0,"Breakfast"],["nutrition:m2",1,0,"Lunch"],["nutrition:m3",1,0,"Dinner"],["nutrition:snack",1,0,"Snacks or none"]]},{"id":"workout","label":"Daily workout","sub":"Koda Workout, run, bike, swim, walk, hike, sports…","icon":"dumbbell","units":[["workout",2,0]]},{"id":"sleep","label":"Slept 7+ hours","sub":"Time in bed","icon":"moon","units":[["sleep",2,0]]},{"id":"finisher","label":"Finisher workout","sub":"Goal: 2 a week · counts on the days you do one","icon":"bolt","units":[["finisher",1,1,2]]},{"id":"mobility","label":"Mobility","sub":"Hips and ankles","icon":"stretch","units":[["mobility",1,0]]},{"id":"other1","label":"No alcohol","sub":"","icon":"star","units":[["other1",1,0]]}],"2027-01-19":[{"id":"video","label":"Watched the daily video","sub":"Protein First: Your Target and 7 Rules","icon":"play","units":[["video",1,0]]},{"id":"nutrition","label":"Followed my nutrition plan","sub":"Resolutions Recommended Plan","icon":"plate","kind":"meals","units":[["nutrition:m1",1,0,"Breakfast"],["nutrition:m2",1,0,"Lunch"],["nutrition:m3",1,0,"Dinner"],["nutrition:snack",1,0,"Snacks or none"]]},{"id":"workout","label":"Daily workout","sub":"Koda Workout, run, bike, swim, walk, hike, sports…","icon":"dumbbell","units":[["workout",2,0]]},{"id":"sleep","label":"Slept 7+ hours","sub":"Time in bed","icon":"moon","units":[["sleep",2,0]]},{"id":"finisher","label":"Finisher workout","sub":"Goal: 2 a week · counts on the days you do one","icon":"bolt","units":[["finisher",1,1,2]]},{"id":"mobility","label":"Mobility","sub":"Hips and ankles","icon":"stretch","units":[["mobility",1,0]]},{"id":"other1","label":"No alcohol","sub":"","icon":"star","units":[["other1",1,0]]}],"2027-01-20":[{"id":"video","label":"Watched the daily video","sub":"Wig Wednesday: Week 1 Standings","icon":"play","units":[["video",1,0]]},{"id":"nutrition","label":"Followed my nutrition plan","sub":"Resolutions Recommended Plan","icon":"plate","kind":"meals","units":[["nutrition:m1",1,0,"Breakfast"],["nutrition:m2",1,0,"Lunch"],["nutrition:m3",1,0,"Dinner"],["nutrition:snack",1,0,"Snacks or none"]]},{"id":"workout","label":"Daily workout","sub":"Koda Workout, run, bike, swim, walk, hike, sports…","icon":"dumbbell","units":[["workout",2,0]]},{"id":"sleep","label":"Slept 7+ hours","sub":"Time in bed","icon":"moon","units":[["sleep",2,0]]},{"id":"finisher","label":"Finisher workout","sub":"Goal: 2 a week · counts on the days you do one","icon":"bolt","units":[["finisher",1,1,2]]},{"id":"mobility","label":"Mobility","sub":"Hips and ankles","icon":"stretch","units":[["mobility",1,0]]},{"id":"other1","label":"No alcohol","sub":"","icon":"star","units":[["other1",1,0]]}]},"totals":{"points":16.4,"days":5}};
+  // …and a sign-up left half-done on a phone by that app (3 finishers a week, the mobility words, one habit of its own).
+  const OLD_DRAFT = {"gym":"ironview","memberType":"member","payment":"","first":"Draft","last":"Old","email":"draft.old@example.com","shirt":"tee","size":"M","spouse":false,"spouseName":"","goal":"fatloss","track":{"nutrition":true,"workout":true,"sleep":true,"protein":false,"hydration":false,"finishers":true,"skill":false,"mobility":true,"recovery":false,"other":true},"touched":{"hydration":true,"protein":true,"finishers":true,"skill":true,"mobility":true,"recovery":true,"otherText":true,"other":true},"plan":"recommended","planOther":"","macros":{"protein":"","carbs":"","fat":"","calories":"","wantHelp":false},"sleepHours":7,"proteinG":"","bodyweight":"","hydrationOz":"","hydrationMode":"weight","finishersPerWeek":3,"skill":"","mobility":"Hips and ankles","other":["Read 10 pages"],"coaches":[],"addOns":[],"sawBeta":false};
+  const tokenOf = async (email) => (await api({ action: 'login', email, password: 'koda2027' })).token;
+  const setupFor = async (token) => (await api({ action: 'me', token })).me.person.setup;
+  /** A change to someone's setup made on "another phone" (the API), starting from what the server has. */
+  const changeSetup = async (token, more) => {
+    const s = await setupFor(token);
+    const words = s.own.map((h) => h.text);
+    const r = await api({ action: 'setup', token, setup: Object.assign({}, s, { own: words, other: words }, more) });
+    if (!r.ok) throw new Error('changeSetup: ' + r.error);
+    return r;
+  };
+  const tiny = (scheme) => browser.newContext({ viewport: { width: 320, height: 640 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: scheme || 'light' });
+  /** Their own habits on the habits page: the boxes, the notes under them, the Add button, the line at three ("!": the warning color), the ideas on, each remove button's size, and what has focus. */
+  const ownOn = (p) => p.evaluate(() => {
+    const line = document.querySelector('.track-more .pick-line'), el = document.activeElement || {};
+    return {
+      boxes: Array.from(document.querySelectorAll('.own-box input')).map((i) => i.value),
+      same: Array.from(document.querySelectorAll('.own-same')).map((s) => s.textContent).filter(Boolean),
+      add: !!document.querySelector('[data-act="own-add"]'),
+      line: line ? (line.classList.contains('is-over') ? '!' : '') + line.textContent : '',
+      ideas: Array.from(document.querySelectorAll('[data-act="idea"][data-target="other"][aria-pressed="true"]')).map((c) => c.dataset.val),
+      removes: Array.from(document.querySelectorAll('[data-act="own-remove"]')).map((b) => Math.round(Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height))),
+      focus: el.id || (el.dataset && el.dataset.act) || '',
+    };
+  });
+  /** How far the page runs past the screen's right edge (0 or less: no sideways scroll). */
+  const sideways = (p) => p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  /** This feature's buttons under 44px tall and its words under 13px, as the page is now. */
+  const tooSmall = (p) => p.evaluate(() => {
+    const shown = (e) => !!e.offsetParent;
+    const buttons = Array.from(document.querySelectorAll('.pick-btn, .own-x, .own-add, .idea-chips .chip, .wo-btn, .wo-place button, .wo-videos a, .pick-days .btn')).filter(shown)
+      .filter((b) => b.getBoundingClientRect().height < 44).map((b) => b.className + ' ' + Math.round(b.getBoundingClientRect().height) + 'px');
+    const words = Array.from(document.querySelectorAll('.pick-label, .pick-btn, .pick-line, .health-line, .own-same, .pick-days p, .save-state.is-changed, .wo-note, .wo-format, .wo-small, .wo-moves li, .wo-line, .wo-session, .wo-dose, .wo-videos a, .wo-area h4, .wo-drill h5')).filter(shown)
+      .filter((e) => parseFloat(getComputedStyle(e).fontSize) < 13).map((e) => e.className + ' ' + getComputedStyle(e).fontSize);
+    return buttons.concat(words);
+  });
+  /** The week's day buttons in a card: all in one row, on screen and 44px tall. */
+  const dayRow = (p, card) => p.evaluate((card) => {
+    const r = Array.from(document.querySelectorAll(card + ' .day-btn')).map((b) => b.getBoundingClientRect());
+    return r.length === 7 && new Set(r.map((x) => Math.round(x.top))).size === 1 && r.every((x) => x.left >= 0 && x.right <= window.innerWidth && x.height >= 44);
+  }, card);
+  /** A checklist row by its key, with its workout as shown (null when it isn't on the list). */
+  const rowOf = (p, key) => p.evaluate((key) => {
+    const btn = document.querySelector('#checklistCard [data-act="answer"][data-key="' + key + '"]');
+    if (!btn) return null;
+    const li = btn.closest('.ci'), open = li.querySelector('[data-act="wo-open"]:not([data-val="end"])'), load = li.querySelector('[data-act="wo-load"]'), wo = li.querySelector('.wo');
+    const all = (sel) => (wo ? Array.from(wo.querySelectorAll(sel)).map((e) => e.textContent.replace(/\u00a0/g, ' ').trim()) : []);
+    const place = wo && wo.querySelector('[data-act="wo-place"][aria-pressed="true"]');
+    return {
+      label: li.querySelector('.ci-label').textContent, sub: (li.querySelector('.ci-sub') || {}).textContent || '', done: li.classList.contains('is-done'),
+      button: open ? open.textContent.trim() : load ? load.textContent.trim() : '', expanded: open ? open.getAttribute('aria-expanded') : null,
+      buttonH: open ? Math.round(open.getBoundingClientRect().height) : 0, open: !!wo, place: place ? place.textContent : '',
+      notes: all('.wo-note'), small: all('.wo-small'), format: all('.wo-format').join(''), moves: all('.wo-moves li'), rest: all('.wo-moves li.is-rest'),
+      lines: all('.wo-line'), areas: all('.wo-area h4'), sessions: all('.wo-session'), drills: all('.wo-drill h5'),
+      videos: wo ? Array.from(wo.querySelectorAll('.wo-videos a')).map((a) => [a.textContent.replace(/^Video: /, ''), a.getAttribute('href'), a.getAttribute('target')]) : [],
+      order: wo ? Array.from(wo.children).map((e) => e.classList[0] || e.tagName.toLowerCase()) : [],
+    };
+  }, key);
+  /** Today or a day's page, once it's that day's list (the page shows the copy it saved first). */
+  const dayOn = (p, date) => p.waitForSelector('#checklistCard[data-date="' + date + '"]', { timeout: 15000 });
+  /** Once a row's workout has loaded (its button says See …). */
+  const loaded = (p, key) => p.waitForSelector('#checklistCard [data-act="wo-open"][data-key="' + key + '"]', { timeout: 15000 });
+  const saved = (p) => p.waitForFunction(() => /^Saved$/.test(((document.querySelector('#checklistCard .save-state') || {}).textContent || '').trim()), null, { timeout: 8000 });
+  /** The Profile's rows that open something: { their label: [what they say, where they go] }. */
+  const profileRows = (p) => p.evaluate(() => {
+    const o = {};
+    document.querySelectorAll('#main a.list-row').forEach((a) => { const m = a.querySelector('.meta'), t = a.querySelector('.title'); if (m && t) o[m.textContent] = [t.textContent, a.getAttribute('href')]; });
+    return o;
+  });
+  /** The Profile's "Finisher and mobility days" row opens the days page, which then goes back to the Profile (review 12/11/2026). */
+  const DAYS_ROW_HREF = '#/edit/days?from=profile';
+
+  // (1) The new pieces' colors at every gym, light and dark: words read at 4.5:1 or better on what's behind
+  // them (3:1 when big), and a picked day or area shows against the card (fill or edge at 3:1), as in (1) above.
+  const INK_HTML = '<section class="card card-pad detail-card"><h3>Finishers</h3><div class="pick-label" data-ink="pick label">Which days?</div>' +
+    '<div class="day-row"><button class="pick-btn day-btn is-on" data-ink="picked day" data-edge="picked day">Mon</button><button class="pick-btn day-btn" data-ink="day">Tue</button></div>' +
+    '<div class="area-grid"><button class="pick-btn area-btn is-on" data-ink="picked area" data-edge="picked area">Hips and quads</button><button class="pick-btn area-btn" data-ink="area">Hamstrings</button></div>' +
+    '<p class="pick-line" data-ink="help line">Pick 2 or 3 days.</p><p class="pick-line is-over" data-ink="help line past the most">Pick 2 or 3 days.</p>' +
+    '<div class="field own-box"><span class="hint own-same" data-ink="repeat note">You already have this one, so it counts once.</span></div></section>' +
+    '<p class="health-line"><span data-ink="health line">Ask your doctor first.</span></p>' +
+    '<section class="card card-pad pick-days"><h3 data-ink="pick-days title">Pick your days</h3><p data-ink="pick-days words">Finishers now have their own days.</p></section>' +
+    '<section class="card"><div class="card-head"><h3>Your checklist</h3><span class="save-state is-changed"><span class="dot"></span><span data-ink="list changed">Your list changed, so one answer wasn’t kept.</span></span></div>' +
+    '<ul class="checklist"><li class="ci"><span class="ci-icon"></span><div><div class="ci-label">Finisher: Press and row</div><div class="ci-sub">15 min · Chest and back</div></div><div class="yn"></div>' +
+    '<div class="ci-wide"><button class="btn btn-secondary btn-block wo-btn" data-ink="workout button">Hide</button><div class="wo">' +
+    '<div class="seg wo-place"><button class="is-on" data-ink="place picked">At the gym</button><button data-ink="place">At home</button></div>' +
+    '<p class="wo-note" data-ink="note">Do your tester first.</p><p class="wo-format" data-ink="format">Every 3:00 for 5 rounds</p><p class="wo-small" data-ink="small line">Warm up first.</p>' +
+    '<ul class="wo-moves"><li data-ink="move">8–10 heavy dumbbell bench presses</li><li class="is-rest" data-ink="rest">Rest until the next round</li></ul>' +
+    '<p class="wo-line" data-ink="how line"><b>How:</b> Pick weights.</p><div class="wo-videos"><a href="#" data-ink="video link">Bench press</a></div>' +
+    '<section class="wo-area"><h4 data-ink="area name">Hips and quads</h4><p class="wo-session" data-ink="session">Roll and open · 10 min</p><div class="wo-drill"><h5 data-ink="drill">Foam roll</h5>' +
+    '<p class="wo-dose" data-ink="dose">90 seconds each leg</p><p class="wo-line wo-caution"><span data-ink="caution">Ease off if it pinches.</span></p></div></section></div></div></li></ul></section>';
+  for (const scheme of ['light', 'dark']) {
+    const cc = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: scheme });
+    const pc = watch(await cc.newPage());
+    const low = [];
+    for (const g of CONTENT.gyms) {
+      await pc.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=' + g.id + '#/'));
+      await pc.waitForSelector('.l-hero');
+      const found = await pc.evaluate((html) => {
+        const box = document.createElement('div');
+        box.className = 'container';
+        box.innerHTML = html;
+        document.body.appendChild(box);
+        const parse = (s) => { const m = String(s).match(/[\d.]+/g) || ['0', '0', '0']; return { r: +m[0], g: +m[1], b: +m[2], a: m.length > 3 ? +m[3] : 1 }; };
+        const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 });
+        const behind = (el) => {
+          const layers = [];
+          for (let e = el; e; e = e.parentElement) { const c = parse(getComputedStyle(e).backgroundColor); if (c.a > 0) { layers.push(c); if (c.a >= 1) break; } }
+          let out = { r: 255, g: 255, b: 255, a: 1 };
+          for (let i = layers.length - 1; i >= 0; i--) out = over(layers[i], out);
+          return out;
+        };
+        const lum = (c) => { const ch = [c.r, c.g, c.b].map((x) => x / 255).map((x) => (x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4))); return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]; };
+        const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+        const out = [];
+        box.querySelectorAll('[data-ink]').forEach((el) => {
+          const cs = getComputedStyle(el), bg = behind(el), size = parseFloat(cs.fontSize);
+          const need = size >= 24 || (Number(cs.fontWeight) >= 700 && size >= 18.66) ? 3 : 4.5;
+          const r = ratio(over(parse(cs.color), bg), bg);
+          if (!(r >= need)) out.push(el.dataset.ink + ' ' + r.toFixed(2));
+        });
+        box.querySelectorAll('[data-edge]').forEach((el) => {
+          const cs = getComputedStyle(el), card = behind(el.parentElement);
+          const best = Math.max(ratio(over(parse(cs.backgroundColor), card), card), ratio(over(parse(cs.borderTopColor), card), card));
+          if (!(best >= 3)) out.push(el.dataset.edge + ' fill or edge ' + best.toFixed(2));
+        });
+        box.remove();
+        return out;
+      }, INK_HTML);
+      found.forEach((x) => low.push(g.id + ' ' + x));
+    }
+    check('days, areas, own habits and the workouts (' + scheme + '): their words read at 4.5:1 or better at all six gyms (3:1 when big), and a picked day or area shows against the card', low.length === 0, low.slice(0, 8).join(' | '));
+    await cc.close();
+  }
+
+  // (2) A sign-up with three habits of their own, finishers on two days, and two mobility areas on three days.
+  const c40 = await phone();
+  const p40 = watch(await c40.newPage());
+  await p40.goto(BASE + '/dev/blank?to=' + encodeURIComponent('#/'));
+  await p40.waitForSelector('[data-type="member"]');
+  await p40.click('[data-type="member"]');
+  await gymStep(p40, 'ironview');
+  await p40.waitForSelector('[data-field="first"]');
+  await p40.fill('[data-field="first"]', 'Pat');
+  await p40.fill('[data-field="last"]', 'Picks');
+  await p40.fill('[data-field="email"]', 'pat.picks@example.com');
+  await p40.fill('[data-field="password"]', 'koda2027');
+  await p40.click('[data-shirt="tee"]');
+  await p40.click('[data-size="M"]');
+  await p40.click('[data-act="next"]');
+  await p40.waitForSelector('[data-goal="fatloss"]');
+  await p40.click('[data-goal="fatloss"]');
+  await p40.click('[data-act="next"]');
+  await p40.waitForSelector('[data-act="track"]');
+  for (const [id, v] of [['hydration', 0], ['finishers', 1], ['skill', 0], ['mobility', 1], ['recovery', 0]]) await p40.click(`[data-act="track"][data-id="${id}"][data-val="${v}"]`);
+  const own1 = await ownOn(p40);
+  await p40.click('[data-act="idea"][data-target="other"][data-val="No alcohol"]');
+  const own2 = await ownOn(p40);
+  check('own habits: Fat Loss’s "8,000+ steps" in the first box; a tapped idea goes in a box of its own, each box with a 44px remove button, and "Add another habit" under them',
+    own1.boxes.join('|') === '8,000+ steps' && own1.add && own1.removes.length === 0 && own2.boxes.join('|') === '8,000+ steps|No alcohol' && own2.ideas.join('|') === 'No alcohol|8,000+ steps' &&
+    own2.removes.length === 2 && own2.removes.every((n) => n >= 44) && own2.add, JSON.stringify([own1, own2]));
+  // (Review 12/11/2026: a shorter label over the ideas.)
+  const ideaLabels = await p40.$$eval('.idea-label', (els) => els.map((e) => [e.textContent, e.nextElementSibling ? e.nextElementSibling.className : '']));
+  check('own habits: the ideas under them are labelled "Ideas: tap to add or remove."', ideaLabels.length === 1 && ideaLabels[0][0] === 'Ideas: tap to add or remove.' && /idea-chips/.test(ideaLabels[0][1]), JSON.stringify(ideaLabels));
+  await p40.click('[data-act="own-add"]');
+  await p40.waitForSelector('#own2');
+  const own3 = await ownOn(p40);
+  await p40.locator('#own2').pressSequentially('no  ALCOHOL');
+  const own4 = await ownOn(p40);
+  await p40.fill('#own2', 'Read 10 pages');
+  const own5 = await ownOn(p40);
+  check('"Add another habit" opens a third box with the cursor in it (and goes: three is the most); one typed again says so nicely, and the note goes when it’s changed',
+    own3.boxes.join('|') === '8,000+ steps|No alcohol|' && own3.focus === 'own2' && !own3.add && own4.same.join('|') === 'You already have this one, so it counts once.' && own5.same.length === 0, JSON.stringify([own3, own4, own5]));
+  const fourth = CONTENT.otherIdeas.find((x) => !['8,000+ steps', 'No alcohol', 'Read 10 pages'].includes(x));
+  await p40.click(`[data-act="idea"][data-target="other"][data-val="${fourth}"]`);
+  const own6 = await ownOn(p40);
+  check('a fourth habit tapped changes nothing: the line under them turns to the warning color',
+    own6.boxes.join('|') === '8,000+ steps|No alcohol|Read 10 pages' && own6.line === '!That’s three, the most you can add. Take one off to add another.' && !own6.ideas.includes(fourth), JSON.stringify(own6));
+  await p40.click('[data-act="own-remove"][data-i="1"]');
+  const own7 = await ownOn(p40);
+  await p40.click('[data-act="idea"][data-target="other"][data-val="No alcohol"]');
+  const own8 = await ownOn(p40);
+  check('taking one off moves the rest up and brings back "Add another habit" (focus on it); an idea then fills the free place',
+    own7.boxes.join('|') === '8,000+ steps|Read 10 pages' && own7.add && own7.focus === 'own-add' && own8.boxes.join('|') === '8,000+ steps|Read 10 pages|No alcohol' && own8.line === 'That’s three, the most you can add. Take one off to add another.', JSON.stringify([own7, own8]));
+  await p40.screenshot({ path: path.join(OUT, 'picks-01-own-habits.png'), fullPage: true });
+  // Typed three, then a reload, then a new goal: all three stay.
+  await p40.reload();
+  await p40.waitForSelector('.own-box');
+  const own9 = await ownOn(p40);
+  await p40.click('[data-act="back"]');
+  await p40.waitForSelector('[data-goal="muscle"]');
+  await p40.click('[data-goal="muscle"]');
+  await p40.click('[data-act="next"]');
+  await p40.waitForSelector('.own-box');
+  const own10 = await ownOn(p40);
+  const habits10 = await habitsOn(p40);
+  check('…the three stay through a reload and a new goal (Muscle Gain, with no habit of its own to suggest)',
+    own9.boxes.join('|') === own8.boxes.join('|') && own10.boxes.join('|') === own8.boxes.join('|') && habits10.h.other.v === 'Y' && yesOf(habits10) === 'nutrition,workout,sleep,protein,finishers,mobility,other', JSON.stringify([own9.boxes, own10.boxes, habits10.h]));
+  await p40.click('[data-act="next"]');
+  await p40.waitForSelector('#finisherCard');
+  await p40.click('[data-plan="recommended"]');
+  await p40.fill('[data-field="proteinG"]', '150');
+  // Nothing picked where it has to be: no finisher day, no area, one mobility day.
+  await tapPicks(p40, 'finisherDays', [1, 3]);
+  await tapPicks(p40, 'mobilityDays', [2]);
+  await p40.click('[data-act="next"]');
+  await wait(300);
+  const short = await picksOn(p40);
+  check('Continue with no finisher day, no area and one mobility day: each says what it needs, and the page stays',
+    /#\/join\/details$/.test(p40.url()) && short.fin === '' && short.finLines.join('|') === 'Pick 1 to 3 days for your finishers.' && short.mobLines.join('|') === 'Pick what you want to loosen up.|Pick 2 or 3 days for your mobility.', JSON.stringify(short));
+  await tapPicks(p40, 'finisherDays', [1, 3, 5, 6]);
+  const finOver = await picksOn(p40);
+  await tapPicks(p40, 'finisherDays', [3, 5, 4]);
+  await tapPicks(p40, 'mobilityAreas', ['hips', 'shoulders', 'ankles']);
+  const areaOver = await picksOn(p40);
+  await tapPicks(p40, 'mobilityDays', [2, 6, 7]);
+  const dayOver = await picksOn(p40);
+  // (Review 12/11/2026: the line says why the tap did nothing, in the warning color; the next tap puts the usual words back.)
+  check('a tap past the most changes nothing, and the line under it says so in the warning color ("That’s 3 days, the most. Tap one off to pick another."): a 4th finisher day, a 3rd area, a 4th mobility day; the next tap puts the usual line back',
+    finOver.fin === '1,3,5' && finOver.finLines.join('|') === '!That’s 3 days, the most. Tap one off to pick another.' &&
+    areaOver.areas === 'shoulders,hips' && areaOver.mobLines[0] === '!That’s 2 areas, the most. Tap one off to pick another.' && areaOver.finLines.join('|') === 'Pick 1 to 3 days. Leave a day between finishers if you can.' &&
+    dayOver.fin === '1,4' && dayOver.mob === '2,4,6' && dayOver.mobLines.join('|') === 'Pick 1 or 2. Each takes about 10 minutes, so two is about 20.|!That’s 3 days, the most. Tap one off to pick another.', JSON.stringify([finOver, areaOver, dayOver]));
+  const detailsLook = [await sideways(p40), await tooSmall(p40), await dayRow(p40, '#finisherCard'), await dayRow(p40, '#mobilityCard'), (await picksOn(p40)).health];
+  await p40.screenshot({ path: path.join(OUT, 'picks-02-details.png'), fullPage: true });
+  check('…the details page on a phone: nothing sideways, the days in one row of 44px buttons, nothing too small, and the health line once', detailsLook[0] <= 0 && detailsLook[1].length === 0 && detailsLook[2] && detailsLook[3] && detailsLook[4] === 1, JSON.stringify(detailsLook));
+  for (let i = 0; i < 4 && !(await p40.$('.review-sec')); i++) { await p40.click('[data-act="next"]'); await wait(250); }
+  await p40.waitForSelector('.review-sec');
+  const patReview = (await p40.textContent('.flow-body')).replace(/\s+/g, ' ');
+  check('Review lists the finisher days, both areas and their days, and all three habits of their own',
+    /Finishers: Mon, Thu/.test(patReview) && /Mobility: Hips and quads \+ Shoulders and upper back \(Tue, Thu, Sat\)/.test(patReview) && /8,000\+ steps/.test(patReview) && /Read 10 pages/.test(patReview) && /No alcohol/.test(patReview), patReview.slice(0, 500));
+  if (await p40.$('[data-field="password"]')) await p40.fill('[data-field="password"]', 'koda2027');
+  await p40.click('[data-act="next"]');
+  await p40.waitForSelector('#sheet', { timeout: 15000 });
+  await p40.click('[data-act="close-sheet"]');
+  const patRow = await row('pat.picks@example.com');
+  const patToken = await tokenOf('pat.picks@example.com');
+  const patSetup = await setupFor(patToken);
+  // (Two areas read "A + B (days)" on the sheet, plain spaces: review 12/11/2026.)
+  check('…saved as picked: the sheet says "Finishers Mon, Thu", "Mobility: Hips and quads + Shoulders and upper back (Tue, Thu, Sat)" and each habit; they’re numbered 1 to 3, with nothing left to pick',
+    /Finishers Mon, Thu/.test(patRow['Daily Checklist']) && String(patRow['Daily Checklist']).indexOf('Mobility: Hips and quads + Shoulders and upper back (Tue, Thu, Sat)') >= 0 && /Other: 8,000\+ steps · Other: Read 10 pages · Other: No alcohol/.test(patRow['Daily Checklist']) &&
+    patSetup.own.map((h) => h.n + ':' + h.text).join('|') === '1:8,000+ steps|2:Read 10 pages|3:No alcohol' && patSetup.finisherDays.join() === '1,4' && patSetup.mobilityAreas.join() === 'hips,shoulders' && patSetup.mobilityDays.join() === '2,4,6' && patSetup.pickDays === false,
+    patRow['Daily Checklist'] + ' ' + JSON.stringify(patSetup));
+  await p40.waitForSelector('#previewHead');
+  const patBefore = await p40.evaluate(() => {
+    const card = document.getElementById('previewHead').closest('.card');
+    return { lead: card.querySelector('.card-body').textContent, rows: Array.from(card.querySelectorAll('.ci')).map((li) => [li.querySelector('.ci-label').textContent, (li.querySelector('.ci-sub') || {}).textContent || '', li.querySelector('.badge').textContent]), card: !!document.querySelector('.pick-days') };
+  });
+  const rowNamed = (rows, re) => rows.find((r) => re.test(r[0])) || [];
+  check('before Day 1: "Starting Day 1, here’s your daily checklist.", the finisher on Mon, Thu ("2 days a week"), mobility with its areas and days ("3 days a week"), each habit of their own, and no "Pick your days" card',
+    /Starting Day 1, here’s your daily checklist\./.test(patBefore.lead) && rowNamed(patBefore.rows, /^Finisher/).slice(1).join('|') === 'Mon, Thu|2 days a week' &&
+    rowNamed(patBefore.rows, /^Mobility/).slice(1).join('|') === 'Hips and quads\u00a0+ Shoulders and upper back · Tue, Thu, Sat|3 days a week' &&
+    ['8,000+ steps', 'Read 10 pages', 'No alcohol'].every((h) => patBefore.rows.some((r) => r[0] === h && r[2] === 'yes / no')) && !patBefore.card, JSON.stringify(patBefore));
+  await p40.screenshot({ path: path.join(OUT, 'picks-03-before-day1.png'), fullPage: true });
+
+  // (3) The bug to avoid: three typed, a reload, a new goal, then a new shirt size on the Profile, and one was gone.
+  await p40.goto(BASE + '/#/edit/goal');
+  await p40.waitForSelector('[data-goal="performance"]');
+  await p40.click('[data-goal="performance"]');
+  await p40.click('[data-act="save-edit"]');
+  await p40.waitForFunction(() => location.hash === '#/profile');
+  await p40.goto(BASE + '/#/edit/shirt');
+  await p40.waitForSelector('[data-act="size"][data-size="L"]');
+  await p40.click('[data-act="size"][data-size="L"]');
+  await p40.click('[data-act="save-edit"]');
+  await p40.waitForFunction(() => location.hash === '#/profile');
+  await wait(300);
+  const patProfile = (await p40.textContent('#main')).replace(/\s+/g, ' ');
+  const patAfter = await setupFor(patToken);
+  const patRow2 = await row('pat.picks@example.com');
+  check('…a new goal, then a new shirt size on the Profile: all three habits, the days and the areas are still there (Profile and sheet)',
+    patAfter.goal === 'performance' && patRow2.Size === 'L' && patAfter.own.map((h) => h.text).join('|') === '8,000+ steps|Read 10 pages|No alcohol' && patAfter.finisherDays.join() === '1,4' && patAfter.mobilityDays.join() === '2,4,6' &&
+    /Other: 8,000\+ steps · Other: Read 10 pages · Other: No alcohol/.test(patRow2['Daily Checklist']) && /Finishers: Mon, Thu/.test(patProfile) && /Mobility: Hips and quads \+ Shoulders and upper back \(Tue, Thu, Sat\)/.test(patProfile) && /Read 10 pages/.test(patProfile),
+    JSON.stringify([patAfter.goal, patAfter.own, patRow2.Size]) + ' ' + patProfile.slice(0, 300));
+  // (Review 12/11/2026) The Profile's "Daily checklist" names Finishers and Mobility without their days: those have a
+  // row of their own, "Finisher and mobility days", which opens the short days page (from=profile).
+  const patRows = await profileRows(p40);
+  check('Profile: "Daily checklist" lists just "Finishers" and "Mobility"; "Finisher and mobility days" says "Finishers: Mon, Thu · Mobility: Hips and quads + Shoulders and upper back (Tue, Thu, Sat)" and opens the days page from the Profile',
+    !!patRows['Daily checklist'] && patRows['Daily checklist'][0].split(' · ').filter((x) => /^(Finishers|Mobility)\b/.test(x)).join('|') === 'Finishers|Mobility' &&
+    !!patRows['Finisher and mobility days'] && patRows['Finisher and mobility days'][0] === 'Finishers: Mon, Thu · Mobility: Hips and quads\u00a0+ Shoulders and upper back (Tue, Thu, Sat)' && patRows['Finisher and mobility days'][1] === DAYS_ROW_HREF,
+    JSON.stringify(patRows));
+  // A shirt saved on a page opened before a change on another phone changes only the shirt.
+  const sam = await api({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Sam', last: 'Stale', email: 'sam.stale@example.com', password: 'koda2027', shirt: 'tee', size: 'M',
+    setup: { goal: 'health', track: { nutrition: true, workout: true, sleep: true, other: true }, plan: 'recommended', sleepHours: 7, own: ['Walk the dog', 'No phone in bed'], other: ['Walk the dog', 'No phone in bed'], coaches: [] } });
+  const c41 = await phone();
+  const p41 = watch(await c41.newPage());
+  await p41.goto(asUrl('sam.stale@example.com', '#/edit/shirt'));
+  await p41.waitForSelector('[data-act="size"][data-size="XL"]');
+  await changeSetup(sam.token, { own: ['No phone in bed'], other: ['No phone in bed'] });
+  await p41.click('[data-act="size"][data-size="XL"]');
+  await p41.click('[data-act="save-edit"]');
+  await p41.waitForFunction(() => location.hash === '#/profile');
+  const samAfter = await setupFor(sam.token);
+  check('a shirt size saved on a page left open before a change on another phone: only the size changes, the habits stay as changed',
+    sam.ok && (await row('sam.stale@example.com')).Size === 'XL' && samAfter.own.map((h) => h.text).join('|') === 'No phone in bed', JSON.stringify([sam.error, samAfter.own]));
+  await c41.close();
+  // A 320px phone (dark): the habits page with three habits of their own (one long), and the details page.
+  const c48 = await tiny('dark');
+  const p48 = watch(await c48.newPage());
+  await p48.goto(BASE + '/dev/blank?to=' + encodeURIComponent('#/'));
+  await p48.waitForSelector('[data-type="member"]');
+  await p48.click('[data-type="member"]');
+  await gymStep(p48, 'ironview');
+  await p48.waitForSelector('[data-field="first"]');
+  await p48.fill('[data-field="first"]', 'Tia');
+  await p48.fill('[data-field="last"]', 'Tiny');
+  await p48.fill('[data-field="email"]', 'tia.tiny@example.com');
+  await p48.fill('[data-field="password"]', 'koda2027');
+  await p48.click('[data-shirt="tee"]');
+  await p48.click('[data-size="S"]');
+  await p48.click('[data-act="next"]');
+  await p48.waitForSelector('[data-goal="fatloss"]');
+  await p48.click('[data-goal="fatloss"]');
+  await p48.click('[data-act="next"]');
+  await p48.waitForSelector('[data-act="track"]');
+  for (const id of ['hydration', 'finishers', 'skill', 'mobility', 'recovery']) await p48.click(`[data-act="track"][data-id="${id}"][data-val="1"]`);
+  await p48.click('[data-act="idea"][data-target="other"][data-val="No phone in bed"]');
+  await p48.click('[data-act="own-add"]');
+  await p48.fill('#own2', 'Ten thousand steps before lunch every day, rain or shine');
+  const tinyHabits = [await sideways(p48), await tooSmall(p48)];
+  await p48.screenshot({ path: path.join(OUT, 'picks-04-habits-320-dark.png'), fullPage: true });
+  await p48.click('[data-act="next"]');
+  await p48.waitForSelector('#finisherCard');
+  await tapPicks(p48, 'mobilityAreas', ['shoulders', 'ankles']);
+  const tinyDetails = [await sideways(p48), await tooSmall(p48), await dayRow(p48, '#finisherCard'), await dayRow(p48, '#mobilityCard')];
+  await p48.screenshot({ path: path.join(OUT, 'picks-05-details-320-dark.png'), fullPage: true });
+  check('a 320px phone (dark): the habits page with three habits of their own (one long) and the details page have no sideways scroll, the days in one row of 44px buttons, nothing too small',
+    tinyHabits[0] <= 0 && tinyHabits[1].length === 0 && tinyDetails[0] <= 0 && tinyDetails[1].length === 0 && tinyDetails[2] && tinyDetails[3], JSON.stringify([tinyHabits, tinyDetails]));
+  await c48.close();
+
+  // (4) Signed up before there were days (that page sent how many finishers a week and the mobility words): Today
+  // asks them to pick, above the list, with the days we put them on, until they choose or keep them.
+  const before = (first, email, setup) => api({ action: 'register', gym: 'ironview', memberType: 'member', first, last: 'Before', email, password: 'koda2027', shirt: 'tee', size: 'M',
+    setup: Object.assign({ goal: 'fatloss', plan: 'recommended', sleepHours: 7, coaches: [] }, setup) });
+  const kim = await before('Kim', 'kim.before@example.com', { track: { nutrition: true, workout: true, sleep: true, finishers: true, mobility: true }, finishersPerWeek: 2, mobility: 'Hips' });
+  const cole = await before('Cole', 'cole.before@example.com', { track: { nutrition: true, workout: true, sleep: true, finishers: true }, finishersPerWeek: 3 });
+  const mia = await before('Mia', 'mia.before@example.com', { track: { nutrition: true, workout: true, sleep: true, mobility: true }, mobility: 'Shoulders and ankles' });
+  check('three sign-ups from a page before this: their days and areas are our pick for now', [kim, cole, mia].every((r) => r.ok && r.me.person.setup.pickDays === true), JSON.stringify([kim, cole, mia].map((r) => r.error || r.me.person.setup.pickDays)));
+  const cardOn = (p) => p.evaluate(() => {
+    const c = document.querySelector('.pick-days'), list = document.getElementById('previewHead') || document.getElementById('checklistHead');
+    return c ? {
+      title: c.querySelector('h3').textContent, text: c.querySelector('p').textContent,
+      buttons: Array.from(c.querySelectorAll('.btn')).map((b) => b.textContent.trim() + ':' + Math.round(b.getBoundingClientRect().height)),
+      closer: !!c.querySelector('[aria-label*="lose"], .close, [data-act="close"]'), above: !!list && !!(c.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING),
+    } : null;
+  });
+  const c42 = await phone();
+  const p42 = watch(await c42.newPage());
+  const cards = {};
+  for (const who of ['kim', 'mia', 'cole']) {
+    await p42.goto(asUrl(who + '.before@example.com', '#/today'));
+    await p42.waitForSelector('.pick-days');
+    cards[who] = await cardOn(p42);
+  }
+  await p42.screenshot({ path: path.join(OUT, 'picks-06-pick-your-days.png') });
+  // (Review 12/11/2026: "stretches" for mobility, and two areas read "A + B".)
+  check('"Pick your days" on Today, above the list, with no X: the days we put them on, only the parts that apply to each',
+    cards.kim.title === 'Pick your days' && cards.kim.text === 'Finishers and mobility now have their own days, with the workouts and stretches in the app. We put your finishers on Mon and Wed and your mobility (hips and quads) on Tue and Thu.' &&
+    cards.mia.text === 'Mobility now has its own days, with the stretches in the app. We put your mobility (shoulders and upper back\u00a0+ ankles and calves) on Tue and Thu.' &&
+    cards.cole.text === 'Finishers now have their own days, with the workouts in the app. We put your finishers on Mon, Wed and Fri.' &&
+    Object.values(cards).every((c) => c.above && !c.closer && c.buttons.map((b) => b.split(':')[0]).join('|') === 'Choose my days|Keep these' && c.buttons.every((b) => Number(b.split(':')[1]) >= 44)), JSON.stringify(cards));
+  // Cole: a new goal saved on the Profile leaves the card; "Choose my days" opens just the finisher card.
+  await p42.goto(BASE + '/#/edit/goal');
+  await p42.waitForSelector('[data-goal="health"]');
+  await p42.click('[data-goal="health"]');
+  await p42.click('[data-act="save-edit"]');
+  await p42.waitForFunction(() => location.hash === '#/profile');
+  await p42.goto(BASE + '/#/today');
+  await p42.waitForSelector('#previewHead');
+  const coleStill = await cardOn(p42);
+  const coleSetup1 = await setupFor(cole.token);
+  await p42.click('.pick-days a[href="#/edit/days"]');
+  await p42.waitForSelector('#finisherCard');
+  const daysPage = await p42.evaluate(() => ({ h1: document.querySelector('.flow-body h1').textContent, lead: document.querySelector('.flow-body .lead').textContent, mob: !!document.getElementById('mobilityCard'), health: document.querySelectorAll('.health-line').length, habits: !!document.querySelector('[data-act="track"]') }));
+  const colePicks = await picksOn(p42);
+  await tapPicks(p42, 'finisherDays', [1, 3, 5, 2, 5]);
+  await p42.click('[data-act="save-edit"]');
+  await p42.waitForFunction(() => location.hash === '#/today');
+  await p42.waitForSelector('#previewHead');
+  await wait(300);
+  const coleAfter = await cardOn(p42);
+  const coleSetup2 = await setupFor(cole.token);
+  const coleRow = await row('cole.before@example.com');
+  check('…a new goal saved on the Profile leaves the card; "Choose my days" opens just the finisher card and the health line, and Save goes back to Today, the card gone for good',
+    !!coleStill && coleSetup1.pickDays === true && coleSetup1.goal === 'health' && daysPage.h1 === 'Pick your days' && daysPage.lead === 'You can change them any time on your Profile.' && !daysPage.mob && daysPage.health === 1 && !daysPage.habits &&
+    colePicks.fin === '1,3,5' && coleAfter === null && coleSetup2.pickDays === false && coleSetup2.finisherDays.join() === '2,5' && /Finishers Tue, Fri/.test(coleRow['Daily Checklist']),
+    JSON.stringify([!!coleStill, coleSetup1.pickDays, daysPage, colePicks, coleAfter, coleSetup2.finisherDays, coleSetup2.pickDays, coleRow['Daily Checklist']]));
+  // Kim: "Keep these".
+  await p42.goto(asUrl('kim.before@example.com', '#/today'));
+  await p42.waitForSelector('[data-act="keep-days"]');
+  await p42.click('[data-act="keep-days"]');
+  await p42.waitForSelector('.toast');
+  const keepToast = await p42.textContent('.toast');
+  await p42.waitForFunction(() => !document.querySelector('.pick-days'));
+  const keepFocus = await p42.evaluate(() => (document.activeElement || {}).id);
+  await p42.reload();
+  await p42.waitForSelector('#previewHead');
+  await wait(800);
+  const kimAfter = await cardOn(p42);
+  const kimSetup = await setupFor(kim.token);
+  check('"Keep these" saves the days as they are: the card goes for good (after a reload too), focus goes to the list in its place, and a toast says where to change them',
+    /Saved\. You can change your days any time on your Profile\./.test(keepToast) && keepFocus === 'previewHead' && kimAfter === null && kimSetup.pickDays === false &&
+    kimSetup.finisherDays.join() === '1,3' && kimSetup.mobilityAreas.join() === 'hips' && kimSetup.mobilityDays.join() === '2,4', JSON.stringify([keepToast, keepFocus, kimAfter, kimSetup]));
+  // (Review 12/11/2026) Kim's Profile: "Finisher and mobility days" opens the days page; there Cancel and Save go back to
+  // the Profile (from Today's card they go back to Today: Cole and Mia above and below).
+  await p42.goto(BASE + '/#/profile');
+  await p42.waitForSelector('a[href="#/edit/shirt"]');
+  const kimRows1 = await profileRows(p42);
+  const kimFlow = {};
+  if (await p42.$('a[href="' + DAYS_ROW_HREF + '"]')) {
+    await p42.click('a[href="' + DAYS_ROW_HREF + '"]');
+    await p42.waitForSelector('#finisherCard');
+    kimFlow.page = await p42.evaluate(() => ({ hash: location.hash, h1: document.querySelector('.flow-body h1').textContent, fin: !!document.getElementById('finisherCard'), mob: !!document.getElementById('mobilityCard'), habits: !!document.querySelector('[data-act="track"]') }));
+    await p42.click('[data-act="cancel-edit"]');
+    await p42.waitForFunction((h) => location.hash !== h, DAYS_ROW_HREF, { timeout: 8000 });
+    kimFlow.cancel = await p42.evaluate(() => location.hash);
+    await p42.goto(BASE + '/#/profile');
+    await p42.click('a[href="' + DAYS_ROW_HREF + '"]');
+    await p42.waitForSelector('#finisherCard');
+    await tapPicks(p42, 'finisherDays', [5]);
+    await p42.click('[data-act="save-edit"]');
+    await p42.waitForFunction((h) => location.hash !== h, DAYS_ROW_HREF, { timeout: 8000 });
+    kimFlow.save = await p42.evaluate(() => location.hash);
+    await p42.goto(BASE + '/#/profile');
+    await p42.waitForSelector('a[href="#/edit/shirt"]');
+    kimFlow.rows = await profileRows(p42);
+  }
+  const kimSetup2 = await setupFor(kim.token);
+  check('…her Profile: "Finisher and mobility days" ("Finishers: Mon, Wed · Mobility: Hips and quads (Tue, Thu)") opens the days page with both cards; Cancel goes back to the Profile, and so does Save, the new day in the row and saved',
+    !!kimRows1['Finisher and mobility days'] && kimRows1['Finisher and mobility days'][0] === 'Finishers: Mon, Wed · Mobility: Hips and quads (Tue, Thu)' && !!kimFlow.page && kimFlow.page.hash === DAYS_ROW_HREF && kimFlow.page.h1 === 'Pick your days' &&
+    kimFlow.page.fin && kimFlow.page.mob && !kimFlow.page.habits && kimFlow.cancel === '#/profile' && kimFlow.save === '#/profile' &&
+    (kimFlow.rows['Finisher and mobility days'] || [])[0] === 'Finishers: Mon, Wed, Fri · Mobility: Hips and quads (Tue, Thu)' && kimSetup2.finisherDays.join() === '1,3,5',
+    JSON.stringify([kimRows1['Finisher and mobility days'], kimFlow, kimSetup2.finisherDays]));
+  await c42.close();
+  // (Review 12/11/2026) A page left open while the days were still our pick (setup.pickDays) that saves something else,
+  // like a new goal, sends no number of finishers a week: days picked since on another phone stay as picked.
+  const dee = await before('Dee', 'dee.before@example.com', { track: { nutrition: true, workout: true, sleep: true, finishers: true }, finishersPerWeek: 2 });
+  const c50 = await phone();
+  const p50 = watch(await c50.newPage());
+  await p50.goto(asUrl('dee.before@example.com', '#/edit/goal'));
+  await p50.waitForSelector('[data-goal="muscle"]');
+  const deeElsewhere = await changeSetup(dee.token, { finisherDays: [2, 4, 6] });
+  await p50.click('[data-goal="muscle"]');
+  await p50.click('[data-act="save-edit"]');
+  await p50.waitForFunction(() => location.hash === '#/profile');
+  const deeAfter = await setupFor(dee.token);
+  const deeRow = await row('dee.before@example.com');
+  check('a goal saved on a page opened while the days were our pick, after another phone picked 3 finisher days: the goal changes, the 3 days stay (theirs: no "Pick your days" again)',
+    dee.ok && dee.me.person.setup.pickDays === true && dee.me.person.setup.finisherDays.join() === '1,3' && deeElsewhere.me.person.setup.finisherDays.join() === '2,4,6' && deeElsewhere.me.person.setup.pickDays === false &&
+    deeAfter.goal === 'muscle' && deeAfter.finisherDays.join() === '2,4,6' && deeAfter.pickDays === false && /Finishers Tue, Thu, Sat/.test(deeRow['Daily Checklist']),
+    JSON.stringify([dee.error, deeAfter.goal, deeAfter.finisherDays, deeAfter.pickDays, deeRow['Daily Checklist']]));
+  await c50.close();
+  // Mia on a 320px phone: the card and the days page fit; Cancel goes back to Today, card and all.
+  const c43 = await tiny();
+  const p43 = watch(await c43.newPage());
+  await p43.goto(asUrl('mia.before@example.com', '#/today'));
+  await p43.waitForSelector('.pick-days');
+  const miaCard = [await sideways(p43), await tooSmall(p43)];
+  await p43.click('.pick-days a[href="#/edit/days"]');
+  await p43.waitForSelector('#mobilityCard');
+  const miaPage = [await sideways(p43), await tooSmall(p43), await dayRow(p43, '#mobilityCard'), !!(await p43.$('#finisherCard')), await picksOn(p43)];
+  await p43.screenshot({ path: path.join(OUT, 'picks-07-days-page-320.png'), fullPage: true });
+  await p43.click('[data-act="cancel-edit"]');
+  await p43.waitForFunction(() => location.hash === '#/today');
+  await p43.waitForSelector('.pick-days');
+  check('a 320px phone: the card and the days page (just mobility for her, its areas picked from her words) fit with no sideways scroll and nothing too small; Cancel goes back to Today, the card still there',
+    miaCard[0] <= 0 && miaCard[1].length === 0 && miaPage[0] <= 0 && miaPage[1].length === 0 && miaPage[2] && !miaPage[3] && miaPage[4].areas === 'shoulders,ankles' && miaPage[4].mob === '2,4', JSON.stringify([miaCard, miaPage]));
+  // (Review 12/11/2026) Back pressed while the days page saves (a slow server): when the reply comes she stays where
+  // she went (it used to take her to the Profile), and the save still counts.
+  await p43.click('.pick-days a[href="#/edit/days"]');
+  await p43.waitForSelector('#mobilityCard');
+  await tapPicks(p43, 'mobilityDays', [6]);
+  await get('/dev/slow?ms=1500');
+  await p43.click('[data-act="save-edit"]');
+  await wait(150);
+  await p43.goBack();
+  await p43.waitForFunction(() => location.hash === '#/today');
+  await p43.waitForSelector('.toast', { timeout: 8000 }).catch(() => {}); // (the save's "Saved.")
+  await wait(600);
+  await get('/dev/slow?ms=0');
+  const miaBack = await p43.evaluate(() => ({ hash: location.hash, toast: (document.querySelector('.toast') || {}).textContent || '', card: !!document.querySelector('.pick-days'), list: !!document.getElementById('previewHead') }));
+  const miaSetup = await setupFor(mia.token);
+  check('…Back pressed while the days page saves (slow server): she stays on Today when the reply comes, and the save counts (Sat added, the card gone)',
+    miaBack.hash === '#/today' && /Saved/.test(miaBack.toast) && !miaBack.card && miaBack.list && miaSetup.mobilityDays.join() === '2,4,6' && miaSetup.pickDays === false, JSON.stringify([miaBack, miaSetup.mobilityDays, miaSetup.pickDays]));
+  await c43.close();
+
+  // (Re-review and third review 12/11/2026) A save's reply after they left its page (the Back arrow, while a slow server
+  // saves): they stay where they went. An edit page they open meanwhile waits for the save ("Saving your last change…", with
+  // only a Cancel), then opens with what was saved: its own Save can't undo the save, and nothing tapped there is lost (the
+  // re-review let them edit that page, then made it again on the reply, which wiped what they'd typed). The gym's and the
+  // password's saves too.
+  const member = (first, email, setup) => api({ action: 'register', gym: 'ironview', memberType: 'member', first, last: 'Again', email, password: 'koda2027', shirt: 'tee', size: 'M',
+    setup: Object.assign({ goal: 'fatloss', track: { nutrition: true, workout: true, sleep: true }, plan: 'recommended', sleepHours: 7, coaches: [] }, setup) });
+  const c51 = await phone();
+  const p51 = watch(await c51.newPage());
+  /** Signed in, on the Profile (the server still quick). */
+  const onProfile = async (email) => { await p51.goto(asUrl(email, '#/profile')); await p51.waitForSelector('a[href="#/edit/goal"]'); };
+  /**
+   * An edit page as shown: where it is, its lead, the goal picked, Save busy (a save on its way), and the waiting page's
+   * words, the footer's buttons and everything on the page that can be tapped or typed in (by data-act, else tag).
+   */
+  const editOn = () => p51.evaluate(() => ({
+    hash: location.hash, lead: (document.querySelector('.flow-body .lead') || {}).textContent || '', goal: (document.querySelector('[data-act="goal"][aria-checked="true"]') || { dataset: {} }).dataset.goal || '',
+    busy: !!document.querySelector('[data-act="save-edit"][disabled]'), waiting: ((document.querySelector('.flow-body .edit-wait') || {}).textContent || '').trim(),
+    foot: Array.from(document.querySelectorAll('.flow-foot button')).map((b) => b.textContent.trim()),
+    taps: Array.from(document.querySelectorAll('#app button, #app a[href], #app input, #app select, #app textarea')).map((e) => e.dataset.act || e.tagName.toLowerCase()),
+  }));
+  /** The waiting page: "Saving your last change…", and nothing to tap but Cancel (in the footer, and the Back arrow, which does the same). */
+  const waits = (s) => !!s && s.waiting === 'Saving your last change…' && s.foot.join('|') === 'Cancel' && s.taps.length > 0 && s.taps.every((t) => t === 'cancel-edit');
+  /** Waits a moment for the waiting page (a page that doesn't wait: the check after it fails, and the walk goes on). */
+  const waitPage = () => p51.waitForSelector('.flow-body .edit-wait', { timeout: 3000 }).catch(() => {});
+  /** Whether the toast says re (a save's reply) within 8 seconds. */
+  const toastSays = (re) => p51.waitForFunction((re) => new RegExp(re).test((document.querySelector('#toastWrap .toast') || {}).textContent || ''), re.source, { timeout: 8000 }).then(() => true, () => false);
+  /**
+   * Save on a slow server (/dev/slow), the Back arrow at once, then meanwhile(): what they do before the reply. The page
+   * just before the reply and after it, and whether the reply came (its toast). The server is quick again after.
+   */
+  const leftSaving = async (meanwhile, reply) => {
+    const seen = {};
+    await get('/dev/slow?ms=1500');
+    try {
+      await p51.click('[data-act="save-edit"]');
+      await p51.click('.flow-head [data-act="cancel-edit"]');
+      await p51.waitForFunction(() => location.hash === '#/profile');
+      await meanwhile();
+      seen.before = await editOn();
+      seen.replied = await toastSays(reply || /^Saved\./);
+    } finally {
+      await get('/dev/slow?ms=0');
+    }
+    await wait(300);
+    seen.after = await editOn();
+    return seen;
+  };
+  const toProfile = () => p51.waitForFunction(() => location.hash === '#/profile', null, { timeout: 8000 }).catch(() => {});
+  /** An edit page that opened (not the waiting page), at hash. */
+  const opened = (s, hash) => !!s && s.hash === hash && !s.waiting && s.foot.join('|') === 'Cancel|Save';
+  // (i) A new goal saved, then Daily checklist opened before the reply: it waits for the save, then opens with the new
+  // goal in it, so a habit saved there keeps it (a copy made before the save would save the old goal back).
+  const ava = await member('Ava', 'ava.again@example.com');
+  await onProfile('ava.again@example.com');
+  await p51.click('a[href="#/edit/goal"]');
+  await p51.click('[data-goal="muscle"]');
+  const left1 = await leftSaving(async () => {
+    await p51.locator('#main a.list-row').filter({ has: p51.locator('.meta', { hasText: /^Daily checklist$/ }) }).click();
+    await waitPage();
+  });
+  left1.rec = recOf(await habitsOn(p51));
+  if (opened(left1.after, '#/edit/track')) { // (taken elsewhere, or still waiting: the check below fails, and the walk goes on)
+    await p51.click('[data-act="track"][data-id="recovery"][data-val="1"]');
+    await p51.click('[data-act="save-edit"]');
+    await toProfile();
+  }
+  const avaSetup = await setupFor(ava.token);
+  check('a new goal saved, the Back arrow at once, then Daily checklist (slow server): until the reply it says "Saving your last change…" with only a Cancel, then it opens with the new goal in it, and a habit saved there keeps the new goal',
+    waits(left1.before) && left1.before.hash === '#/edit/track' && left1.replied && opened(left1.after, '#/edit/track') && /for Muscle Gain\.$/.test(left1.after.lead) &&
+    left1.rec === 'nutrition,workout,sleep,protein,finishers' && avaSetup.goal === 'muscle' && avaSetup.track.recovery === true, JSON.stringify([left1, avaSetup.goal, avaSetup.track]));
+  // (ii) Days picked while they were our guess, then Main focus opened before the reply, and a goal saved there after it.
+  const gus = await before('Gus', 'gus.before@example.com', { track: { nutrition: true, workout: true, sleep: true, finishers: true }, finishersPerWeek: 2 });
+  await onProfile('gus.before@example.com');
+  await p51.click('a[href="' + DAYS_ROW_HREF + '"]');
+  await p51.waitForSelector('#finisherCard');
+  await tapPicks(p51, 'finisherDays', [3, 5]);
+  const gusPicked = (await picksOn(p51)).fin;
+  const left2 = await leftSaving(async () => { await p51.click('a[href="#/edit/goal"]'); await waitPage(); });
+  if (opened(left2.after, '#/edit/goal')) {
+    await p51.click('[data-goal="muscle"]');
+    await p51.click('[data-act="save-edit"]');
+    await toProfile();
+  }
+  const gusSetup = await setupFor(gus.token);
+  check('…days picked on the days page while they were our guess (Mon, Fri for Mon, Wed), Back, Main focus opened before the reply: it waits for the save, then a goal saved there keeps the picked days, now theirs',
+    gus.me.person.setup.pickDays === true && gus.me.person.setup.finisherDays.join() === '1,3' && gusPicked === '1,5' && waits(left2.before) && left2.before.hash === '#/edit/goal' && left2.replied && opened(left2.after, '#/edit/goal') &&
+    gusSetup.goal === 'muscle' && gusSetup.finisherDays.join() === '1,5' && gusSetup.pickDays === false, JSON.stringify([left2, gusPicked, gusSetup.goal, gusSetup.finisherDays, gusSetup.pickDays]));
+  // (iii) The same page opened again before the reply: it waits, and it isn't for the reply to take them to the Profile.
+  const rae = await member('Rae', 'rae.again@example.com');
+  await onProfile('rae.again@example.com');
+  await p51.click('a[href="#/edit/goal"]');
+  await p51.click('[data-goal="performance"]');
+  const left3 = await leftSaving(async () => { await p51.click('a[href="#/edit/goal"]'); await waitPage(); });
+  if (opened(left3.after, '#/edit/goal')) {
+    await p51.click('[data-act="save-edit"]');
+    await toProfile();
+  }
+  const raeSetup = await setupFor(rae.token);
+  check('…Main focus saved, Back, Main focus opened again before the reply: it waits for the save, then they stay on it, the goal just saved picked, and its own Save keeps it',
+    waits(left3.before) && left3.before.hash === '#/edit/goal' && left3.replied && opened(left3.after, '#/edit/goal') && left3.after.goal === 'performance' && !left3.after.busy && raeSetup.goal === 'performance', JSON.stringify([left3, raeSetup.goal]));
+  // (iv) The gym's save (before Day 1): Main focus opened before its reply waits too, then a goal saved there keeps the gym.
+  const ivy = await member('Ivy', 'ivy.again@example.com');
+  await onProfile('ivy.again@example.com');
+  await p51.click('#gymRow');
+  await pickGym(p51, 'okc');
+  const left4 = await leftSaving(async () => { await p51.click('a[href="#/edit/goal"]'); await waitPage(); }, /^Saved\. Your gym is Koda OKC\./);
+  if (opened(left4.after, '#/edit/goal')) {
+    await p51.click('[data-goal="health"]');
+    await p51.click('[data-act="save-edit"]');
+    await toProfile();
+  }
+  const ivyRow = await row('ivy.again@example.com');
+  const ivySetup = await setupFor(ivy.token);
+  check('…a new gym saved (before Day 1), Back, Main focus opened before the reply: it waits for the save, then they stay on Main focus, and a goal saved there keeps the new gym',
+    waits(left4.before) && left4.before.hash === '#/edit/goal' && left4.replied && opened(left4.after, '#/edit/goal') && ivyRow.Gym === 'OKC' && ivySetup.goal === 'health', JSON.stringify([left4, ivyRow.Gym, ivySetup.goal]));
+  // (v) The password's save: Main focus opened before its reply waits, then they're still signed in there (the page has the
+  // new token: a goal saved there counts), and the new password works.
+  await member('Pia', 'pia.again@example.com');
+  await onProfile('pia.again@example.com');
+  await p51.click('a[href="#/edit/password"]');
+  await p51.fill('[data-field="pwCurrent"]', 'koda2027');
+  await p51.fill('[data-field="pwNew"]', 'koda2028');
+  const left5 = await leftSaving(async () => { await p51.click('a[href="#/edit/goal"]'); await waitPage(); }, /^Password changed\./);
+  if (opened(left5.after, '#/edit/goal')) {
+    await p51.click('[data-goal="muscle"]');
+    await p51.click('[data-act="save-edit"]');
+    await toProfile();
+  }
+  const piaIn = await api({ action: 'login', email: 'pia.again@example.com', password: 'koda2028' });
+  const piaGoal = piaIn.ok ? (await setupFor(piaIn.token)).goal : '';
+  check('…a new password saved, Back, Main focus opened before the reply: it waits for the save, then they stay on Main focus, still signed in (a goal saved there counts), and the new password works',
+    waits(left5.before) && left5.before.hash === '#/edit/goal' && left5.replied && opened(left5.after, '#/edit/goal') && piaIn.ok && piaGoal === 'muscle', JSON.stringify([left5, piaIn.error, piaGoal]));
+
+  // (Third review 12/11/2026) "Keep these" on Today's card is a save too: the days page opened while it saves ("Choose my
+  // days") waits for it, then opens with the days kept, and its own Save goes on from them.
+  const lou = await before('Lou', 'lou.before@example.com', { track: { nutrition: true, workout: true, sleep: true, finishers: true, mobility: true }, finishersPerWeek: 2, mobility: 'Hips' });
+  await p51.goto(asUrl('lou.before@example.com', '#/today'));
+  await p51.waitForSelector('[data-act="keep-days"]');
+  const keep1 = {};
+  await get('/dev/slow?ms=1500');
+  try {
+    await p51.click('[data-act="keep-days"]');
+    await p51.click('.pick-days a[href="#/edit/days"]');
+    await waitPage();
+    keep1.before = await editOn();
+    keep1.replied = await toastSays(/^Saved\. You can change your days/);
+  } finally {
+    await get('/dev/slow?ms=0');
+  }
+  await wait(300);
+  keep1.after = await editOn();
+  keep1.picks = await picksOn(p51);
+  if (opened(keep1.after, '#/edit/days')) {
+    await tapPicks(p51, 'finisherDays', [5]);
+    await p51.click('[data-act="save-edit"]');
+    await p51.waitForFunction(() => location.hash === '#/today', null, { timeout: 8000 }).catch(() => {});
+  }
+  const louSetup = await setupFor(lou.token);
+  check('"Keep these" on a slow server, then "Choose my days" before its reply: the days page says "Saving your last change…" with only a Cancel, then opens with the days kept, and a day added there is saved with them',
+    waits(keep1.before) && keep1.before.hash === '#/edit/days' && keep1.replied && opened(keep1.after, '#/edit/days') && keep1.picks.fin === '1,3' && keep1.picks.areas === 'hips' && keep1.picks.mob === '2,4' &&
+    louSetup.pickDays === false && louSetup.finisherDays.join() === '1,3,5' && louSetup.mobilityDays.join() === '2,4', JSON.stringify([keep1, louSetup.finisherDays, louSetup.mobilityDays, louSetup.pickDays]));
+  // …Cancel on a waiting page goes back as Cancel does: to Today from the card (where the days kept come in with the reply),
+  // and to the Profile from its days row (a goal saving meanwhile). Either way they stay there when the reply comes.
+  const ned = await before('Ned', 'ned.before@example.com', { track: { nutrition: true, workout: true, sleep: true, finishers: true }, finishersPerWeek: 2 });
+  await p51.goto(asUrl('ned.before@example.com', '#/today'));
+  await p51.waitForSelector('[data-act="keep-days"]');
+  const cancels = {};
+  await get('/dev/slow?ms=1500');
+  try {
+    await p51.click('[data-act="keep-days"]');
+    await p51.click('.pick-days a[href="#/edit/days"]');
+    await waitPage();
+    cancels.card = await editOn();
+    await p51.click('.flow-foot [data-act="cancel-edit"]');
+    await p51.waitForFunction(() => !/^#\/edit\//.test(location.hash), null, { timeout: 3000 }).catch(() => {});
+    cancels.cardTo = await p51.evaluate(() => location.hash);
+    cancels.cardReplied = await toastSays(/^Saved\. You can change your days/);
+  } finally {
+    await get('/dev/slow?ms=0');
+  }
+  await wait(300);
+  cancels.today = await p51.evaluate(() => ({ hash: location.hash, card: !!document.querySelector('.pick-days'), list: !!document.getElementById('previewHead') }));
+  const nedSetup = await setupFor(ned.token);
+  await onProfile('lou.before@example.com');
+  await p51.click('a[href="#/edit/goal"]');
+  await p51.click('[data-goal="muscle"]');
+  const fromRow = await leftSaving(async () => {
+    await p51.click('a[href="' + DAYS_ROW_HREF + '"]');
+    await waitPage();
+    cancels.row = await editOn();
+    await p51.click('.flow-foot [data-act="cancel-edit"]');
+    await p51.waitForFunction(() => !/^#\/edit\//.test(location.hash), null, { timeout: 3000 }).catch(() => {});
+    cancels.rowTo = await p51.evaluate(() => location.hash);
+  });
+  const louSetup2 = await setupFor(lou.token);
+  check('…Cancel on that waiting page goes back as Cancel does: to Today from the card (the card gone with the days kept when the reply comes), and to the Profile from its days row (where they stay, the goal saving meanwhile saved)',
+    waits(cancels.card) && cancels.card.hash === '#/edit/days' && cancels.cardTo === '#/today' && cancels.cardReplied && cancels.today.hash === '#/today' && !cancels.today.card && cancels.today.list && nedSetup.pickDays === false &&
+    waits(cancels.row) && cancels.row.hash === DAYS_ROW_HREF && cancels.rowTo === '#/profile' && fromRow.replied && fromRow.after.hash === '#/profile' && louSetup2.goal === 'muscle',
+    JSON.stringify([cancels, nedSetup.pickDays, fromRow, louSetup2.goal]));
+
+  // (Third review 12/11/2026) A save that fails after they left its page says so wherever they are ("That change didn’t
+  // save: …"), with no jump to the top and no error put on the page they're on. On its own page the error shows at the top,
+  // as before.
+  const REFUSED = 'Something went wrong. Please try again.';
+  /** Answers setup saves after ms with a refusal; everything else goes through. */
+  const refuseSetup = (ms) => async (route) => {
+    if (!/"action":"setup"/.test(route.request().postData() || '')) return route.fallback();
+    await wait(ms);
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: REFUSED }) });
+  };
+  /** Where they are, the error toast, the errors on the page (and whether the first is at its top, on screen), the scroll and Save busy. */
+  const failOn = () => p51.evaluate(() => {
+    const err = document.querySelector('.form-error'), r = err && err.getBoundingClientRect();
+    return {
+      hash: location.hash, toast: ((document.querySelector('#toastWrap .toast.is-error') || {}).textContent || '').trim(), errors: Array.from(document.querySelectorAll('.form-error')).map((e) => e.textContent),
+      atTop: !!err && err === (document.querySelector('.flow-body') || {}).firstElementChild && r.top >= 0 && r.bottom <= window.innerHeight, y: Math.round(window.scrollY),
+      busy: !!document.querySelector('[data-act="save-edit"][disabled]'), keep: (document.querySelector('[data-act="keep-days"]') || { getAttribute: () => 'gone' }).getAttribute('aria-disabled'),
+    };
+  });
+  // A days save refused after Back to Today (scrolled down meanwhile).
+  const ott = await before('Ott', 'ott.before@example.com', { track: { nutrition: true, workout: true, sleep: true, finishers: true, mobility: true }, finishersPerWeek: 2, mobility: 'Hips' });
+  await p51.goto(asUrl('ott.before@example.com', '#/today'));
+  await p51.click('.pick-days a[href="#/edit/days"]');
+  await p51.waitForSelector('#finisherCard');
+  await tapPicks(p51, 'finisherDays', [5]);
+  const fail1 = {};
+  const refuse1 = refuseSetup(1500);
+  await p51.route('**/api', refuse1);
+  try {
+    await p51.click('[data-act="save-edit"]');
+    await p51.click('.flow-head [data-act="cancel-edit"]');
+    await p51.waitForFunction(() => location.hash === '#/today');
+    await p51.waitForSelector('.pick-days');
+    await p51.evaluate(() => window.scrollTo(0, 400));
+    fail1.y = await p51.evaluate(() => Math.round(window.scrollY));
+    fail1.replied = await toastSays(/^That change didn’t save: /);
+  } finally {
+    await p51.unroute('**/api', refuse1);
+  }
+  await wait(300);
+  fail1.after = await failOn();
+  await p51.click('.pick-days a[href="#/edit/days"]');
+  await p51.waitForSelector('#finisherCard');
+  fail1.page = await failOn();
+  const ottSetup1 = await setupFor(ott.token);
+  check('a days save refused after Back to Today (scrolled down meanwhile): "That change didn’t save: <the reason>" in a message, no jump to the top, no error on Today or on the days page opened after, and nothing saved',
+    fail1.replied && fail1.y > 0 && fail1.after.hash === '#/today' && fail1.after.toast === 'That change didn’t save: ' + REFUSED && fail1.after.errors.length === 0 && fail1.after.y === fail1.y && fail1.after.keep === null &&
+    fail1.page.errors.length === 0 && ottSetup1.pickDays === true && ottSetup1.finisherDays.join() === '1,3', JSON.stringify([fail1, ottSetup1.pickDays, ottSetup1.finisherDays]));
+  // A goal save refused while they're on another edit page's waiting page: the message, and that page opens with no error.
+  await onProfile('ott.before@example.com');
+  await p51.click('a[href="#/edit/goal"]');
+  await p51.click('[data-goal="muscle"]');
+  const fail2 = {};
+  const refuse2 = refuseSetup(1500);
+  await p51.route('**/api', refuse2);
+  try {
+    await p51.click('[data-act="save-edit"]');
+    await p51.click('.flow-head [data-act="cancel-edit"]');
+    await p51.waitForFunction(() => location.hash === '#/profile');
+    await p51.locator('#main a.list-row').filter({ has: p51.locator('.meta', { hasText: /^Daily checklist$/ }) }).click();
+    await waitPage();
+    fail2.before = await editOn();
+    fail2.replied = await toastSays(/^That change didn’t save: /);
+  } finally {
+    await p51.unroute('**/api', refuse2);
+  }
+  await wait(300);
+  fail2.after = await editOn();
+  fail2.errors = (await failOn()).errors;
+  const ottSetup2 = await setupFor(ott.token);
+  check('…a goal save refused while Daily checklist waits for it: the same message, and Daily checklist opens with no error on it, from what was saved before (Fat Loss)',
+    waits(fail2.before) && fail2.replied && opened(fail2.after, '#/edit/track') && /for Fat Loss\.$/.test(fail2.after.lead) && fail2.errors.length === 0 && ottSetup2.goal === 'fatloss', JSON.stringify([fail2, ottSetup2.goal]));
+  // Refused while still on the days page (scrolled to the bottom): the error at the top, scrolled up to it, no message.
+  await p51.goto(asUrl('ott.before@example.com', '#/today')); // (a fresh page: the last message gone)
+  await p51.click('.pick-days a[href="#/edit/days"]');
+  await p51.waitForSelector('#finisherCard');
+  await tapPicks(p51, 'finisherDays', [5]);
+  await p51.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const fail3 = { y: await p51.evaluate(() => Math.round(window.scrollY)) };
+  const refuse3 = refuseSetup(600);
+  await p51.route('**/api', refuse3);
+  try {
+    await p51.click('[data-act="save-edit"]');
+    await p51.waitForSelector('.form-error', { timeout: 8000 }).catch(() => {});
+    await wait(200);
+    fail3.after = await failOn();
+  } finally {
+    await p51.unroute('**/api', refuse3);
+  }
+  const ottSetup3 = await setupFor(ott.token);
+  check('…refused while still on the days page (scrolled down): the reason at the top of the page, scrolled up to it, Save ready again, no message, nothing saved',
+    fail3.y > 0 && fail3.after.hash === '#/edit/days' && fail3.after.errors.join('|') === REFUSED && fail3.after.atTop && fail3.after.y === 0 && !fail3.after.busy && fail3.after.toast === '' &&
+    ottSetup3.pickDays === true && ottSetup3.finisherDays.join() === '1,3', JSON.stringify([fail3, ottSetup3.pickDays, ottSetup3.finisherDays]));
+  // The server's own refusal of a new password (a wrong current one, slow server) after Back to the Profile: the message with
+  // its reason, the Profile where it was scrolled. On the password page itself the reason shows at the top, as before.
+  await member('Uma', 'uma.again@example.com');
+  await onProfile('uma.again@example.com');
+  await p51.click('a[href="#/edit/password"]');
+  await p51.fill('[data-field="pwCurrent"]', 'not-my-password');
+  await p51.fill('[data-field="pwNew"]', 'koda2030');
+  const fail4 = {};
+  await get('/dev/slow?ms=1500');
+  try {
+    await p51.click('[data-act="save-edit"]');
+    await p51.click('.flow-head [data-act="cancel-edit"]');
+    await p51.waitForFunction(() => location.hash === '#/profile');
+    await p51.waitForSelector('a[href="#/edit/password"]'); // (the Profile drawn, so it's scrolled from its top)
+    await p51.evaluate(() => window.scrollTo(0, 300));
+    fail4.y = await p51.evaluate(() => Math.round(window.scrollY));
+    fail4.replied = await toastSays(/^That change didn’t save: /);
+  } finally {
+    await get('/dev/slow?ms=0');
+  }
+  await wait(300);
+  fail4.after = await failOn();
+  await p51.click('a[href="#/edit/password"]');
+  await p51.fill('[data-field="pwCurrent"]', 'not-my-password');
+  await p51.fill('[data-field="pwNew"]', 'koda2030');
+  await p51.click('[data-act="save-edit"]');
+  await p51.waitForSelector('.form-error', { timeout: 8000 }).catch(() => {});
+  fail4.page = await failOn();
+  fail4.typed = await p51.evaluate(() => [document.querySelector('[data-field="pwCurrent"]').value, document.querySelector('[data-field="pwNew"]').value].join('|'));
+  const umaIn = await api({ action: 'login', email: 'uma.again@example.com', password: 'koda2027' });
+  check('…a new password refused (a wrong current one) after Back to the Profile: "That change didn’t save: Your current password doesn’t match." in a message, no jump to the top, no error there; on the password page itself the reason at the top, what was typed still there to fix; the old password still works',
+    fail4.replied && fail4.y > 0 && fail4.after.hash === '#/profile' && fail4.after.toast === 'That change didn’t save: Your current password doesn’t match.' && fail4.after.errors.length === 0 && fail4.after.y === fail4.y &&
+    fail4.page.hash === '#/edit/password' && fail4.page.errors.join('|') === 'Your current password doesn’t match.' && fail4.page.atTop && !fail4.page.busy && fail4.typed === 'not-my-password|koda2030' && umaIn.ok,
+    JSON.stringify([fail4, umaIn.error]));
+
+  // (Third review 12/11/2026) Signed out while a new password saves (slow server): its reply is dropped, so this phone
+  // stays signed out (the reply used to store its new token, signing the phone back in), after a reload too, and Sign in is
+  // ready at once (it waited for that reply). The new password itself counts.
+  await member('Sid', 'sid.again@example.com');
+  await onProfile('sid.again@example.com');
+  await p51.click('a[href="#/edit/password"]');
+  await p51.fill('[data-field="pwCurrent"]', 'koda2027');
+  await p51.fill('[data-field="pwNew"]', 'koda2029');
+  /** Signed out or not: where they are, what shows (the landing, Sign in, the loading screen or the app), the sign-in this phone keeps, and the toast. */
+  const outOn = () => p51.evaluate(() => ({
+    hash: location.hash, token: localStorage.getItem('res27.token'), toast: ((document.querySelector('#toastWrap .toast') || {}).textContent || '').trim(),
+    shows: document.querySelector('form[data-form="signin"]') ? 'signin' : document.querySelector('[data-type="remote"]') ? 'landing' : document.querySelector('.loading-screen') ? 'loading' : document.querySelector('#main') ? 'app' : '?',
+  }));
+  const out1 = {};
+  await get('/dev/slow?ms=1500');
+  try {
+    const pwReply = p51.waitForResponse((r) => /\/api$/.test(r.url()) && /"action":"password"/.test(r.request().postData() || ''), { timeout: 8000 });
+    await p51.click('[data-act="save-edit"]');
+    await p51.click('.flow-head [data-act="cancel-edit"]');
+    await p51.waitForFunction(() => location.hash === '#/profile');
+    await p51.click('[data-act="signout"]');
+    await p51.waitForSelector('[data-type="remote"]');
+    out1.before = await outOn();
+    await p51.click('.l-signin-line a[href="#/signin"]');
+    await p51.waitForSelector('form[data-form="signin"] button[type="submit"]');
+    out1.signIn = await p51.evaluate(() => { const b = document.querySelector('form[data-form="signin"] button[type="submit"]'); return { off: b.disabled, says: b.textContent.trim() }; });
+    out1.replied = await pwReply.then(() => true, () => false);
+  } finally {
+    await get('/dev/slow?ms=0');
+  }
+  await wait(400);
+  out1.after = await outOn();
+  await p51.reload();
+  await p51.waitForSelector('form[data-form="signin"], [data-type="remote"], .loading-screen, #main', { timeout: 8000 }).catch(() => {});
+  await wait(600);
+  out1.reloaded = await outOn();
+  const sidIn = await api({ action: 'login', email: 'sid.again@example.com', password: 'koda2029' });
+  check('signed out while a new password saves (slow server): Sign in is ready at once, and when the reply comes the phone stays signed out (Sign in still showing, no sign-in kept, no "Password changed."), after a reload too; the new password works',
+    out1.before.shows === 'landing' && !out1.before.token && !out1.signIn.off && out1.signIn.says === 'Sign in' && out1.replied &&
+    out1.after.hash === '#/signin' && out1.after.shows === 'signin' && !out1.after.token && !/Password changed/.test(out1.after.toast) &&
+    out1.reloaded.shows === 'signin' && !out1.reloaded.token && sidIn.ok, JSON.stringify([out1, sidIn.error]));
+
+  // (Third review 12/11/2026) While a save from the days page is on its way (Back to Today, slow server), "Keep these" on
+  // the card waits: it's aria-disabled, and Enter or a tap on it sends nothing, so it can't put back the days just picked.
+  const kit = await before('Kit', 'kit.before@example.com', { track: { nutrition: true, workout: true, sleep: true, finishers: true }, finishersPerWeek: 2 });
+  await p51.goto(asUrl('kit.before@example.com', '#/today'));
+  await p51.click('.pick-days a[href="#/edit/days"]');
+  await p51.waitForSelector('#finisherCard');
+  await tapPicks(p51, 'finisherDays', [1, 5]);
+  const kitPicked = (await picksOn(p51)).fin;
+  /** "Keep these": aria-disabled, and what it says (null: the card is gone). */
+  const keepOn = () => p51.evaluate(() => { const b = document.querySelector('[data-act="keep-days"]'); return b ? { off: b.getAttribute('aria-disabled'), says: b.textContent.trim() } : null; });
+  let setups = 0;
+  const countSetups = (r) => { if (/\/api$/.test(r.url()) && /"action":"setup"/.test(r.postData() || '')) setups += 1; };
+  const kept = {};
+  p51.on('request', countSetups);
+  await get('/dev/slow?ms=1500');
+  try {
+    await p51.click('[data-act="save-edit"]');
+    await p51.click('.flow-head [data-act="cancel-edit"]');
+    await p51.waitForFunction(() => location.hash === '#/today');
+    await p51.waitForSelector('[data-act="keep-days"]');
+    kept.before = await keepOn();
+    await p51.focus('[data-act="keep-days"]');
+    await p51.keyboard.press('Enter');
+    await p51.$eval('[data-act="keep-days"]', (b) => b.click()); // (a tap that gets past pointer-events: none)
+    kept.tapped = await keepOn();
+    kept.replied = await toastSays(/^Saved\./);
+  } finally {
+    await get('/dev/slow?ms=0');
+    p51.off('request', countSetups);
+  }
+  await wait(300);
+  kept.after = await keepOn();
+  const kitSetup = await setupFor(kit.token);
+  check('"Keep these" while a days save is on its way (Back to Today, slow server): aria-disabled, and Enter or a tap on it does nothing (one save sent), so the days just picked are kept and the card goes with the reply',
+    kitPicked === '3,5' && !!kept.before && kept.before.off === 'true' && kept.before.says === 'Keep these' && !!kept.tapped && kept.tapped.off === 'true' && kept.tapped.says === 'Keep these' && setups === 1 &&
+    kept.replied && kept.after === null && kitSetup.pickDays === false && kitSetup.finisherDays.join() === '3,5', JSON.stringify([kitPicked, kept, setups, kitSetup.finisherDays, kitSetup.pickDays]));
+
+  // (Third review 12/11/2026) The password fields are drawn with what's typed, so a repaint while typing (fresh data when
+  // the phone wakes after 10 minutes) keeps it: the new password is all of what was typed, not just what came after the
+  // repaint.
+  await member('Tess', 'tess.again@example.com');
+  const c53 = await phone();
+  const p53 = watch(await c53.newPage());
+  await p53.goto(asUrl('tess.again@example.com', '#/edit/password'));
+  await p53.waitForSelector('[data-field="pwNew"]');
+  await p53.fill('[data-field="pwCurrent"]', 'koda2027');
+  await p53.focus('[data-field="pwNew"]');
+  await p53.keyboard.type('koda-new-');
+  await p53.evaluate(() => { document.querySelector('[data-field="pwNew"]').typedHere = true; });
+  await p53.clock.setFixedTime(new Date(Date.now() + 11 * 60 * 1000));
+  await p53.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const repainted = await p53.waitForFunction(() => !document.querySelector('[data-field="pwNew"]').typedHere, null, { timeout: 8000 }).then(() => true, () => false);
+  const midway = await p53.evaluate(() => ({ current: document.querySelector('[data-field="pwCurrent"]').value, next: document.querySelector('[data-field="pwNew"]').value, focus: (document.activeElement.dataset || {}).field || '' }));
+  await p53.keyboard.type('pass-2029');
+  const typed = await p53.inputValue('[data-field="pwNew"]');
+  await p53.click('[data-act="save-edit"]');
+  await p53.waitForFunction(() => location.hash === '#/profile', null, { timeout: 8000 }).catch(() => {});
+  const tessIn = await api({ action: 'login', email: 'tess.again@example.com', password: 'koda-new-pass-2029' });
+  check('Change password: a repaint while the new one is typed (fresh data when the phone wakes after 10 minutes) keeps both fields as typed, and Save makes the new password all of what was typed',
+    repainted && midway.current === 'koda2027' && midway.next === 'koda-new-' && midway.focus === 'pwNew' && typed === 'koda-new-pass-2029' && tessIn.ok, JSON.stringify([repainted, midway, typed, tessIn.error]));
+  await c53.close();
+
+  // (Fourth review 12/11/2026) A reload while a save is on its way (its reply slow), on the page opened during it: that page
+  // now opens at once, from this phone's copy from before the save. Nothing on it was changed yet, so the fresh data from
+  // the server draws it again: it shows what was saved, and its own Save keeps that (it used to save the old goal back).
+  const zed = await member('Zed', 'zed.again@example.com');
+  await onProfile('zed.again@example.com');
+  await p51.click('a[href="#/edit/goal"]');
+  await p51.click('[data-goal="muscle"]');
+  const reload1 = {};
+  const heldSave = holdReply('setup'), heldMe = holdReply('me');
+  await p51.route('**/api', heldSave.handler);
+  try {
+    await p51.click('[data-act="save-edit"]');
+    await p51.click('.flow-head [data-act="cancel-edit"]');
+    await p51.waitForFunction(() => location.hash === '#/profile');
+    await p51.locator('#main a.list-row').filter({ has: p51.locator('.meta', { hasText: /^Daily checklist$/ }) }).click();
+    await waitPage();
+    reload1.waiting = await editOn();
+    for (let i = 0; i < 60 && !heldSave.reached; i++) await wait(50); // (the server has the save; its reply is still held)
+    reload1.reached = heldSave.reached;
+    await p51.route('**/api', heldMe.handler);
+    await p51.reload();
+    await p51.waitForSelector('.flow-foot [data-act="save-edit"]', { timeout: 8000 }).catch(() => {});
+    reload1.copy = await editOn();
+    heldMe.letGo();
+    await p51.waitForFunction(() => /for Muscle Gain\.$/.test((document.querySelector('.flow-body .lead') || {}).textContent || ''), null, { timeout: 3000 }).catch(() => {});
+    reload1.fresh = await editOn();
+  } finally {
+    heldSave.letGo();
+    heldMe.letGo();
+    await p51.unroute('**/api', heldSave.handler);
+    await p51.unroute('**/api', heldMe.handler);
+  }
+  if (opened(reload1.fresh, '#/edit/track')) {
+    await p51.click('[data-act="track"][data-id="recovery"][data-val="1"]');
+    await p51.click('[data-act="save-edit"]');
+    await toProfile();
+  }
+  const zedSetup = await setupFor(zed.token);
+  check('a goal saving (its reply slow), Back, Daily checklist opened (it waits), then a reload before the reply: the page opens from this phone’s copy (Fat Loss), then the fresh data shows the goal saved, and a habit saved there keeps it',
+    waits(reload1.waiting) && reload1.reached && opened(reload1.copy, '#/edit/track') && /for Fat Loss\.$/.test(reload1.copy.lead) && opened(reload1.fresh, '#/edit/track') && /for Muscle Gain\.$/.test(reload1.fresh.lead) &&
+    zedSetup.goal === 'muscle' && zedSetup.track.recovery === true, JSON.stringify([reload1, zedSetup.goal, zedSetup.track]));
+  // …and fresh data when the phone wakes (after 10 minutes): Main focus, untouched, shows the goal saved meanwhile on another
+  // phone; once they've tapped a goal there, the next fresh data keeps their tap, and Save saves it.
+  const yan = await member('Yan', 'yan.again@example.com');
+  const c54 = await phone();
+  const p54 = watch(await c54.newPage());
+  await p54.goto(asUrl('yan.again@example.com', '#/edit/goal'));
+  await p54.waitForSelector('[data-goal="performance"]');
+  /** Fresh data as when the phone wakes mins minutes on (visibilitychange): whether it drew the page again. */
+  const wake = async (p, mins) => {
+    await p.evaluate(() => { document.querySelector('.flow-body').drawnBefore = true; });
+    await p.clock.setFixedTime(new Date(Date.now() + mins * 60 * 1000));
+    await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    return p.waitForFunction(() => !(document.querySelector('.flow-body') || {}).drawnBefore, null, { timeout: 8000 }).then(() => true, () => false);
+  };
+  const goalOn = () => p54.evaluate(() => (document.querySelector('[data-act="goal"][aria-checked="true"]') || { dataset: {} }).dataset.goal || '');
+  const woke = { first: await goalOn() };
+  await changeSetup(yan.token, { goal: 'performance' });
+  woke.drawn1 = await wake(p54, 11);
+  woke.untouched = await goalOn();
+  await p54.click('[data-goal="health"]');
+  await changeSetup(yan.token, { goal: 'muscle' });
+  woke.drawn2 = await wake(p54, 22);
+  woke.touched = await goalOn();
+  await p54.click('[data-act="save-edit"]');
+  await p54.waitForFunction(() => location.hash === '#/profile', null, { timeout: 8000 }).catch(() => {});
+  const yanSetup = await setupFor(yan.token);
+  check('…fresh data when the phone wakes (after 10 minutes) on Main focus: untouched, it shows the goal saved meanwhile on another phone; once they’ve tapped a goal there, the next fresh data keeps their tap, and Save saves it',
+    woke.first === 'fatloss' && woke.drawn1 && woke.untouched === 'performance' && woke.drawn2 && woke.touched === 'health' && yanSetup.goal === 'health', JSON.stringify([woke, yanSetup.goal]));
+  await c54.close();
+
+  // (Fourth review 12/11/2026) The page that waited opens as a new page once the save is in: on a laptop, Change password
+  // has the cursor in Current password, as when it's opened any other time. While it waits, it says "One moment".
+  await member('Vic', 'vic.again@example.com');
+  const c55 = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  const p55 = watch(await c55.newPage());
+  await p55.goto(asUrl('vic.again@example.com', '#/profile'));
+  await p55.waitForSelector('a[href="#/edit/goal"]');
+  await p55.click('a[href="#/edit/goal"]');
+  await p55.click('[data-goal="muscle"]');
+  /** The edit page: where it is, its headings, the waiting page's words, and the field with the cursor (else what has focus). */
+  const cursorOn = () => p55.evaluate(() => {
+    const a = document.activeElement || {};
+    return { hash: location.hash, h1: Array.from(document.querySelectorAll('.flow-body h1')).map((h) => h.textContent).join('|'), waiting: ((document.querySelector('.flow-body .edit-wait') || {}).textContent || '').trim(), focus: (a.dataset || {}).field || a.tagName || '' };
+  });
+  const vic = {};
+  await get('/dev/slow?ms=1500');
+  try {
+    await p55.click('[data-act="save-edit"]');
+    await p55.click('.flow-head [data-act="cancel-edit"]');
+    await p55.waitForFunction(() => location.hash === '#/profile');
+    await p55.click('a[href="#/edit/password"]');
+    await p55.waitForSelector('.flow-body .edit-wait', { timeout: 3000 }).catch(() => {});
+    vic.waiting = await cursorOn();
+    vic.replied = await p55.waitForFunction(() => /^Saved\./.test((document.querySelector('#toastWrap .toast') || {}).textContent || ''), null, { timeout: 8000 }).then(() => true, () => false);
+  } finally {
+    await get('/dev/slow?ms=0');
+  }
+  await p55.waitForSelector('[data-field="pwCurrent"]', { timeout: 3000 }).catch(() => {});
+  vic.opened = await cursorOn();
+  check('a laptop: Change password opened while a goal saves says "One moment" over "Saving your last change…", then, once the save is in, opens with the cursor in Current password',
+    vic.waiting.hash === '#/edit/password' && vic.waiting.h1 === 'One moment' && vic.waiting.waiting === 'Saving your last change…' && vic.replied && vic.opened.hash === '#/edit/password' && vic.opened.h1 === 'Change password' && vic.opened.focus === 'pwCurrent',
+    JSON.stringify(vic));
+  await c55.close();
+
+  // (Fourth review 12/11/2026) "Keep these" refused says what didn't save, as every other save does.
+  const ray = await before('Ray', 'ray.before@example.com', { track: { nutrition: true, workout: true, sleep: true, finishers: true }, finishersPerWeek: 2 });
+  await p51.goto(asUrl('ray.before@example.com', '#/today'));
+  await p51.waitForSelector('[data-act="keep-days"]');
+  const refuse5 = refuseSetup(300);
+  let keepFail = {};
+  await p51.route('**/api', refuse5);
+  try {
+    await p51.click('[data-act="keep-days"]');
+    await p51.waitForSelector('#toastWrap .toast.is-error', { timeout: 8000 }).catch(() => {});
+    keepFail = await failOn();
+  } finally {
+    await p51.unroute('**/api', refuse5);
+  }
+  const raySetup = await setupFor(ray.token);
+  check('"Keep these" refused: "That change didn’t save: <the reason>" in a message, the card still there with Keep these ready again, nothing saved',
+    keepFail.hash === '#/today' && keepFail.toast === 'That change didn’t save: ' + REFUSED && keepFail.keep === null && raySetup.pickDays === true, JSON.stringify([keepFail, raySetup.pickDays]));
+
+  // (Fourth review 12/11/2026) Change password: what's typed goes back into the fields as their value, never into the page's
+  // HTML (no value attribute), and a New password shown with Show password stays shown through a repaint (hidden again, it
+  // stays hidden).
+  await member('Wes', 'wes.again@example.com');
+  const c56 = await phone();
+  const p56 = watch(await c56.newPage());
+  await p56.goto(asUrl('wes.again@example.com', '#/edit/password'));
+  await p56.waitForSelector('[data-field="pwNew"]');
+  await p56.fill('[data-field="pwCurrent"]', 'koda2027');
+  await p56.fill('[data-field="pwNew"]', 'wes-new-2030');
+  await p56.click('[data-act="reveal"]');
+  /** The two fields: what's in them, their value attributes, whether the page's HTML has what was typed, their types, and the eye button's label. */
+  const pwOn = () => p56.evaluate(() => {
+    const c = document.querySelector('[data-field="pwCurrent"]'), n = document.querySelector('[data-field="pwNew"]'), b = n.parentNode.querySelector('[data-act="reveal"]');
+    return { typed: c.value + '|' + n.value, attrs: [c.getAttribute('value'), n.getAttribute('value')], inHtml: /koda2027|wes-new-2030/.test(document.getElementById('app').innerHTML), types: c.type + '|' + n.type, label: b.getAttribute('aria-label') };
+  });
+  const pwSeen = { shown: await pwOn() };
+  pwSeen.drawn1 = await wake(p56, 11);
+  pwSeen.after1 = await pwOn();
+  await p56.click('[data-act="reveal"]');
+  pwSeen.hidden = await pwOn();
+  pwSeen.drawn2 = await wake(p56, 22);
+  pwSeen.after2 = await pwOn();
+  await p56.click('[data-act="save-edit"]');
+  await p56.waitForFunction(() => location.hash === '#/profile', null, { timeout: 8000 }).catch(() => {});
+  const wesIn = await api({ action: 'login', email: 'wes.again@example.com', password: 'wes-new-2030' });
+  const typedOk = (s) => s.typed === 'koda2027|wes-new-2030' && s.attrs.every((a) => a === null) && !s.inHtml;
+  check('Change password: through a repaint (fresh data when the phone wakes) both fields keep what was typed, with no value attribute and nothing typed in the page’s HTML; a New password shown with Show password stays shown (“Hide password”), and hidden again stays hidden; the new password works',
+    typedOk(pwSeen.shown) && pwSeen.shown.types === 'password|text' && pwSeen.shown.label === 'Hide password' && pwSeen.drawn1 && typedOk(pwSeen.after1) && pwSeen.after1.types === 'password|text' && pwSeen.after1.label === 'Hide password' &&
+    pwSeen.hidden.types === 'password|password' && pwSeen.drawn2 && typedOk(pwSeen.after2) && pwSeen.after2.types === 'password|password' && pwSeen.after2.label === 'Show password' && wesIn.ok, JSON.stringify([pwSeen, wesIn.error]));
+  await c56.close();
+
+  // (Fifth review 12/11/2026) Fresh data asked for before a save and answered after the save's reply (the phone woke on Main
+  // focus, and a goal was saved there before that answer came): it's from before the save, so it's left out and the save's
+  // own copy stays. The Profile and the next edit page show the goal saved, and a habit saved there keeps it. (That answer
+  // put the old goal back on the phone, and a Save on the next page put it back on the sheet too.)
+  const una = await member('Una', 'una.again@example.com');
+  const c57 = await phone();
+  const p57 = watch(await c57.newPage());
+  await p57.goto(asUrl('una.again@example.com', '#/edit/goal'));
+  await p57.waitForSelector('[data-goal="muscle"]');
+  /** What the Profile's Main focus row says. */
+  const focusRow = async (p) => ((await profileRows(p))['Main focus'] || [''])[0];
+  const lateMe = {};
+  const heldWake = holdReply('me');
+  await p57.route('**/api', heldWake.handler);
+  try {
+    await p57.clock.setFixedTime(new Date(Date.now() + 11 * 60 * 1000));
+    await p57.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    for (let i = 0; i < 60 && !heldWake.reached; i++) await wait(50); // (the server has answered it, with the goal as it was)
+    lateMe.reached = heldWake.reached;
+    await p57.click('[data-goal="muscle"]');
+    await p57.click('[data-act="save-edit"]');
+    await p57.waitForFunction(() => location.hash === '#/profile', null, { timeout: 8000 }).catch(() => {});
+    lateMe.saved = await focusRow(p57);
+    heldWake.letGo();
+    for (let i = 0; i < 60 && !heldWake.delivered; i++) await wait(50);
+    await wait(300);
+    lateMe.delivered = heldWake.delivered;
+    lateMe.after = await focusRow(p57);
+  } finally {
+    heldWake.letGo();
+    await p57.unroute('**/api', heldWake.handler);
+  }
+  await p57.locator('#main a.list-row').filter({ has: p57.locator('.meta', { hasText: /^Daily checklist$/ }) }).click();
+  await p57.waitForSelector('[data-act="track"][data-id="recovery"]');
+  lateMe.lead = await p57.textContent('.flow-body .lead');
+  await p57.click('[data-act="track"][data-id="recovery"][data-val="1"]');
+  await p57.click('[data-act="save-edit"]');
+  await p57.waitForFunction(() => location.hash === '#/profile', null, { timeout: 8000 }).catch(() => {});
+  const unaSetup = await setupFor(una.token);
+  check('fresh data asked for before a save (the phone woke on Main focus) and answered after the save’s reply: it’s left out, so the Profile keeps the goal saved, Daily checklist opens with it, and a habit saved there keeps it',
+    lateMe.reached && lateMe.saved === 'Muscle Gain' && lateMe.delivered && lateMe.after === 'Muscle Gain' && /for Muscle Gain\.$/.test(lateMe.lead) && unaSetup.goal === 'muscle' && unaSetup.track.recovery === true,
+    JSON.stringify([lateMe, unaSetup.goal, unaSetup.track.recovery]));
+  await c57.close();
+  // …the same for "Keep these" on Today's card and the Profile's Daily email switch, saves that bring fresh data too: an
+  // answer asked for before either (the phone woke) and answered after its reply is left out, so the card stays gone and the
+  // switch stays off (that answer brought the card back, and turned the switch on again on screen).
+  const kai = await before('Kai', 'kai.before@example.com', { track: { nutrition: true, workout: true, sleep: true, finishers: true }, finishersPerWeek: 2 });
+  await member('Dot', 'dot.again@example.com');
+  const c58 = await phone();
+  const p58 = watch(await c58.newPage());
+  /** Fresh data asked for as when the phone wakes mins minutes on, its answer held once the server has given it (held.letGo() lets it in). */
+  const wakeHeld = async (p, mins) => {
+    const held = holdReply('me');
+    await p.route('**/api', held.handler);
+    await p.clock.setFixedTime(new Date(Date.now() + mins * 60 * 1000));
+    await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    for (let i = 0; i < 60 && !held.reached; i++) await wait(50);
+    return held;
+  };
+  /** Lets a held answer in, and gives it a moment: whether it came. */
+  const letIn = async (p, held) => {
+    held.letGo();
+    for (let i = 0; i < 60 && !held.delivered; i++) await wait(50);
+    await wait(300);
+    await p.unroute('**/api', held.handler);
+    return held.delivered;
+  };
+  const lateSaves = {};
+  await p58.goto(asUrl('kai.before@example.com', '#/today'));
+  await p58.waitForSelector('[data-act="keep-days"]');
+  const heldKeep = await wakeHeld(p58, 11);
+  try {
+    lateSaves.keepReached = heldKeep.reached;
+    await p58.click('[data-act="keep-days"]');
+    lateSaves.kept = await p58.waitForFunction(() => /^Saved\. You can change your days/.test((document.querySelector('#toastWrap .toast') || {}).textContent || ''), null, { timeout: 8000 }).then(() => true, () => false);
+    lateSaves.keepCame = await letIn(p58, heldKeep);
+    lateSaves.card = !!(await p58.$('.pick-days'));
+  } finally {
+    heldKeep.letGo();
+    await p58.unroute('**/api', heldKeep.handler);
+  }
+  const kaiSetup = await setupFor(kai.token);
+  await p58.goto(asUrl('dot.again@example.com', '#/profile'));
+  await p58.waitForSelector('[data-act="daily-email"]');
+  const heldSwitch = await wakeHeld(p58, 22);
+  /** The Daily email switch: on or off, and whether it's still saving. */
+  const switchOn = () => p58.evaluate(() => { const s = document.querySelector('[data-act="daily-email"]'); return s.getAttribute('aria-checked') + (s.getAttribute('aria-disabled') === 'true' ? ' busy' : ''); });
+  try {
+    lateSaves.switchReached = heldSwitch.reached;
+    await p58.click('[data-act="daily-email"]');
+    await p58.waitForFunction(() => { const s = document.querySelector('[data-act="daily-email"]'); return s.getAttribute('aria-checked') === 'false' && s.getAttribute('aria-disabled') !== 'true'; }, null, { timeout: 8000 }).catch(() => {});
+    lateSaves.switched = await switchOn();
+    lateSaves.switchCame = await letIn(p58, heldSwitch);
+    lateSaves.switchAfter = await switchOn();
+  } finally {
+    heldSwitch.letGo();
+    await p58.unroute('**/api', heldSwitch.handler);
+  }
+  const dotRow = await row('dot.again@example.com');
+  check('…the same for "Keep these" and the Profile’s Daily email switch: fresh data asked for before either and answered after its reply is left out, so the card stays gone and the switch stays off',
+    lateSaves.keepReached && lateSaves.kept && lateSaves.keepCame && !lateSaves.card && kaiSetup.pickDays === false &&
+    lateSaves.switchReached && lateSaves.switched === 'false' && lateSaves.switchCame && lateSaves.switchAfter === 'false' && dotRow['Daily Email'] === 'Off', JSON.stringify([lateSaves, kaiSetup.pickDays, dotRow['Daily Email']]));
+  await c58.close();
+
+  // (Fifth review 12/11/2026) Fresh data on an edit page nobody has changed yet (drawn again from it, see the fourth review's
+  // checks) keeps what that page was saying: the "the most" line after a 4th finisher day was tapped, in the warning color,
+  // and an error Save put up (a tank from before Tulsa went T-Shirts only, Save with no size: "Choose your size.").
+  const mya = await member('Mya', 'mya.most@example.com', { track: { nutrition: true, workout: true, sleep: true, finishers: true }, finishersPerWeek: 3, finisherDays: [1, 3, 5] });
+  await get('/dev/gym?gym=tulsa&col=' + encodeURIComponent('T-Shirt Only') + '&value=');
+  const tea = await api({ action: 'register', gym: 'tulsa', memberType: 'member', first: 'Tea', last: 'Tank', email: 'tea.tank@example.com', password: 'koda2027', shirt: 'tank', size: 'M',
+    setup: { goal: 'health', track: { nutrition: true, workout: true, sleep: true }, plan: 'recommended', sleepHours: 7, coaches: [] } });
+  const c59 = await phone();
+  const p59 = watch(await c59.newPage());
+  const keptOn = {};
+  await p59.goto(asUrl('mya.most@example.com', DAYS_ROW_HREF));
+  await p59.waitForSelector('#finisherCard');
+  await tapPicks(p59, 'finisherDays', [7]);
+  keptOn.most = await picksOn(p59);
+  keptOn.mostDrawn = await wake(p59, 11);
+  keptOn.mostWoke = await picksOn(p59);
+  /** The shirt page's errors as shown, and its sizes (the one picked starred). */
+  const shirtErr = () => p59.evaluate(() => ({
+    error: Array.from(document.querySelectorAll('.flow-body .error')).map((e) => e.textContent).join('|'),
+    sizes: Array.from(document.querySelectorAll('[data-act="size"]')).map((b) => b.textContent + (b.classList.contains('is-on') ? '*' : '')).join(','),
+  }));
+  await get('/dev/gym?gym=tulsa&col=' + encodeURIComponent('T-Shirt Only') + '&value=TRUE');
+  try {
+    await p59.goto(asUrl('tea.tank@example.com', '#/edit/shirt'));
+    await p59.waitForSelector('[data-act="size"]');
+    await p59.click('[data-act="save-edit"]');
+    await p59.waitForSelector('.flow-body .error', { timeout: 3000 }).catch(() => {});
+    keptOn.saved = await shirtErr();
+    keptOn.errDrawn = await wake(p59, 22);
+    keptOn.errWoke = await shirtErr();
+  } finally {
+    await get('/dev/gym?gym=tulsa&col=' + encodeURIComponent('T-Shirt Only') + '&value=');
+  }
+  const myaSetup = await setupFor(mya.token);
+  const MOST3 = '!That’s 3 days, the most. Tap one off to pick another.';
+  check('fresh data on an edit page nobody has changed yet keeps what it was saying: the days page’s "the most" line after a 4th day was tapped (in the warning color), and the shirt page’s "Choose your size." from Save',
+    tea.ok && keptOn.most.fin === '1,3,5' && keptOn.most.finLines.join('|') === MOST3 && keptOn.mostDrawn && keptOn.mostWoke.fin === '1,3,5' && keptOn.mostWoke.finLines.join('|') === MOST3 &&
+    keptOn.saved.error === 'Choose your size.' && keptOn.errDrawn && keptOn.errWoke.error === 'Choose your size.' && keptOn.errWoke.sizes === 'XS,S,M,L,XL,2XL,3XL' && myaSetup.finisherDays.join() === '1,3,5',
+    JSON.stringify([keptOn, tea.error, myaSetup.finisherDays]));
+  await c59.close();
+  // (Sixth review 12/11/2026) …but only while it still holds for the fresh data: "the most" line goes when another phone saved
+  // fewer days meanwhile (2 now: there's room again), and stays when it saved 3 others; Save's "Choose your size." goes once
+  // another phone saved a size. (Both stayed, over a page that no longer had anything to say them about.)
+  const FIN3 = { track: { nutrition: true, workout: true, sleep: true, finishers: true }, finishersPerWeek: 3, finisherDays: [1, 3, 5] };
+  const nora = await member('Nora', 'nora.most@example.com', FIN3);
+  const noel = await member('Noel', 'noel.most@example.com', FIN3);
+  await get('/dev/gym?gym=tulsa&col=' + encodeURIComponent('T-Shirt Only') + '&value=');
+  const tia = await api({ action: 'register', gym: 'tulsa', memberType: 'member', first: 'Tia', last: 'Tank', email: 'tia.tank@example.com', password: 'koda2027', shirt: 'tank', size: 'M',
+    setup: { goal: 'health', track: { nutrition: true, workout: true, sleep: true }, plan: 'recommended', sleepHours: 7, coaches: [] } });
+  const c62 = await phone();
+  const p62 = watch(await c62.newPage());
+  const PLAIN = 'Pick 1 to 3 days. Leave a day between finishers if you can.';
+  const stillSo = {};
+  for (const [who, email, token, days] of [['fewer', 'nora.most@example.com', nora.token, [1, 3]], ['three', 'noel.most@example.com', noel.token, [2, 4, 6]]]) {
+    const seen = stillSo[who] = {};
+    await p62.goto(asUrl(email, DAYS_ROW_HREF));
+    await p62.waitForSelector('#finisherCard');
+    await tapPicks(p62, 'finisherDays', [7]);
+    seen.tapped = await picksOn(p62);
+    await changeSetup(token, { finisherDays: days, finishersPerWeek: days.length }); // (another phone)
+    seen.drawn = await wake(p62, who === 'fewer' ? 11 : 22);
+    seen.woke = await picksOn(p62);
+  }
+  const shirtNow = () => p62.evaluate(() => ({
+    error: Array.from(document.querySelectorAll('.flow-body .error')).map((e) => e.textContent).join('|'),
+    sizes: Array.from(document.querySelectorAll('[data-act="size"]')).map((b) => b.textContent + (b.classList.contains('is-on') ? '*' : '')).join(','),
+  }));
+  await get('/dev/gym?gym=tulsa&col=' + encodeURIComponent('T-Shirt Only') + '&value=TRUE');
+  try {
+    await p62.goto(asUrl('tia.tank@example.com', '#/edit/shirt'));
+    await p62.waitForSelector('[data-act="size"]');
+    await p62.click('[data-act="save-edit"]');
+    await p62.waitForSelector('.flow-body .error', { timeout: 3000 }).catch(() => {});
+    stillSo.saved = await shirtNow();
+    stillSo.other = (await api({ action: 'setup', token: tia.token, shirt: 'tee', size: 'L' })).ok; // (another phone)
+    stillSo.drawn = await wake(p62, 33);
+    stillSo.woke = await shirtNow();
+  } finally {
+    await get('/dev/gym?gym=tulsa&col=' + encodeURIComponent('T-Shirt Only') + '&value=');
+  }
+  check('…only while it still holds: "the most" line goes when another phone saved fewer days meanwhile (2, room again), and stays, in the warning color, when it saved 3 others; Save’s "Choose your size." goes once another phone saved a size (the fresh page shows it)',
+    stillSo.fewer.tapped.fin === '1,3,5' && stillSo.fewer.tapped.finLines.join('|') === MOST3 && stillSo.fewer.drawn && stillSo.fewer.woke.fin === '1,3' && stillSo.fewer.woke.finLines.join('|') === PLAIN &&
+    stillSo.three.tapped.finLines.join('|') === MOST3 && stillSo.three.drawn && stillSo.three.woke.fin === '2,4,6' && stillSo.three.woke.finLines.join('|') === MOST3 &&
+    tia.ok && stillSo.saved.error === 'Choose your size.' && stillSo.other && stillSo.drawn && stillSo.woke.error === '' && stillSo.woke.sizes === 'XS,S,M,L*,XL,2XL,3XL', JSON.stringify([stillSo, tia.error]));
+  await c62.close();
+
+  // (Fifth review 12/11/2026) The page that waited for "Keep these" opens as a new page once it's in, or refused, as one that
+  // waited for an edit page's save does: on a laptop, Change password opened while Keep these saves has the cursor in Current
+  // password.
+  await before('Kip', 'kip.before@example.com', { track: { nutrition: true, workout: true, sleep: true, finishers: true }, finishersPerWeek: 2 });
+  await before('Lea', 'lea.before@example.com', { track: { nutrition: true, workout: true, sleep: true, finishers: true }, finishersPerWeek: 2 });
+  const c60 = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  const p60 = watch(await c60.newPage());
+  /** Where they are, the page's heading, the waiting page's words, and the field with the cursor (else what has focus). */
+  const pwCursor = () => p60.evaluate(() => {
+    const a = document.activeElement || {};
+    return { hash: location.hash, h1: Array.from(document.querySelectorAll('.flow-body h1')).map((h) => h.textContent).join('|'), waiting: ((document.querySelector('.flow-body .edit-wait') || {}).textContent || '').trim(), focus: (a.dataset || {}).field || a.tagName || '' };
+  });
+  const keepPw = {};
+  for (const [email, how] of [['kip.before@example.com', 'saved'], ['lea.before@example.com', 'refused']]) {
+    await p60.goto(asUrl(email, '#/today'));
+    await p60.waitForSelector('[data-act="keep-days"]');
+    const refuse = how === 'refused' ? refuseSetup(1500) : null;
+    if (refuse) await p60.route('**/api', refuse);
+    else await get('/dev/slow?ms=1500');
+    const seen = keepPw[how] = {};
+    try {
+      await p60.click('[data-act="keep-days"]');
+      await p60.click('.sidebar a.nav-item[href="#/profile"]');
+      await p60.click('a[href="#/edit/password"]');
+      await p60.waitForSelector('.flow-body .edit-wait', { timeout: 3000 }).catch(() => {});
+      seen.waiting = await pwCursor();
+      seen.replied = await p60.waitForFunction((re) => new RegExp(re).test((document.querySelector('#toastWrap .toast') || {}).textContent || ''), how === 'saved' ? '^Saved\\. You can change your days' : '^That change didn’t save: ', { timeout: 8000 }).then(() => true, () => false);
+    } finally {
+      if (refuse) await p60.unroute('**/api', refuse);
+      else await get('/dev/slow?ms=0');
+    }
+    await p60.waitForSelector('[data-field="pwCurrent"]', { timeout: 3000 }).catch(() => {});
+    seen.opened = await pwCursor();
+  }
+  const pwOpened = (s) => !!s && s.waiting.hash === '#/edit/password' && s.waiting.h1 === 'One moment' && s.waiting.waiting === 'Saving your last change…' && s.replied &&
+    s.opened.hash === '#/edit/password' && s.opened.h1 === 'Change password' && !s.opened.waiting && s.opened.focus === 'pwCurrent';
+  check('a laptop: Change password opened while "Keep these" saves says "One moment", then, once Keep these is in, opens with the cursor in Current password; the same once it’s refused',
+    pwOpened(keepPw.saved) && pwOpened(keepPw.refused), JSON.stringify(keepPw));
+  await c60.close();
+
+  // (Fifth review 12/11/2026) Change password filled in by a password manager, which may put the passwords in with no input
+  // event: Save reads the fields as they are, so it changes the password, and a repaint (fresh data when the phone wakes)
+  // keeps what was put there.
+  await member('Ari', 'ari.again@example.com');
+  await member('Bo', 'bo.again@example.com');
+  const c61 = await phone();
+  const p61 = watch(await c61.newPage());
+  /** Puts the two passwords in their fields the way a password manager may: the value only, no input event. */
+  const autofill = (p, cur, next) => p.evaluate(([cur, next]) => {
+    document.querySelector('[data-field="pwCurrent"]').value = cur;
+    document.querySelector('[data-field="pwNew"]').value = next;
+  }, [cur, next]);
+  /** After Save: whether it went on to the Profile, and the page's error, if any. */
+  const pwSaved = async (p) => ({
+    profile: await p.waitForFunction(() => location.hash === '#/profile', null, { timeout: 8000 }).then(() => true, () => false),
+    error: await p.evaluate(() => ((document.querySelector('.form-error') || {}).textContent || '').trim()),
+  });
+  const filled = {};
+  await p61.goto(asUrl('ari.again@example.com', '#/edit/password'));
+  await p61.waitForSelector('[data-field="pwNew"]');
+  await autofill(p61, 'koda2027', 'ari-new-2031');
+  await p61.click('[data-act="save-edit"]');
+  filled.saved = await pwSaved(p61);
+  const ariIn = await api({ action: 'login', email: 'ari.again@example.com', password: 'ari-new-2031' });
+  check('Change password filled in with no input event (as a password manager may): Save changes the password, and the new one signs in',
+    filled.saved.profile && !filled.saved.error && ariIn.ok, JSON.stringify([filled, ariIn.error]));
+  await p61.goto(asUrl('bo.again@example.com', '#/edit/password'));
+  await p61.waitForSelector('[data-field="pwNew"]');
+  await autofill(p61, 'koda2027', 'bo-new-2031');
+  filled.drawn = await wake(p61, 11);
+  filled.kept = await p61.evaluate(() => document.querySelector('[data-field="pwCurrent"]').value + '|' + document.querySelector('[data-field="pwNew"]').value);
+  await p61.click('[data-act="save-edit"]');
+  filled.savedAfter = await pwSaved(p61);
+  const boIn = await api({ action: 'login', email: 'bo.again@example.com', password: 'bo-new-2031' });
+  check('…filled in that way, a repaint (fresh data when the phone wakes) keeps both fields as they were filled in, and Save then changes the password',
+    filled.drawn && filled.kept === 'koda2027|bo-new-2031' && filled.savedAfter.profile && !filled.savedAfter.error && boIn.ok, JSON.stringify([filled, boIn.error]));
+  await c61.close();
+
+  // (Sixth review 12/11/2026) A copy is left out only when it's older than the one the phone has (the server's clock when it
+  // was read): fresh data asked for when the phone woke, with a goal saved meanwhile on another phone, answered after a
+  // password change's reply (that reply brings no copy) still shows that goal. (A change saved on the phone left out any
+  // copy asked for before it: the Profile kept the old goal until the next fresh data.)
+  const pax = await member('Pax', 'pax.wake@example.com');
+  const c63 = await phone();
+  const p63 = watch(await c63.newPage());
+  await p63.goto(asUrl('pax.wake@example.com', '#/edit/password'));
+  await p63.waitForSelector('[data-field="pwNew"]');
+  const pwWake = {};
+  await changeSetup(pax.token, { goal: 'performance' }); // (another phone)
+  const heldPw = holdReply('me');
+  await p63.route('**/api', heldPw.handler);
+  try {
+    await p63.clock.setFixedTime(new Date(Date.now() + 11 * 60 * 1000));
+    await p63.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    for (let i = 0; i < 60 && !heldPw.reached; i++) await wait(50);
+    pwWake.reached = heldPw.reached; // (read with the goal saved on the other phone, before the password changes)
+    await p63.fill('[data-field="pwCurrent"]', 'koda2027');
+    await p63.fill('[data-field="pwNew"]', 'pax-new-2031');
+    await p63.click('[data-act="save-edit"]');
+    pwWake.profile = await p63.waitForFunction(() => location.hash === '#/profile', null, { timeout: 8000 }).then(() => true, () => false);
+    pwWake.before = await focusRow(p63);
+    heldPw.letGo();
+    for (let i = 0; i < 60 && !heldPw.delivered; i++) await wait(50);
+    await wait(300);
+    pwWake.delivered = heldPw.delivered;
+    pwWake.after = await focusRow(p63);
+  } finally {
+    heldPw.letGo();
+    await p63.unroute('**/api', heldPw.handler);
+  }
+  const paxIn = await api({ action: 'login', email: 'pax.wake@example.com', password: 'pax-new-2031' });
+  check('fresh data asked for when the phone woke (a goal saved meanwhile on another phone) answered after a password change’s reply: the Profile shows that goal, and the new password signs in',
+    pwWake.reached && pwWake.profile && pwWake.before === 'Fat Loss' && pwWake.delivered && pwWake.after === 'Performance' && paxIn.ok, JSON.stringify([pwWake, paxIn.error]));
+  await c63.close();
+
+  // (Seventh review 12/11/2026) The stop link in a daily email, opened on a phone signed in as that person: the page's own
+  // fresh data, asked for as it opened (the server read it with the emails on), lands after the stop. The Profile's switch
+  // still shows Off, as the server has it, and so does the copy kept on the phone; turned back On there, it shows On, and
+  // fresh data after that keeps it On. (That copy turned the switch back On on screen, and in the copy kept on the phone.)
+  await member('Eve', 'eve.stop@example.com');
+  const eveLink = await get('/dev/email-off?email=' + encodeURIComponent('eve.stop@example.com'));
+  const c69 = await phone();
+  const p69 = watch(await c69.newPage());
+  await p69.goto(asUrl('eve.stop@example.com', '#/profile'));
+  await p69.waitForSelector('[data-act="daily-email"]');
+  /** The Profile's Daily email switch (null when it isn't there), and what the copy kept on the phone says. */
+  const eveSays = () => p69.evaluate(() => {
+    const s = document.querySelector('[data-act="daily-email"]'), kept = JSON.parse(localStorage.getItem('res27.me') || 'null');
+    return { on: s ? s.getAttribute('aria-checked') + (s.getAttribute('aria-disabled') === 'true' ? ' busy' : '') : null, kept: kept && kept.me && kept.me.person ? kept.me.person.dailyEmail : null };
+  });
+  const stopped = { first: await eveSays() };
+  const heldStop = holdReply('me');
+  await p69.route('**/api', heldStop.handler);
+  try {
+    await p69.goto(BASE + '/?stop=1' + eveLink.path.replace(/^\//, '')); // (a new page load: it asks for fresh data as it opens)
+    for (let i = 0; i < 60 && !heldStop.reached; i++) await wait(50);
+    stopped.reached = heldStop.reached; // (the server has read it, the emails still on)
+    await p69.waitForSelector('#emailOff [data-act="email-off"]');
+    await p69.click('#emailOff [data-act="email-off"]');
+    await p69.waitForFunction(() => ((document.querySelector('#emailOff h1') || {}).textContent || '') === 'Done.', null, { timeout: 8000 }).catch(() => {});
+    stopped.done = await eveSays();
+    heldStop.letGo();
+    for (let i = 0; i < 60 && !heldStop.delivered; i++) await wait(50);
+    await wait(300);
+    stopped.delivered = heldStop.delivered;
+    stopped.landed = await eveSays();
+  } finally {
+    heldStop.letGo();
+    await p69.unroute('**/api', heldStop.handler);
+  }
+  await p69.click('#emailOff a[href="#/profile"]');
+  await p69.waitForSelector('[data-act="daily-email"]');
+  stopped.profile = await eveSays();
+  stopped.sheet = (await row('eve.stop@example.com'))['Daily Email'];
+  await p69.click('[data-act="daily-email"]');
+  await p69.waitForFunction(() => { const s = document.querySelector('[data-act="daily-email"]'); return s.getAttribute('aria-checked') === 'true' && s.getAttribute('aria-disabled') !== 'true'; }, null, { timeout: 8000 }).catch(() => {});
+  stopped.backOn = await eveSays();
+  const woke69 = p69.waitForResponse((r) => /"action":"me"/.test(r.request().postData() || ''), { timeout: 5000 }).then(() => true, () => false);
+  await p69.clock.setFixedTime(new Date(Date.now() + 11 * 60 * 1000));
+  await p69.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  stopped.woke = await woke69;
+  await wait(300);
+  stopped.after = await eveSays();
+  stopped.sheetAfter = (await row('eve.stop@example.com'))['Daily Email'];
+  check('the stop link opened on a phone signed in as that person, the page’s own fresh data (read before the stop) landing after it: the Profile’s switch still shows Off, and so does the copy kept on the phone; turned back On there, it shows On, also after fresh data',
+    eveLink.ok && stopped.first.on === 'true' && stopped.reached && stopped.done.kept === false && stopped.delivered && stopped.landed.kept === false && stopped.profile.on === 'false' && stopped.profile.kept === false && stopped.sheet === 'Off' &&
+    stopped.backOn.on === 'true' && stopped.backOn.kept === true && stopped.woke && stopped.after.on === 'true' && stopped.after.kept === true && stopped.sheetAfter === 'On', JSON.stringify([stopped, eveLink.error]));
+  await c69.close();
+
+  // (Seventh review 12/11/2026) The days link with finishers and mobility both off draws the habits page, and fresh data
+  // keeps that page's errors while they still hold, as on any other: here a protein goal in the server's copy that the page
+  // can't save (600 g, over its 500) gives Save's error; it stays through fresh data that still has it, and goes once
+  // another phone has saved one it can. (Checked as the days page, which has no such error, it went with any fresh data.)
+  const pia = await member('Pia', 'pia.protein@example.com', { track: { nutrition: true, workout: true, sleep: true, protein: true }, proteinG: 120 });
+  const c70 = await phone();
+  const p70 = watch(await c70.newPage());
+  let over500 = true;
+  /** The server's copies of her data with a protein goal of 600 g, while over500 is on. */
+  const proteinOver = async (route) => {
+    if (!over500 || !/"action":"me"/.test(route.request().postData() || '')) return route.fallback();
+    const res = await route.fetch();
+    const data = await res.json();
+    if (data.me) data.me.person.setup.proteinG = 600;
+    return route.fulfill({ response: res, json: data });
+  };
+  /** The page: its heading, whether it has the finisher card or the habits, the protein box (its value, marked wrong or not) and the errors shown. */
+  const proteinOn = () => p70.evaluate(() => {
+    const box = document.querySelector('[data-field="proteinG"]');
+    return { h1: Array.from(document.querySelectorAll('.flow-body h1')).map((h) => h.textContent).join('|'), fin: !!document.getElementById('finisherCard'), habits: !!document.querySelector('[data-act="track"]'),
+      value: box ? box.value : null, invalid: !!box && box.classList.contains('is-invalid'), errors: Array.from(document.querySelectorAll('.flow-body .error')).map((e) => e.textContent).join('|') };
+  });
+  const PROTEIN_ERR = 'Enter your daily protein goal in grams (30 to 500).';
+  const daysErr = {};
+  await p70.route('**/api', proteinOver);
+  try {
+    await p70.goto(asUrl('pia.protein@example.com', '#/edit/days'));
+    await p70.waitForSelector('[data-field="proteinG"]');
+    daysErr.drawn = await proteinOn();
+    await p70.click('[data-act="save-edit"]');
+    await p70.waitForSelector('[data-field="proteinG"].is-invalid', { timeout: 3000 }).catch(() => {});
+    daysErr.saved = await proteinOn();
+    daysErr.woke1 = await wake(p70, 11);
+    daysErr.still = await proteinOn();
+    over500 = false;
+    await changeSetup(pia.token, { proteinG: 150 }); // (another phone)
+    daysErr.woke2 = await wake(p70, 22);
+    daysErr.fixed = await proteinOn();
+  } finally {
+    over500 = false;
+    await p70.unroute('**/api', proteinOver);
+  }
+  daysErr.hash = await p70.evaluate(() => location.hash);
+  check('#/edit/days with finishers and mobility both off (the habits page): Save’s error for a protein goal the page can’t save stays through fresh data that still has it, and goes once another phone saved one it can',
+    pia.ok && !daysErr.drawn.fin && daysErr.drawn.habits && daysErr.drawn.value === '600' && daysErr.saved.invalid && daysErr.saved.errors === PROTEIN_ERR && daysErr.woke1 && daysErr.still.value === '600' && daysErr.still.invalid && daysErr.still.errors === PROTEIN_ERR &&
+    daysErr.woke2 && daysErr.fixed.value === '150' && !daysErr.fixed.invalid && daysErr.fixed.errors === '' && daysErr.hash === '#/edit/days', JSON.stringify([daysErr, pia.error]));
+  await c70.close();
+
+  // (Third, fourth and fifth review 12/11/2026) A tap never changes a button's width (laptop, tablet and phone). Before Day 1,
+  // "Get ready for Day 1": a button is as wide done as with "Done?". A done one shows no ✓ at any width: its row's icon turns
+  // into one (a mark that isn't its color alone). (Wider than a phone it showed one inside the button too, 12/11 fourth review.)
+  const WIDTHS = [['a laptop (1366)', { viewport: { width: 1366, height: 900 } }], ['a tablet (768)', { viewport: { width: 768, height: 1024 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }],
+    ['a phone (375)', { viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }]];
+  for (const [name, opts] of WIDTHS) {
+    const cw = await browser.newContext(opts);
+    const pw = watch(await cw.newPage());
+    await pw.goto(asUrl('ava.again@example.com', '#/today'));
+    await pw.waitForSelector('[data-act="ready"][data-i="0"]');
+    /** The button: what it says, its width, its ✓ (how it's displayed; '' when there is none), and whether its row's icon is that ✓. */
+    const readyOn = () => pw.evaluate(() => {
+      const b = document.querySelector('[data-act="ready"][data-i="0"]'), tick = b.querySelector('.ico-sm'), r = b.getBoundingClientRect();
+      return { says: b.textContent.trim(), w: Math.round(r.width * 10) / 10, tick: tick ? getComputedStyle(tick).display : '', rowTick: !!tick && b.closest('.ci').querySelector('.ci-icon svg').innerHTML === tick.innerHTML };
+    });
+    const ready = [await readyOn()];
+    await pw.click('[data-act="ready"][data-i="0"]');
+    ready.push(await readyOn());
+    await pw.click('[data-act="ready"][data-i="0"]');
+    ready.push(await readyOn());
+    /** Every Yes and No button's side padding on the page (left/right, each different one once). */
+    const sidePads = () => pw.evaluate(() => Array.from(new Set(Array.from(document.querySelectorAll('.yn-btn')).map((b) => getComputedStyle(b).paddingLeft + '/' + getComputedStyle(b).paddingRight))).join(','));
+    const pads = { ready: await sidePads() };
+    const wide = opts.viewport.width > 440;
+    check(name + ', before Day 1: a "Get ready for Day 1" button keeps its width (within a pixel) through Done? → Done → Done?, and a done one shows no ✓ (its row’s icon is one)',
+      ready.map((r) => r.says).join('|') === 'Done?|Done|Done?' && ready[1].tick === 'none' && ready[1].rowTick && ready.every((r) => Math.abs(r.w - ready[0].w) <= 1), JSON.stringify(ready));
+    // (Fourth review 12/11/2026) …and the habits page's Yes and No (Daily checklist on the Profile) are the same buttons:
+    // a chosen Yes shows its ✓ wider than a phone and not on one, and a tap changes neither's width. Nothing is saved.
+    await pw.goto(BASE + '/#/edit/track');
+    await pw.waitForSelector('[data-act="track"][data-id="skill"]');
+    /** Skill work's row: its answer, its Yes and No widths, the Yes's ✓ ('' when there is none) and whether the ✓ shows inside it. */
+    const habitOn = () => pw.evaluate(() => {
+      const yes = document.querySelector('[data-act="track"][data-id="skill"][data-val="1"]'), no = document.querySelector('[data-act="track"][data-id="skill"][data-val="0"]'), tick = yes.querySelector('.ico-sm');
+      const y = yes.getBoundingClientRect(), t = tick ? tick.getBoundingClientRect() : null;
+      return { on: yes.classList.contains('is-on') ? 'Y' : no.classList.contains('is-on') ? 'N' : '-', yes: Math.round(y.width * 10) / 10, no: Math.round(no.getBoundingClientRect().width * 10) / 10, tick: tick ? getComputedStyle(tick).display : '', tickIn: !!t && t.width > 0 && t.left >= y.left && t.right <= y.right };
+    });
+    const habit = [await habitOn()];
+    await pw.click('[data-act="track"][data-id="skill"][data-val="1"]');
+    habit.push(await habitOn());
+    await pw.click('[data-act="track"][data-id="skill"][data-val="0"]');
+    habit.push(await habitOn());
+    pads.habits = await sidePads();
+    await pw.click('.flow-foot [data-act="cancel-edit"]');
+    check(name + ': on the habits page a chosen Yes shows ' + (wide ? 'its ✓' : 'no ✓') + ', and a habit’s Yes and No keep their width (within a pixel) through a Yes and then a No',
+      habit.map((h) => h.on).join('') === 'NYN' && (wide ? habit[1].tick !== 'none' && habit[1].tickIn : habit[1].tick === 'none') && habit.every((h) => Math.abs(h.yes - habit[0].yes) <= 1 && Math.abs(h.no - habit[0].no) <= 1), JSON.stringify(habit));
+    // (Fifth review 12/11/2026, numbers from the sixth) …and how wide they are, through those taps: Get ready's button is
+    // 66px at every width (its "Done?" is about 66 at its widest); wider than a phone the habits page's Yes is 67px (room for
+    // its ✓) and No 58px, on a phone 50px and 50px. (Fifth review: 74, 72 and 58; 70, 50 and 50 on a phone.)
+    const want = wide ? { ready: 66, yes: 67, no: 58 } : { ready: 66, yes: 50, no: 50 };
+    check(name + ': Get ready’s button is ' + want.ready + 'px, and on the habits page Yes is ' + want.yes + 'px and No ' + want.no + 'px (within a pixel), through the taps',
+      ready.every((r) => Math.abs(r.w - want.ready) <= 1) && habit.every((h) => Math.abs(h.yes - want.yes) <= 1 && Math.abs(h.no - want.no) <= 1), JSON.stringify([ready.map((r) => r.w), habit.map((h) => [h.yes, h.no])]));
+    // (Sixth review 12/11/2026) …with 10px each side at every width (it was 12px wider than a phone).
+    check(name + ': every Yes and No (Get ready’s and the habits page’s) has 10px of padding each side', pads.ready === '10px/10px' && pads.habits === '10px/10px', JSON.stringify(pads));
+    await cw.close();
+  }
+
+  // (Re-review 12/11/2026) The Profile goes by what each item is: habits of their own typed "Mobility: …", "Nutrition: …"
+  // or "Skill: …" stay as typed and make no days row. The days row is named for what they track, and the days page opened
+  // from it says what the days do (from Today's card it still says where to change them).
+  const ownWords = ['Mobility: 10 min stretch', 'Nutrition: no sugar', 'Skill: handstands'];
+  await member('Nell', 'nell.own@example.com', { goal: 'health', track: { workout: true, sleep: true, other: true }, own: ownWords, other: ownWords });
+  await member('Finn', 'finn.days@example.com', { track: { nutrition: true, workout: true, sleep: true, finishers: true }, finishersPerWeek: 2, finisherDays: [2, 4] });
+  await member('Moe', 'moe.days@example.com', { track: { nutrition: true, workout: true, sleep: true, mobility: true }, mobility: 'Hips and quads', mobilityAreas: ['hips'], mobilityDays: [1, 3] });
+  await member('Bea', 'bea.days@example.com', { track: { nutrition: true, workout: true, sleep: true, finishers: true, mobility: true }, finishersPerWeek: 1, finisherDays: [6], mobility: 'Ankles and calves', mobilityAreas: ['ankles'], mobilityDays: [2, 5] });
+  await before('Tad', 'tad.before@example.com', { track: { nutrition: true, workout: true, sleep: true, finishers: true, mobility: true }, finishersPerWeek: 1, mobility: 'Hips' });
+  const rowsOf = {}, leadOf = {};
+  for (const who of ['nell.own', 'finn.days', 'moe.days', 'bea.days']) {
+    await onProfile(who + '@example.com');
+    rowsOf[who] = await profileRows(p51);
+    if (await p51.$('a[href="' + DAYS_ROW_HREF + '"]')) {
+      await p51.click('a[href="' + DAYS_ROW_HREF + '"]');
+      await p51.waitForSelector('.flow-body .lead');
+      leadOf[who] = await p51.textContent('.flow-body .lead');
+    }
+  }
+  await p51.goto(asUrl('tad.before@example.com', '#/today'));
+  await p51.click('.pick-days a[href="#/edit/days"]');
+  await p51.waitForSelector('#mobilityCard');
+  leadOf.tad = await p51.textContent('.flow-body .lead');
+  /** Their days row, if there is one: [its label, what it says, where it goes]. */
+  const daysRows = (rows) => ['Finisher and mobility days', 'Finisher days', 'Mobility days'].filter((l) => rows[l]).map((l) => [l].concat(rows[l]));
+  const listOf = (who) => ((rowsOf[who] || {})['Daily checklist'] || [''])[0].split(' · ');
+  check('Profile: habits of their own typed "Mobility: …", "Nutrition: …" and "Skill: …" show as typed in "Daily checklist", and with no finishers or mobility there’s no days row',
+    listOf('nell.own').join(' · ') === ['Daily workout', 'Sleep 7+ hrs'].concat(ownWords).join(' · ') && daysRows(rowsOf['nell.own']).length === 0 && !leadOf['nell.own'], JSON.stringify(rowsOf['nell.own']));
+  check('Profile: the days row is named for what they track: "Finisher days" (finishers only), "Mobility days" (mobility only), "Finisher and mobility days" (both), and "Daily checklist" names just "Finishers" or "Mobility"',
+    JSON.stringify(daysRows(rowsOf['finn.days'])) === JSON.stringify([['Finisher days', 'Finishers: Tue, Thu', DAYS_ROW_HREF]]) &&
+    JSON.stringify(daysRows(rowsOf['moe.days'])) === JSON.stringify([['Mobility days', 'Mobility: Hips and quads (Mon, Wed)', DAYS_ROW_HREF]]) &&
+    JSON.stringify(daysRows(rowsOf['bea.days'])) === JSON.stringify([['Finisher and mobility days', 'Finishers: Sat · Mobility: Ankles and calves (Tue, Fri)', DAYS_ROW_HREF]]) &&
+    listOf('finn.days').includes('Finishers') && !listOf('finn.days').some((x) => /Mobility/.test(x)) && listOf('moe.days').includes('Mobility') && !listOf('moe.days').some((x) => /Finishers/.test(x)),
+    JSON.stringify([rowsOf['finn.days'], rowsOf['moe.days'], rowsOf['bea.days']]));
+  check('the days page from the Profile says what the days do (finishers only, mobility only, both); from Today’s card it still says "You can change them any time on your Profile."',
+    leadOf['finn.days'] === 'Your finishers show on your checklist on the days you pick.' && leadOf['moe.days'] === 'Your mobility shows on your checklist on the days you pick.' &&
+    leadOf['bea.days'] === 'Your finishers and mobility show on your checklist on the days you pick.' && leadOf.tad === 'You can change them any time on your Profile.', JSON.stringify(leadOf));
+
+  // (Re-review 12/11/2026) Hover looks are for a mouse: a phone keeps :hover on what was tapped, so a refused 4th day kept
+  // the hover edge and looked half picked. (Playwright's touch tap leaves no :hover; its click, as a phone's tap does.)
+  await p51.goto(asUrl('finn.days@example.com', DAYS_ROW_HREF));
+  await p51.waitForSelector('#finisherCard');
+  await tapPicks(p51, 'finisherDays', [6, 1]);
+  // (Each tap draws the card again: the new button under the finger gets :hover a moment later, as on a phone.)
+  await p51.waitForFunction(() => document.querySelector('[data-act="pick"][data-target="finisherDays"][data-val="1"]').matches(':hover'), null, { timeout: 3000 }).catch(() => {});
+  const dayLook = (p) => p.evaluate(() => {
+    const b = (v) => document.querySelector('[data-act="pick"][data-target="finisherDays"][data-val="' + v + '"]');
+    return { touch: matchMedia('(hover: none)').matches, hovered: b(1).matches(':hover'), refused: getComputedStyle(b(1)).borderTopColor, plain: getComputedStyle(b(7)).borderTopColor, sun: b(7).matches(':hover') };
+  });
+  const tapped = await dayLook(p51);
+  const finnPicks = await picksOn(p51);
+  check('a phone (touch): a refused 4th finisher day has the edge of a day not picked, no hover look left on it from the tap',
+    tapped.touch && tapped.hovered && tapped.refused === tapped.plain && finnPicks.fin === '2,4,6' && finnPicks.finLines.join('|') === '!That’s 3 days, the most. Tap one off to pick another.', JSON.stringify([tapped, finnPicks]));
+  await c51.close();
+  const c52 = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  const p52 = watch(await c52.newPage());
+  await p52.goto(asUrl('finn.days@example.com', DAYS_ROW_HREF));
+  await p52.waitForSelector('#finisherCard');
+  const unhovered = await dayLook(p52);
+  await p52.hover('[data-act="pick"][data-target="finisherDays"][data-val="7"]');
+  const hovered = await dayLook(p52);
+  check('…a laptop (a mouse): hovering a day still gives it the hover edge',
+    !unhovered.touch && !unhovered.sun && hovered.sun && hovered.plain !== unhovered.plain, JSON.stringify([unhovered, hovered]));
+  await c52.close();
+
+  // (5) Day 1 (Mon Jan 11): Pat's finisher (Performance: the strength ones), by name and opened in its row.
+  // Oona at OKC (Fat Loss: the lean ones) picked everything on the new page, with a long habit of her own.
+  const oona = await api({ action: 'register', gym: 'okc', memberType: 'member', first: 'Oona', last: 'Picks', email: 'oona.okc@example.com', password: 'koda2027', shirt: 'tee', size: 'M',
+    setup: { goal: 'fatloss', track: { nutrition: true, workout: true, sleep: true, finishers: true, mobility: true, other: true }, plan: 'recommended', sleepHours: 7, finishersPerWeek: 3, finisherDays: [1, 3, 5],
+      mobility: 'Hamstrings', mobilityAreas: ['hamstrings'], mobilityDays: [1, 3, 5], own: ['Ten thousand steps before lunch every day, rain or shine'], other: ['Ten thousand steps before lunch every day, rain or shine'], coaches: [] } });
+  check('a sign-up at OKC with its days picked', oona.ok && oona.me.person.setup.pickDays === false, oona.error);
+  await at('2027-01-11T18:00:00-07:00');
+  await p40.goto(BASE + '/#/today');
+  await p40.reload();
+  await dayOn(p40, '2027-01-11');
+  await loaded(p40, 'finisher');
+  const F11 = P.finisherFor('strength', 1, 0, 2);
+  const where = (day, week, f, place) => ({ day, week, track: 'strength', slot: f.slot, place });
+  const fin1 = await rowOf(p40, 'finisher');
+  const noMob1 = await rowOf(p40, 'mobility');
+  check('Day 1: the finisher reads "Finisher: <its name>" with its minutes and focus, and a 44px "See the workout", closed; no mobility on a Monday',
+    fin1.label === 'Finisher: ' + F11.name && fin1.sub === F11.min + ' min · ' + F11.focus && /^See the workout/.test(fin1.button) && fin1.expanded === 'false' && fin1.buttonH >= 44 && !fin1.open && noMob1 === null, JSON.stringify([fin1, noMob1]));
+  await p40.click('[data-act="wo-open"][data-key="finisher"]');
+  const fin2 = await rowOf(p40, 'finisher');
+  const top1 = P.linesFor('finisher', 'top', where(1, 1, F11, 'gym'));
+  const warm = P.linesFor('finisher', 'warmup', where(1, 1, F11, 'gym'));
+  const easyGym = P.linesFor('finisher', 'easier', where(1, 1, F11, 'gym'));
+  // (Review 12/11/2026: the line at the end of an open finisher on a day that can still be filled in.)
+  const anotherDay = 'Doing it on another day? Come back to this day and tap Yes.';
+  check('…opened (Hide): the gym/home switch, Day 1’s line, the format, the warm-up line, the moves (Rest lighter), How, Easier and its lines, the demo videos (YouTube, new tab), the "Doing it on another day?" line, in that order',
+    fin2.expanded === 'true' && /^Hide/.test(fin2.button) && fin2.place === 'At the gym' && top1.join('|') === 'Do your tester first. This finisher can wait a day or two and still count.' && fin2.notes.join('|') === top1.join('|') &&
+    fin2.format === F11.format && fin2.moves.join('|') === F11.gym.join('|') && fin2.rest.join('|') === F11.gym.filter((m) => /^Rest\b/.test(m)).join('|') && fin2.rest.length > 0 &&
+    fin2.lines.join('|') === 'How: ' + F11.how + '|Easier: ' + F11.easier && fin2.small.join('|') === warm.concat(easyGym, [anotherDay]).join('|') &&
+    fin2.videos.map((v) => v[0]).join('|') === F11.videos.filter((k) => P.V[k]).map((k) => P.V[k][0]).join('|') && fin2.videos.length > 0 && fin2.videos.every((v) => /^https:\/\/www\.youtube\.com\/watch\?v=/.test(v[1]) && v[2] === '_blank') &&
+    fin2.order.join(',') === ['seg', 'wo-note', 'wo-format'].concat(warm.map(() => 'wo-small'), ['wo-moves', 'wo-line', 'wo-line'], easyGym.map(() => 'wo-small'), ['wo-videos', 'wo-small']).join(','), JSON.stringify(fin2));
+  await p40.click('[data-act="wo-place"][data-val="home"]');
+  const fin3 = await rowOf(p40, 'finisher');
+  const easyHome = P.linesFor('finisher', 'easier', where(1, 1, F11, 'home'));
+  const placeKept = await p40.evaluate(() => localStorage.getItem('res27.place'));
+  check('…"At home" swaps in the home moves and the home lines, and the phone remembers it',
+    fin3.place === 'At home' && fin3.moves.join('|') === F11.home.join('|') && fin3.small.join('|') === warm.concat(easyHome, [anotherDay]).join('|') && easyHome.join() !== easyGym.join() && placeKept === '"home"', JSON.stringify([fin3, placeKept]));
+  await p40.click('[data-act="answer"][data-key="finisher"][data-val="1"]');
+  await saved(p40);
+  const fin4 = await rowOf(p40, 'finisher');
+  check('…a Yes keeps it open, done and saved', fin4.open && fin4.done && fin4.place === 'At home', JSON.stringify(fin4));
+  // Their list changed on another phone (no more "No alcohol"): a Yes for it here isn't kept, and the page says so.
+  await changeSetup(patToken, { own: ['8,000+ steps', 'Read 10 pages'], other: ['8,000+ steps', 'Read 10 pages'] });
+  await p40.click('[data-act="answer"][data-key="other3"][data-val="1"]');
+  await p40.waitForFunction(() => /Your list changed/.test((document.querySelector('#checklistCard .save-state') || {}).textContent || ''), null, { timeout: 8000 });
+  const changedSays = (await p40.textContent('#checklistCard .save-state')).trim();
+  await p40.waitForFunction(() => !document.querySelector('[data-act="answer"][data-key="other3"]'), null, { timeout: 8000 });
+  const fin5 = await rowOf(p40, 'finisher');
+  const changedLook = [await sideways(p40), await tooSmall(p40)];
+  await p40.screenshot({ path: path.join(OUT, 'picks-08-day1-list-changed.png'), fullPage: true });
+  check('a Yes to a habit turned off on another phone: "Your list changed, so one answer wasn’t kept." in place of Saved, the list redrawn without it, the finisher still done and open',
+    changedSays === 'Your list changed, so one answer wasn’t kept.' && fin5.done && fin5.open && changedLook[0] <= 0 && changedLook[1].length === 0, JSON.stringify([changedSays, fin5.done, fin5.open, changedLook]));
+  const back3 = await changeSetup(patToken, { own: ['8,000+ steps', 'Read 10 pages', 'No alcohol'], other: ['8,000+ steps', 'Read 10 pages', 'No alcohol'] });
+  check('…and "No alcohol" back again is habit 3 again (matched by its words)', back3.me.person.setup.own.map((h) => h.n + ':' + h.text).join('|') === '1:8,000+ steps|2:Read 10 pages|3:No alcohol', JSON.stringify(back3.me.person.setup.own));
+  // (Review 12/11/2026) A 375px phone: a finisher or mobility row names its workout, so its Yes and No go under the name;
+  // every other row keeps them at the right. A No is as wide before it's tapped as after (✕ and all), so tapping it
+  // doesn't move the row. Oona has both on Mondays.
+  const c49 = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const p49 = watch(await c49.newPage());
+  await p49.goto(asUrl('oona.okc@example.com', '#/today'));
+  await dayOn(p49, '2027-01-11');
+  await loaded(p49, 'finisher');
+  await loaded(p49, 'mobility');
+  const ynAt = (key, p) => (p || p49).evaluate((key) => {
+    const li = document.querySelector('#checklistCard [data-act="answer"][data-key="' + key + '"]').closest('.ci');
+    const box = (e) => e.getBoundingClientRect();
+    const text = box(li.querySelector('.ci-label').parentElement), yn = box(li.querySelector('.yn')), row = box(li), pad = parseFloat(getComputedStyle(li).paddingRight);
+    return {
+      under: yn.top >= text.bottom - 1 && Math.abs(yn.left - text.left) <= 1,
+      right: Math.abs(row.right - pad - yn.right) <= 1 && yn.left >= text.right && yn.top < text.bottom,
+      no: Math.round(box(li.querySelector('.yn-btn.no')).width * 10) / 10, label: Math.round(box(li.querySelector('.ci-label')).width * 10) / 10,
+    };
+  }, key);
+  const at375 = {};
+  for (const k of ['finisher', 'mobility', 'workout', 'sleep', 'other1']) at375[k] = await ynAt(k);
+  await p49.screenshot({ path: path.join(OUT, 'picks-14-yes-no-375.png'), fullPage: true });
+  await p49.click('[data-act="answer"][data-key="workout"][data-val="0"]');
+  await saved(p49);
+  const workoutNo = await ynAt('workout');
+  await p49.click('[data-act="answer"][data-key="workout"][data-val="0"]'); // (taken back again)
+  await saved(p49);
+  check('375px phone: the finisher’s and the mobility’s Yes and No sit under the name, the other rows’ at the right; a No keeps its width when tapped (within a pixel), so its row doesn’t move',
+    at375.finisher.under && at375.mobility.under && !at375.finisher.right && !at375.mobility.right && ['workout', 'sleep', 'other1'].every((k) => at375[k].right && !at375[k].under) &&
+    Math.abs(workoutNo.no - at375.workout.no) < 1 && Math.abs(workoutNo.label - at375.workout.label) < 1, JSON.stringify([at375, workoutNo]));
+  await c49.close();
+  // (Re-review 12/11/2026) The phone checklist goes up to 440 wide, so the iPhone Plus and Pro Max (428, 430, 440) get it too.
+  for (const [w, h] of [[430, 932], [440, 956]]) {
+    const cw = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
+    const pw = watch(await cw.newPage());
+    await pw.goto(asUrl('oona.okc@example.com', '#/today'));
+    await dayOn(pw, '2027-01-11');
+    await loaded(pw, 'finisher');
+    await loaded(pw, 'mobility');
+    const seen = { width: await pw.evaluate(() => window.innerWidth) };
+    for (const k of ['finisher', 'mobility', 'workout', 'other1']) seen[k] = await ynAt(k, pw);
+    await pw.screenshot({ path: path.join(OUT, 'picks-15-yes-no-' + w + '.png'), fullPage: true });
+    check(w + 'px phone (an iPhone Plus or Pro Max): the finisher’s and the mobility’s Yes and No sit under the name, the other rows’ at the right',
+      seen.width === w && seen.finisher.under && seen.mobility.under && !seen.finisher.right && !seen.mobility.right && ['workout', 'other1'].every((k) => seen[k].right && !seen[k].under), JSON.stringify(seen));
+    await cw.close();
+  }
+  // Wider than a phone, a No has room for its ✕ (a chosen Yes shows no ✓ there: its row's icon is one, fifth review): a tap
+  // changes neither's width, and every row's Yes lines up whatever was answered (a chosen one used to be wider, so its row's
+  // buttons moved over).
+  /** Each row's answer (Y, N or -), its Yes and No widths, and where the Yes starts. */
+  const ynSizes = (p) => p.evaluate(() => Array.from(document.querySelectorAll('#checklistCard .ci .yn')).map((yn) => {
+    const yes = yn.querySelector('.yn-btn.yes'), no = yn.querySelector('.yn-btn.no'), y = yes.getBoundingClientRect(), n = no.getBoundingClientRect();
+    return { key: yes.dataset.key, on: yes.classList.contains('is-on') ? 'Y' : no.classList.contains('is-on') ? 'N' : '-', yes: Math.round(y.width * 10) / 10, no: Math.round(n.width * 10) / 10, x: Math.round(y.left * 10) / 10 };
+  }));
+  const MIXED = [['video', 1], ['sleep', 0], ['finisher', 1], ['mobility', 0], ['other1', 1]];
+  for (const [name, opts] of [['a laptop (1366)', { viewport: { width: 1366, height: 900 } }], ['a tablet (768)', { viewport: { width: 768, height: 1024 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }]]) {
+    const cw = await browser.newContext(opts);
+    const pw = watch(await cw.newPage());
+    await pw.goto(asUrl('oona.okc@example.com', '#/today'));
+    await dayOn(pw, '2027-01-11');
+    await loaded(pw, 'finisher');
+    await loaded(pw, 'mobility');
+    const workoutYn = async () => (await ynSizes(pw)).find((r) => r.key === 'workout');
+    const sizes = [await workoutYn()];
+    await pw.click('[data-act="answer"][data-key="workout"][data-val="1"]');
+    sizes.push(await workoutYn());
+    await pw.click('[data-act="answer"][data-key="workout"][data-val="0"]');
+    sizes.push(await workoutYn());
+    for (const [k, v] of MIXED) await pw.click(`[data-act="answer"][data-key="${k}"][data-val="${v}"]`);
+    await saved(pw);
+    const rows = await ynSizes(pw);
+    await pw.screenshot({ path: path.join(OUT, 'picks-16-yes-no-' + opts.viewport.width + '.png'), fullPage: true });
+    for (const [k, v] of [['workout', 0]].concat(MIXED)) await pw.click(`[data-act="answer"][data-key="${k}"][data-val="${v}"]`); // (taken back again)
+    await saved(pw);
+    const xs = rows.map((r) => r.x);
+    check(name + ': a checklist row’s Yes and No keep their width (within a pixel) through a Yes and then a No, and with some rows on Yes and some on No every row’s Yes lines up',
+      sizes.map((s) => s.on).join('') === '-YN' && sizes.every((s) => Math.abs(s.yes - sizes[0].yes) <= 1 && Math.abs(s.no - sizes[0].no) <= 1) &&
+      rows.length >= 6 && rows.filter((r) => r.on === 'Y').length >= 2 && rows.filter((r) => r.on === 'N').length >= 2 && Math.max.apply(null, xs) - Math.min.apply(null, xs) <= 1, JSON.stringify([sizes, rows]));
+    await cw.close();
+  }
+  // (Third, fourth and fifth review 12/11/2026) …and on Day 1's checklist a chosen Yes shows no ✓ at any width: its row's
+  // icon turns into one (wider than a phone it showed one inside the button too, 12/11 fourth review). A row's Yes and No
+  // keep their width through a Yes and then a No on a laptop, a tablet and a phone, a No with room for its ✕.
+  for (const [name, opts] of WIDTHS) {
+    const cw = await browser.newContext(opts);
+    const pw = watch(await cw.newPage());
+    await pw.goto(asUrl('oona.okc@example.com', '#/today'));
+    await dayOn(pw, '2027-01-11');
+    await loaded(pw, 'finisher');
+    /** The workout row: its answer, its Yes and No widths, the Yes's ✓ (how it's displayed; '' when there is none), and whether the row's icon is that ✓. */
+    const workoutOn = () => pw.evaluate(() => {
+      const yes = document.querySelector('#checklistCard [data-act="answer"][data-key="workout"][data-val="1"]'), no = yes.parentElement.querySelector('[data-val="0"]'), tick = yes.querySelector('.ico-sm');
+      const y = yes.getBoundingClientRect();
+      return { on: yes.classList.contains('is-on') ? 'Y' : no.classList.contains('is-on') ? 'N' : '-', yes: Math.round(y.width * 10) / 10, no: Math.round(no.getBoundingClientRect().width * 10) / 10, tick: tick ? getComputedStyle(tick).display : '',
+        rowTick: !!tick && yes.closest('.ci').querySelector('.ci-icon svg').innerHTML === tick.innerHTML };
+    });
+    const seen = [await workoutOn()];
+    await pw.click('[data-act="answer"][data-key="workout"][data-val="1"]');
+    seen.push(await workoutOn());
+    await pw.click('[data-act="answer"][data-key="workout"][data-val="0"]');
+    seen.push(await workoutOn());
+    await saved(pw);
+    await pw.click('[data-act="answer"][data-key="workout"][data-val="0"]'); // (taken back again)
+    await saved(pw);
+    const wide = opts.viewport.width > 440;
+    check(name + ', Day 1: a chosen Yes on the checklist shows no ✓ (its row’s icon is one), and the row’s Yes and No keep their width (within a pixel) through a Yes and then a No',
+      seen.map((s) => s.on).join('') === '-YN' && seen[1].tick === 'none' && seen[1].rowTick && seen.every((s) => Math.abs(s.yes - seen[0].yes) <= 1 && Math.abs(s.no - seen[0].no) <= 1), JSON.stringify(seen));
+    // (Fifth review 12/11/2026, numbers from the sixth and seventh) …and how wide they are, through those taps: a No is 60px
+    // wider than a phone (a chosen one, with its ✕, is about 60 at its widest) and 50px on one, its ✕ a little smaller there
+    // (seventh); Yes is 58px wider than a phone and 50px on one. (Fifth review: No 66, 62 on a phone; sixth: 60 on a phone.)
+    const want = wide ? { yes: 58, no: 60 } : { yes: 50, no: 50 };
+    check(name + ', Day 1: a checklist row’s Yes is ' + want.yes + 'px and its No ' + want.no + 'px (within a pixel), through the taps',
+      seen.every((s) => Math.abs(s.yes - want.yes) <= 1 && Math.abs(s.no - want.no) <= 1), JSON.stringify(seen.map((s) => [s.yes, s.no])));
+    await cw.close();
+  }
+
+  // (Seventh review 12/11/2026) Phones (375 and 360): every No on the checklist is 50px before it's tapped, chosen (its ✕ a
+  // little smaller, about 11px) and after a Yes, and a chosen one still shows its ✕, with "No" after it. So a row answered No
+  // keeps the room its words had on 1.8.0: a plain row's label column there was 147px at 375 and 132 at 360 (measured
+  // 12/11/2026 on 3c2b5c0; 137.4 and 122.4 once answered No, its No 59.6px with the ✕; with the sixth review's 60px No,
+  // 137 and 122 on every row).
+  const LABEL_180 = { 375: 147, 360: 132 };
+  for (const w of [375, 360]) {
+    const cw = await browser.newContext({ viewport: { width: w, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    const pw = watch(await cw.newPage());
+    await pw.goto(asUrl('oona.okc@example.com', '#/today'));
+    await dayOn(pw, '2027-01-11');
+    await loaded(pw, 'finisher');
+    await loaded(pw, 'mobility');
+    /**
+     * Each row's No: its key, chosen or not, its width, its ✕ (width/height, '' when there's none: no content, not shown
+     * or no mask), where "No" starts in it, and the row's label column (null on a finisher or mobility: its Yes and No
+     * are under the name).
+     */
+    const noLook = () => pw.evaluate(() => Array.from(document.querySelectorAll('#checklistCard .ci')).filter((li) => li.querySelector('.yn-btn.no')).map((li) => {
+      const no = li.querySelector('.yn-btn.no'), b = no.getBoundingClientRect(), x = getComputedStyle(no, '::before');
+      const text = Array.from(no.childNodes).find((n) => n.nodeType === 3 && n.textContent.trim());
+      const range = document.createRange();
+      if (text) range.selectNodeContents(text);
+      const masked = (x.maskImage && x.maskImage !== 'none') || (x.webkitMaskImage && x.webkitMaskImage !== 'none');
+      return {
+        key: no.dataset.key, on: no.classList.contains('is-on'), w: Math.round(b.width * 10) / 10,
+        x: x.content !== 'none' && x.display !== 'none' && masked ? parseFloat(x.width) + '/' + parseFloat(x.height) : '',
+        textAt: text ? Math.round((range.getBoundingClientRect().left - b.left) * 10) / 10 : null,
+        label: li.classList.contains('ci-wo') ? null : Math.round(li.querySelector('.ci-label').getBoundingClientRect().width * 10) / 10,
+      };
+    }));
+    const keys = (await noLook()).map((r) => r.key);
+    const seen = { start: await noLook() };
+    for (const k of keys) await pw.click('#checklistCard [data-act="answer"][data-key="' + k + '"][data-val="0"]');
+    seen.no = await noLook();
+    for (const k of keys) await pw.click('#checklistCard [data-act="answer"][data-key="' + k + '"][data-val="1"]');
+    seen.yes = await noLook();
+    for (const k of keys) await pw.click('#checklistCard [data-act="answer"][data-key="' + k + '"][data-val="1"]'); // (taken back again)
+    await saved(pw);
+    const all = seen.start.concat(seen.no, seen.yes);
+    const name = 'a ' + w + 'px phone, Day 1';
+    check(name + ': every checklist No is 50px (within a pixel) before it’s tapped, chosen and after a Yes; a chosen No still shows its ✕ (at least 10px), with "No" after it',
+      keys.length >= 6 && keys.includes('finisher') && keys.includes('mobility') && seen.no.every((r) => r.on) && seen.start.concat(seen.yes).every((r) => !r.on) && all.every((r) => Math.abs(r.w - 50) <= 1) &&
+      seen.no.every((r) => /^(\d+(\.\d+)?)\/\1$/.test(r.x) && parseFloat(r.x) >= 10 && r.textAt >= parseFloat(r.x) + 2), JSON.stringify(seen));
+    check(name + ': a row answered No keeps the label column a plain row had on 1.8.0 (' + LABEL_180[w] + 'px, within a pixel), as unanswered and after a Yes',
+      all.filter((r) => r.label !== null).length >= 12 && all.every((r) => r.label === null || r.label >= LABEL_180[w] - 1), JSON.stringify(all.filter((r) => r.label !== null).map((r) => [r.key, r.on, r.label])));
+    await cw.close();
+  }
+
+  // (6) Day 2 (Tue Jan 12): mobility, two areas in one row.
+  await at('2027-01-12T18:00:00-07:00');
+  await p40.reload();
+  await dayOn(p40, '2027-01-12');
+  await loaded(p40, 'mobility');
+  const M2 = ['hips', 'shoulders'].map((a) => P.mobilityFor(a, 1, 0, 3));
+  const mob1 = await rowOf(p40, 'mobility');
+  const noFin2 = await rowOf(p40, 'finisher');
+  await p40.click('[data-act="wo-open"][data-key="mobility"]');
+  const mob2 = await rowOf(p40, 'mobility');
+  const drillLines = M2.reduce((n, m) => n + m.drills.reduce((k, d) => k + 1 + (d.home ? 1 : 0) + (d.caution ? 1 : 0), 0), 0);
+  check('Day 2: "Mobility: Hips and quads + Shoulders and upper back" with the minutes of both; opened, the week’s note and the pain line once at the top, then each area with its session and drills (how, at home, caution)',
+    mob1.label === 'Mobility: Hips and quads\u00a0+ Shoulders and upper back' && mob1.sub === (M2[0].min + M2[1].min) + ' min' && /^See the stretches/.test(mob1.button) && noFin2 === null &&
+    mob2.notes.join('|') === P.focus[1] && mob2.small.join('|') === P.painLine && mob2.areas.join('|') === 'Hips and quads|Shoulders and upper back' &&
+    mob2.sessions.join('|') === M2.map((m) => m.name + ' · ' + m.min + ' min').join('|') && mob2.drills.join('|') === M2.map((m) => m.drills.map((d) => d.name).join('|')).join('|') && mob2.lines.length === drillLines &&
+    mob2.order.join(',') === 'wo-note,wo-small,wo-area,wo-area,btn', JSON.stringify(mob2).slice(0, 700));
+  // (12/13/2026) Mobility has A weeks (1, 3, 5) and B weeks (2, 4, 6), each with its own stretches: week 1 is from the A lists.
+  check('Day 2 (week 1): each area’s session is one of its A-week sessions', mob2.sessions.length === 2 && ['hips', 'shoulders'].every((a, i) => P.mobility[a].A.some((m) => mob2.sessions[i] === m.name + ' · ' + m.min + ' min')), JSON.stringify(mob2.sessions));
+  await p40.screenshot({ path: path.join(OUT, 'picks-09-day2-mobility.png'), fullPage: true });
+  await p40.click('[data-act="answer"][data-key="video"][data-val="1"]');
+  await wait(300);
+  const mob3 = await rowOf(p40, 'mobility');
+  await p40.goto(BASE + '/#/profile');
+  await p40.waitForSelector('a[href="#/edit/shirt"]');
+  await p40.goto(BASE + '/#/today');
+  await dayOn(p40, '2027-01-12');
+  const mob4 = await rowOf(p40, 'mobility');
+  await p40.click('[data-act="wo-open"][data-key="mobility"][data-val="end"]');
+  await wait(400);
+  const mob5 = await rowOf(p40, 'mobility');
+  const mobFocus = await p40.evaluate(() => { const el = document.activeElement, r = el.getBoundingClientRect(); return { act: el.dataset.act, key: el.dataset.key, end: el.dataset.val || '', seen: r.top >= 0 && r.bottom <= window.innerHeight }; });
+  check('…it stays open through a Yes on another row and a trip to the Profile and back; the Hide at its end closes it and brings the row’s button back on screen, with focus',
+    mob3.open && mob4.open && !mob5.open && mob5.expanded === 'false' && mobFocus.act === 'wo-open' && mobFocus.key === 'mobility' && mobFocus.end === '' && mobFocus.seen, JSON.stringify([mob3.open, mob4.open, mob5.open, mobFocus]));
+  await p40.click('[data-act="wo-open"][data-key="mobility"]');
+  await p40.reload();
+  await dayOn(p40, '2027-01-12');
+  await loaded(p40, 'mobility');
+  const mob6 = await rowOf(p40, 'mobility');
+  await p40.goto(BASE + '/#/day/2027-01-11');
+  await dayOn(p40, '2027-01-11');
+  await loaded(p40, 'finisher');
+  await p40.click('[data-act="wo-open"][data-key="finisher"]');
+  const fin6 = await rowOf(p40, 'finisher');
+  check('a new visit starts with the rows closed; yesterday’s page (still open) shows its finisher the same way, done, "At home" as picked the day before',
+    !mob6.open && fin6.label === 'Finisher: ' + F11.name && fin6.done && fin6.place === 'At home' && fin6.moves.join('|') === F11.home.join('|') && fin6.small.includes(anotherDay), JSON.stringify([mob6.open, fin6]));
+
+  // (7) The workouts file doesn't load: the rows keep their Yes and No, and say how to try again.
+  const c44 = await phone();
+  const p44 = await c44.newPage();
+  p44.on('pageerror', (e) => errors.push(e.message)); // (a file that doesn't load is a console error, on purpose here)
+  const noFile = (r) => r.abort();
+  await p44.route('**/assets/programs.js*', noFile);
+  await p44.goto(asUrl('pat.picks@example.com', '#/today'));
+  await dayOn(p44, '2027-01-12');
+  await p44.waitForSelector('[data-act="wo-load"]:not([aria-disabled])', { timeout: 20000 });
+  const bad1 = await rowOf(p44, 'mobility');
+  await p44.click('[data-act="answer"][data-key="mobility"][data-val="1"]');
+  await saved(p44);
+  const bad2 = await rowOf(p44, 'mobility');
+  await p44.unroute('**/assets/programs.js*', noFile);
+  await p44.click('[data-act="wo-load"][data-key="mobility"]');
+  await loaded(p44, 'mobility');
+  const bad3 = await rowOf(p44, 'mobility');
+  // (The focus goes on to the button that opens it, not back to the top of the page: review 12/11/2026.)
+  const badFocus = await p44.evaluate(() => { const a = document.activeElement; return [a.getAttribute('data-act'), a.getAttribute('data-key'), a.getAttribute('data-val')].join('|'); });
+  check('the workouts file doesn’t load: the row still says Mobility with its areas, its Yes saves, and "We couldn’t load the workout. Tap to try again." does, with the focus on the button that opens it',
+    bad1.label === 'Mobility: Hips and quads\u00a0+ Shoulders and upper back' && bad1.button === 'We couldn’t load the workout. Tap to try again.' && bad2.done && /^See the stretches/.test(bad3.button) && bad3.sub === mob1.sub && badFocus === 'wo-open|mobility|', JSON.stringify([bad1, bad2.done, bad3.button, badFocus]));
+  await c44.close();
+
+  // (8) Day 6 (Sat Jan 16): the bonus task asks for a mobility test, so it shows theirs, one line for each area.
+  await at('2027-01-16T18:00:00-07:00');
+  const c45 = await tiny('dark');
+  const p45 = watch(await c45.newPage());
+  await p45.goto(asUrl('pat.picks@example.com', '#/today'));
+  await dayOn(p45, '2027-01-16');
+  await loaded(p45, 'mobility');
+  const tests6 = await p45.evaluate(() => { const li = document.querySelector('[data-act="answer"][data-key="bonus"]').closest('.ci'); return { label: li.querySelector('.ci-label').textContent, tests: Array.from(li.querySelectorAll('.ci-wide .wo-line')).map((l) => l.textContent) }; });
+  check('Day 6: the bonus task asks for a mobility test, so it shows their own test, one line for each area',
+    /mobility test/.test(tests6.label) && tests6.tests.join('|') === ['hips', 'shoulders'].map((a) => 'Your mobility test (' + P.mobility[a].label + '): ' + P.mobility[a].test).join('|'), JSON.stringify(tests6));
+  await p45.click('[data-act="wo-open"][data-key="mobility"]');
+  const tinyDay = [await sideways(p45), await tooSmall(p45)];
+  await p45.screenshot({ path: path.join(OUT, 'picks-10-day6-320-dark.png'), fullPage: true });
+  check('…on a 320px phone (dark), with the stretches open: no sideways scroll, nothing too small', tinyDay[0] <= 0 && tinyDay[1].length === 0, JSON.stringify(tinyDay));
+  await c45.close();
+
+  // (9) Week 5 (Day 29, Mon Feb 8): a finisher of its own with no line at the top (since 12/13 week 6 repeats week 1). Oona at OKC on 360px, light and dark.
+  await at('2027-02-08T18:00:00-07:00');
+  await p40.goto(BASE + '/#/today');
+  await p40.reload();
+  await dayOn(p40, '2027-02-08');
+  await loaded(p40, 'finisher');
+  await p40.click('[data-act="wo-open"][data-key="finisher"]');
+  const fin29 = await rowOf(p40, 'finisher');
+  // (Kevin, 12/13/2026) The repeat of week 1 moved to week 6, so week 5 has a workout of its own and no line at the top.
+  const F51 = P.finisherFor('strength', 5, 0, 2), sameAsWk1 = 'Same workout as week 1. Find what you wrote down and beat it. Missed week 1? Go by feel today.';
+  check('week 5: a finisher of its own (not week 1’s again), with no line at the top', fin29.label === 'Finisher: ' + F51.name && F51.name !== F11.name && !F51.repeat && fin29.notes.length === 0, JSON.stringify([fin29.label, fin29.notes]));
+  // (Review 12/11/2026) Day 29's action asks to re-film the mobility clip: their own test shows under it (a Monday,
+  // not one of Pat's mobility days), as Days 6 and 41 show it under the bonus.
+  await p40.waitForSelector('#videoMeta .action-tests', { timeout: 5000 }).catch(() => {});
+  const action29 = await p40.evaluate(() => {
+    const box = document.querySelector('#videoMeta .action-box'), next = box && box.nextElementSibling;
+    return { action: box ? box.textContent : '', next: next ? next.className : '', tests: Array.from(document.querySelectorAll('#videoMeta .action-tests .wo-line')).map((l) => l.textContent), small: next ? Array.from(next.querySelectorAll('.wo-line')).filter((l) => parseFloat(getComputedStyle(l).fontSize) < 13).length : -1 };
+  });
+  check('Day 29: Today’s action asks to re-film the mobility clip, so their mobility test for each area shows right under it',
+    /^Today’s action/.test(action29.action) && /Re-film your skill or mobility clip/.test(action29.action) && action29.next === 'action-tests' && action29.small === 0 &&
+    action29.tests.join('|') === ['hips', 'shoulders'].map((a) => 'Your mobility test (' + P.mobility[a].label + '): ' + P.mobility[a].test).join('|'), JSON.stringify(action29));
+  const FO = P.finisherFor('lean', 5, 0, 3), MO = P.mobilityFor('hamstrings', 5, 0, 3);
+  for (const scheme of ['light', 'dark']) {
+    const co = await browser.newContext({ viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: scheme });
+    const po = watch(await co.newPage());
+    await po.goto(asUrl('oona.okc@example.com', '#/today'));
+    await dayOn(po, '2027-02-08');
+    await loaded(po, 'finisher');
+    await po.click('[data-act="wo-open"][data-key="finisher"]');
+    await po.click('[data-act="wo-open"][data-key="mobility"]');
+    const okcFin = await rowOf(po, 'finisher'), okcMob = await rowOf(po, 'mobility');
+    const okcLook = [await sideways(po), await tooSmall(po), await po.evaluate(() => document.documentElement.dataset.gym), !!(await rowOf(po, 'other1'))];
+    await po.screenshot({ path: path.join(OUT, 'picks-11-okc-week5-360-' + scheme + '.png'), fullPage: true });
+    check('OKC on 360px (' + scheme + '), week 5: week 5’s lean finisher with no line at the top, hamstrings, and a long habit of her own, all fitting with nothing too small',
+      okcFin.label === 'Finisher: ' + FO.name && !FO.repeat && okcFin.notes.length === 0 && okcMob.label === 'Mobility: Hamstrings' && okcMob.sub === MO.min + ' min' && okcMob.areas.join() === 'Hamstrings' &&
+      okcMob.sessions.join() === MO.name + ' · ' + MO.min + ' min' && P.mobility.hamstrings.A.some((m) => m.name === MO.name) &&
+      okcLook[0] <= 0 && okcLook[1].length === 0 && okcLook[2] === 'okc' && okcLook[3], JSON.stringify([okcFin.label, okcFin.notes, okcMob.label, okcMob.sub, okcLook]));
+    await co.close();
+  }
+
+  // (10) Day 39 (Thu Feb 18, week 6), on a laptop in dark mode: week 1's finisher again with its line, B-week mobility, and a locked day's workout read-only.
+  await at('2027-02-18T18:00:00-07:00');
+  const c47 = await browser.newContext({ viewport: { width: 1366, height: 900 }, colorScheme: 'dark' });
+  const p47 = watch(await c47.newPage());
+  await p47.goto(asUrl('pat.picks@example.com', '#/today'));
+  await dayOn(p47, '2027-02-18');
+  await loaded(p47, 'finisher');
+  await p47.click('[data-act="wo-open"][data-key="finisher"]');
+  await p47.click('[data-act="wo-open"][data-key="mobility"]');
+  const F62 = P.finisherFor('strength', 6, 1, 2);
+  const fin39 = await rowOf(p47, 'finisher');
+  // (12/13/2026) Week 6 is a B week: Pat's hips and shoulders sessions are B-week ones, none from the A weeks.
+  const mob39 = await rowOf(p47, 'mobility');
+  const inList = (a, L, s) => P.mobility[a][L].some((m) => s === m.name + ' · ' + m.min + ' min');
+  check('Day 39 (week 6): the mobility sessions are B-week ones for both areas', !!mob39 && mob39.areas.join('|') === 'Hips and quads|Shoulders and upper back' && mob39.sessions.length === 2 &&
+    inList('hips', 'B', mob39.sessions[0]) && inList('shoulders', 'B', mob39.sessions[1]) && !inList('hips', 'A', mob39.sessions[0]) && !inList('shoulders', 'A', mob39.sessions[1]), JSON.stringify(mob39 && [mob39.areas, mob39.sessions]));
+  const lap = await p47.evaluate(() => {
+    const li = document.querySelector('[data-act="answer"][data-key="finisher"]').closest('.ci');
+    const label = li.querySelector('.ci-label').getBoundingClientRect(), wide = li.querySelector('.ci-wide').getBoundingClientRect(), yn = li.querySelector('.yn').getBoundingClientRect();
+    return { lined: Math.abs(wide.left - label.left) <= 1, under: wide.top >= yn.bottom - 1, width: Math.round(wide.width), sideways: document.documentElement.scrollWidth - window.innerWidth, dark: matchMedia('(prefers-color-scheme: dark)').matches };
+  });
+  await p47.screenshot({ path: path.join(OUT, 'picks-12-day39-laptop-dark.png'), fullPage: true });
+  check('Day 39 (week 6) on a laptop, dark: the finisher is week 1’s again, "Same workout as week 1…" at the top and no "Write down" under How; the opened workouts sit under the row’s name at full width, nothing sideways',
+    fin39.label === 'Finisher: ' + F62.name && F62.repeat && F62.name === P.finisherFor('strength', 1, 1, 2).name && fin39.notes.join('|') === sameAsWk1 &&
+    fin39.lines.some((l) => l === 'How: ' + F62.how) && !fin39.lines.some((l) => /Write down/.test(l)) && lap.lined && lap.under && lap.width >= 400 && lap.sideways <= 0 && lap.dark, JSON.stringify([fin39.label, fin39.notes, lap]));
+  // (Review 12/11/2026) A locked day doesn't guess which workout it had: worked out from the setup as it is now, it
+  // could be another one (after a change of goal, areas or days a week). It's the plain row with its answer.
+  const plainRow = async (date, key) => {
+    await p47.goto(BASE + '/#/day/' + date);
+    await dayOn(p47, date);
+    await p47.waitForSelector('#checklistCard [data-act="answer"][data-key="' + key + '"]');
+    await wait(300);
+    const r = await rowOf(p47, key);
+    return Object.assign(r, await p47.evaluate((key) => {
+      const li = document.querySelector('#checklistCard [data-act="answer"][data-key="' + key + '"]').closest('.ci');
+      return { wo: li.classList.contains('ci-wo'), disabled: Array.from(li.querySelectorAll('[data-act="answer"]')).map((b) => b.disabled), programs: !!window.RES27_PROGRAMS };
+    }, key));
+  };
+  const lockedFin = await plainRow('2027-01-11', 'finisher');
+  const lockedMob = await plainRow('2027-01-12', 'mobility');
+  await p47.screenshot({ path: path.join(OUT, 'picks-13-locked-day-laptop-dark.png'), fullPage: true });
+  check('a locked day (seen on Day 39) shows the plain "Finisher" (Day 1) and "Mobility" (Day 2) rows with their Yes, read-only, and no workout to open (with the workouts file loaded: no guess)',
+    lockedFin.label === 'Finisher' && lockedMob.label === 'Mobility' && [lockedFin, lockedMob].every((r) => r.done && r.sub === '' && r.button === '' && !r.open && !r.wo && r.disabled.length === 2 && r.disabled.every(Boolean) && r.programs),
+    JSON.stringify([lockedFin, lockedMob]));
+  await c47.close();
+  await c40.close();
+
+  // (11) A copy saved on a phone by the app before this (OLD_COPY): its lists open with no server as they were (the
+  // weekly finisher, the mobility words), and the server's fresh copy then brings the days, the workout and the card.
+  await at('2027-01-20T19:00:00-07:00');
+  const looker = await api({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Saved', last: 'Looker', email: 'saved.look@example.com', password: 'koda2027', shirt: 'tee', size: 'M',
+    setup: { goal: 'fatloss', track: { nutrition: true, workout: true, sleep: true, finishers: true, mobility: true, other: true }, plan: 'recommended', sleepHours: 7, finishersPerWeek: 2, mobility: 'Hips and ankles', other: ['No alcohol'], coaches: [] } });
+  const fresh = (await api({ action: 'me', token: looker.token })).me;
+  const oldConfig = Object.assign({}, fresh.config);
+  delete oldConfig.mobilityChoices;
+  const oldMe = Object.assign({}, OLD_COPY, { person: Object.assign({}, OLD_COPY.person, { id: fresh.person.id }), config: oldConfig, days: fresh.days, preview: null, finishers: [], payUrl: '', serverTime: Date.now() });
+  const c46 = await phone();
+  const p46 = await c46.newPage();
+  p46.on('pageerror', (e) => errors.push(e.message)); // (no server at first: failed requests are console errors, on purpose)
+  const offline = (r) => r.abort();
+  await p46.goto(BASE + '/dev/blank?to=' + encodeURIComponent('#/'));
+  await p46.waitForSelector('[data-type="member"]');
+  await p46.route('**/api', offline);
+  await p46.evaluate(([token, me, config]) => {
+    const d = new Date(), today = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    localStorage.setItem('res27.token', JSON.stringify(token));
+    localStorage.setItem('res27.me', JSON.stringify({ token, me, loadedDay: today }));
+    localStorage.setItem('res27.config', JSON.stringify(config));
+  }, [looker.token, oldMe, oldConfig]);
+  await p46.goto(BASE + '/?saved=1#/today');
+  await dayOn(p46, '2027-01-20');
+  await wait(500);
+  const listOn = (p) => p.evaluate(() => Array.from(document.querySelectorAll('#checklistCard .ci')).map((li) => li.querySelector('.ci-label').textContent + '|' + ((li.querySelector('.ci-sub') || {}).textContent || '') + (li.querySelector('[data-act="wo-open"], [data-act="wo-load"]') ? '|workout' : '')));
+  const oldToday = await listOn(p46);
+  await p46.goto(BASE + '/#/day/2027-01-17');
+  await dayOn(p46, '2027-01-17');
+  const oldSunday = await p46.evaluate(() => ((document.querySelector('#checklistCard .card-head .badge') || {}).textContent || '').trim());
+  await p46.goto(BASE + '/#/profile');
+  await p46.waitForSelector('a[href="#/edit/shirt"]');
+  const oldProfile = (await p46.textContent('#main')).replace(/\s+/g, ' ');
+  await p46.unroute('**/api', offline);
+  await p46.goto(BASE + '/#/today');
+  await p46.reload();
+  await p46.waitForSelector('.pick-days', { timeout: 15000 });
+  await dayOn(p46, '2027-01-20');
+  await loaded(p46, 'finisher');
+  const newToday = await listOn(p46);
+  const FL = P.finisherFor('lean', 2, 1, 2);
+  check('a copy saved by the app before this opens with no server: its weekly finisher and mobility words as they were, its Sunday’s old score (3.3 with the missed finisher), the Profile with the usual days',
+    oldToday.includes('Finisher workout|Goal: 2 a week · counts on the days you do one') && oldToday.includes('Mobility|Hips and ankles') && oldToday.includes('No alcohol|') && oldSunday === '3.3 / 10' &&
+    /Finishers: Mon, Wed/.test(oldProfile) && /Mobility: Hips and quads \+ Ankles and calves \(Tue, Thu\)/.test(oldProfile), JSON.stringify([oldToday, oldSunday, oldProfile.slice(0, 300)]));
+  check('…then the server’s fresh copy: "Pick your days", and Wednesday’s finisher by name with its workout (no mobility on a Wednesday)',
+    newToday.includes('Finisher: ' + FL.name + '|' + FL.min + ' min · ' + FL.focus + '|workout') && !newToday.some((x) => /^Mobility/.test(x)) && newToday.includes('No alcohol|'), JSON.stringify(newToday));
+  // …and a sign-up left half-done by that app.
+  await p46.goto(BASE + '/dev/blank?to=' + encodeURIComponent('#/'));
+  await p46.waitForSelector('[data-type="member"]');
+  await p46.evaluate((d) => localStorage.setItem('res27.draft', JSON.stringify(d)), OLD_DRAFT);
+  await p46.goto(BASE + '/?restored=9#/join/track');
+  await p46.waitForSelector('.own-box');
+  const oldDraftOwn = await ownOn(p46);
+  await p46.click('[data-act="next"]');
+  await p46.waitForSelector('#finisherCard');
+  const oldDraftPicks = await picksOn(p46);
+  check('a sign-up saved by the app before this (3 finishers a week, "Hips and ankles", one habit of its own): Mon, Wed and Fri, hips and ankles on Tue and Thu, its habit kept',
+    oldDraftOwn.boxes.join('|') === 'Read 10 pages' && oldDraftPicks.fin === '1,3,5' && oldDraftPicks.areas === 'hips,ankles' && oldDraftPicks.mob === '2,4', JSON.stringify([oldDraftOwn.boxes, oldDraftPicks]));
+  await c46.close();
+
+  // (Sixth review 12/11/2026) Midnight. Each copy says which day it was asked for (the today its request carried), and a
+  // page holding a copy asked for before the phone's midnight is "Updating to today…" until today's is in. Phones on the
+  // gym's time (Denver), the server's clock moved with theirs.
+  /** Today as shown: the list's date, the day pill, the lock line, every Yes and No off (or all on), the Pick your days card and the week strip. */
+  const todayLook = (p) => p.evaluate(() => {
+    const card = document.getElementById('checklistCard'), btns = Array.from(document.querySelectorAll('#checklistCard [data-act="answer"]'));
+    return { date: card ? card.dataset.date : '', pill: ((document.querySelector('.day-pill') || {}).textContent || '').trim(), lock: ((document.querySelector('#checklistCard .locked-note') || {}).textContent || '').trim(),
+      off: btns.length > 0 && btns.every((b) => b.disabled), on: btns.length > 0 && btns.every((b) => !b.disabled), card: !!document.querySelector('.pick-days'), strip: !!document.querySelector('#weekStrip:not([hidden])') };
+  });
+  const denver = () => browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, timezoneId: 'America/Denver' });
+  /** Taps Yes on the workout row if it can be tapped, and waits for it to save: the date of the list it was on ('' if it couldn't). */
+  const tapWorkout = async (p) => {
+    const date = await p.evaluate(() => { const b = document.querySelector('#checklistCard [data-act="answer"][data-key="workout"][data-val="1"]'); return b && !b.disabled ? b.dataset.date : ''; });
+    if (!date) return '';
+    await p.click('#checklistCard [data-act="answer"][data-key="workout"][data-val="1"]');
+    await saved(p).catch(() => {});
+    return date;
+  };
+  try {
+    // "Keep these" tapped at 23:59:30, its reply held; at 00:00:30 the phone wakes and the app's own reload (asked for the
+    // new day) is answered too, its reply held as well. Whichever comes in first, the app ends on the new day, and a Yes
+    // saves to it. (The save's copy, from before midnight, came in as today's: the page sat on yesterday, unlocked, and a
+    // Yes went to yesterday.)
+    for (const order of ['save', 'reload']) {
+      const email = 'nia.' + order + '@example.com';
+      await at('2027-01-20T23:45:00-07:00');
+      const nia = await before('Nia', email, { track: { nutrition: true, workout: true, sleep: true, finishers: true }, finishersPerWeek: 2 });
+      const c64 = await denver();
+      const p64 = watch(await c64.newPage());
+      await p64.clock.setFixedTime(new Date('2027-01-20T23:45:00-07:00'));
+      await p64.goto(asUrl(email, '#/today'));
+      await p64.waitForSelector('[data-act="keep-days"]');
+      await dayOn(p64, '2027-01-20');
+      const mid = { first: await todayLook(p64) };
+      const heldNightSave = holdReply('setup'), heldNightLoad = holdReply('me');
+      await p64.route('**/api', heldNightSave.handler);
+      try {
+        await at('2027-01-20T23:59:30-07:00');
+        await p64.clock.setFixedTime(new Date('2027-01-20T23:59:30-07:00'));
+        await p64.click('[data-act="keep-days"]');
+        for (let i = 0; i < 60 && !heldNightSave.reached; i++) await wait(50);
+        mid.keepReached = heldNightSave.reached;
+        await at('2027-01-21T00:00:20-07:00');
+        await p64.route('**/api', heldNightLoad.handler);
+        await p64.clock.setFixedTime(new Date('2027-01-21T00:00:30-07:00'));
+        await p64.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+        for (let i = 0; i < 60 && !heldNightLoad.reached; i++) await wait(50);
+        mid.loadReached = heldNightLoad.reached;
+        const [first, second] = order === 'save' ? [heldNightSave, heldNightLoad] : [heldNightLoad, heldNightSave];
+        first.letGo();
+        for (let i = 0; i < 60 && !first.delivered; i++) await wait(50);
+        await wait(300);
+        second.letGo();
+        for (let i = 0; i < 60 && !second.delivered; i++) await wait(50);
+        await wait(300);
+        mid.delivered = heldNightSave.delivered && heldNightLoad.delivered;
+        mid.end = await todayLook(p64);
+      } finally {
+        heldNightSave.letGo();
+        heldNightLoad.letGo();
+        await p64.unroute('**/api', heldNightSave.handler);
+        await p64.unroute('**/api', heldNightLoad.handler);
+      }
+      mid.tapped = await tapWorkout(p64);
+      const niaMe = (await api({ action: 'me', token: nia.token })).me;
+      check((order === 'save' ? '"Keep these" tapped just before the phone’s midnight, its reply held until the app’s own reload after midnight has been answered, the save’s reply in first' : '…the same, the reload’s reply in first, then the save’s') +
+        ': the app ends on the new day (Day 11), unlocked, and a Yes saves to the new date',
+        mid.first.date === '2027-01-20' && mid.first.card && mid.keepReached && mid.loadReached && mid.delivered && mid.end.date === '2027-01-21' && mid.end.pill === 'Day 11 of 42' && mid.end.on && !mid.end.lock && !mid.end.card &&
+        mid.tapped === '2027-01-21' && !!niaMe.history['2027-01-21'] && niaMe.history['2027-01-21'].a.workout === 1 && !niaMe.history['2027-01-20'] && niaMe.person.setup.pickDays === false,
+        JSON.stringify([mid, Object.keys(niaMe.history)]));
+      await c64.close();
+    }
+
+    // Fresh data asked for when the phone woke at 23:59:50 and back at 00:00:30, with no other reload on its way: the page
+    // shows that day locked ("Updating to today…", every Yes and No off, no week strip) until today's copy is in (asked for
+    // at once since the seventh review, before that when the phone woke again or by the app's own timer; held here), then
+    // the new day. (It took that copy as today's: yesterday, unlocked, nothing asking for today.)
+    await at('2027-01-20T23:45:00-07:00');
+    await member('Mo', 'mo.night@example.com');
+    const c65 = await denver();
+    const p65 = watch(await c65.newPage());
+    const askedFor = [];
+    const meAsked = (r) => { if (/\/api$/.test(r.url()) && /"action":"me"/.test(r.postData() || '')) askedFor.push(JSON.parse(r.postData()).today); };
+    p65.on('request', meAsked);
+    await p65.clock.setFixedTime(new Date('2027-01-20T23:45:00-07:00'));
+    await p65.goto(asUrl('mo.night@example.com', '#/today'));
+    await dayOn(p65, '2027-01-20');
+    const late = { first: await todayLook(p65) };
+    const heldLate = holdReply('me'), heldToday = holdReply('me');
+    await p65.route('**/api', heldLate.handler);
+    try {
+      await at('2027-01-20T23:59:40-07:00');
+      await p65.clock.setFixedTime(new Date('2027-01-20T23:59:50-07:00'));
+      await p65.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      for (let i = 0; i < 60 && !heldLate.reached; i++) await wait(50);
+      late.reached = heldLate.reached;
+      await at('2027-01-21T00:00:20-07:00');
+      await p65.clock.setFixedTime(new Date('2027-01-21T00:00:30-07:00'));
+      await p65.route('**/api', heldToday.handler); // (a reload from here on waits until it's let go)
+      heldLate.letGo();
+      for (let i = 0; i < 60 && !heldLate.delivered; i++) await wait(50);
+      await wait(300);
+      late.delivered = heldLate.delivered;
+      late.landed = await todayLook(p65);
+      if (!heldToday.reached) await p65.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      for (let i = 0; i < 60 && !heldToday.reached; i++) await wait(50);
+      late.todayAsked = heldToday.reached;
+      late.waiting = await todayLook(p65);
+      heldToday.letGo();
+      await dayOn(p65, '2027-01-21').catch(() => {});
+      await wait(300);
+      late.end = await todayLook(p65);
+    } finally {
+      heldLate.letGo();
+      heldToday.letGo();
+      p65.off('request', meAsked);
+      await p65.unroute('**/api', heldLate.handler);
+      await p65.unroute('**/api', heldToday.handler);
+    }
+    const lockedOn = (s, date) => !!s && s.date === date && s.lock === 'Updating to today…' && s.off && !s.strip;
+    check('fresh data asked for just before the phone’s midnight and back just after it, with no other reload on its way: the page shows that day locked ("Updating to today…", every Yes and No off, no week strip) until today’s copy is in, then the new day',
+      late.first.on && late.first.strip && late.reached && late.delivered && lockedOn(late.landed, '2027-01-20') && late.todayAsked && lockedOn(late.waiting, '2027-01-20') &&
+      late.end.date === '2027-01-21' && late.end.pill === 'Day 11 of 42' && late.end.on && !late.end.lock && late.end.strip &&
+      askedFor.slice(0, 2).join() === '2027-01-20,2027-01-20' && askedFor.length > 2 && askedFor.slice(2).every((d) => d === '2027-01-21'), JSON.stringify([late, askedFor]));
+    await c65.close();
+
+    // (Seventh review 12/11/2026) …and today's copy is asked for at once, not at the app's minute check: fresh data asked for
+    // just before the phone's midnight that lands after it, the same when that copy is left out as older (a save's reply,
+    // read after it, came in first), and a sign-in sent at 23:59:55 that's answered after midnight. Each page here is new, so
+    // the minute timer (60 s after the page opened) doesn't fire while it waits, and nothing wakes the phone after midnight:
+    // only the app can ask. (Each sat on "Updating to today…" until that timer.)
+    /** The page's requests for fresh data from here on: the day each asked for, and when it was sent (this computer's clock). */
+    const meAsks = (p) => {
+      const log = [];
+      p.on('request', (r) => { if (/\/api$/.test(r.url()) && /"action":"me"/.test(r.postData() || '')) log.push({ day: JSON.parse(r.postData()).today, t: Date.now() }); });
+      return log;
+    };
+    /** How many ms after since the page asked for that day's data, waiting up to 2.5 s for it (-1: it didn't). */
+    const askedAfter = async (log, day, since) => {
+      for (let i = 0; i < 50; i++) {
+        const hit = log.find((x) => x.day === day && x.t >= since);
+        if (hit) return hit.t - since;
+        await wait(50);
+      }
+      return -1;
+    };
+    await at('2027-01-20T23:45:00-07:00');
+    await member('Lu', 'lu.night@example.com');
+    const c66 = await denver();
+    const p66 = watch(await c66.newPage());
+    const luAsks = meAsks(p66);
+    await p66.clock.setFixedTime(new Date('2027-01-20T23:45:00-07:00'));
+    await p66.goto(asUrl('lu.night@example.com', '#/today'));
+    await dayOn(p66, '2027-01-20');
+    const soon = { first: await todayLook(p66) };
+    const heldSoon = holdReply('me');
+    await p66.route('**/api', heldSoon.handler);
+    try {
+      await at('2027-01-20T23:59:40-07:00');
+      await p66.clock.setFixedTime(new Date('2027-01-20T23:59:50-07:00'));
+      await p66.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      for (let i = 0; i < 60 && !heldSoon.reached; i++) await wait(50);
+      soon.reached = heldSoon.reached;
+      await at('2027-01-21T00:00:20-07:00');
+      await p66.clock.setFixedTime(new Date('2027-01-21T00:00:30-07:00'));
+      const landed = Date.now();
+      heldSoon.letGo();
+      soon.asked = await askedAfter(luAsks, '2027-01-21', landed);
+      soon.delivered = heldSoon.delivered;
+      await dayOn(p66, '2027-01-21').catch(() => {});
+      soon.end = await todayLook(p66);
+    } finally {
+      heldSoon.letGo();
+      await p66.unroute('**/api', heldSoon.handler);
+    }
+    check('…and today’s copy is asked for at once: fresh data asked for just before the phone’s midnight and back just after it, with nothing else asking, has today’s asked for within 2 s (not at the minute’s check), then shows the new day (Day 11), unlocked',
+      soon.first.on && soon.reached && soon.delivered && soon.asked >= 0 && soon.asked <= 2000 && soon.end.date === '2027-01-21' && soon.end.pill === 'Day 11 of 42' && soon.end.on && !soon.end.lock && soon.end.strip &&
+      luAsks.map((x) => x.day).join() === '2027-01-20,2027-01-20,2027-01-21', JSON.stringify([soon, luAsks.map((x) => x.day)]));
+    await c66.close();
+
+    // …the same when that copy is left out as older: "Keep these" tapped at 23:59:55 while it's on its way (the server read
+    // it first), the save's reply in first after midnight (asked for on Jan 20, so the page waits for today's, which can't be
+    // asked for while that copy is still on its way), then the older copy, left out: today's is asked for as it lands.
+    await at('2027-01-20T23:45:00-07:00');
+    const vi = await before('Vi', 'vi.night@example.com', { track: { nutrition: true, workout: true, sleep: true, finishers: true }, finishersPerWeek: 2 });
+    const c67 = await denver();
+    const p67 = watch(await c67.newPage());
+    const viAsks = meAsks(p67);
+    await p67.clock.setFixedTime(new Date('2027-01-20T23:45:00-07:00'));
+    await p67.goto(asUrl('vi.night@example.com', '#/today'));
+    await p67.waitForSelector('[data-act="keep-days"]');
+    await dayOn(p67, '2027-01-20');
+    const older = { first: await todayLook(p67) };
+    const heldOld = holdReply('me'), heldKept = holdReply('setup');
+    await p67.route('**/api', heldOld.handler);
+    await p67.route('**/api', heldKept.handler);
+    try {
+      await at('2027-01-20T23:59:40-07:00');
+      await p67.clock.setFixedTime(new Date('2027-01-20T23:59:50-07:00'));
+      await p67.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      for (let i = 0; i < 60 && !heldOld.reached; i++) await wait(50);
+      older.oldReached = heldOld.reached; // (read before the save: the older copy)
+      await p67.clock.setFixedTime(new Date('2027-01-20T23:59:55-07:00'));
+      await p67.click('[data-act="keep-days"]');
+      for (let i = 0; i < 60 && !heldKept.reached; i++) await wait(50);
+      older.keptReached = heldKept.reached;
+      await at('2027-01-21T00:00:20-07:00');
+      await p67.clock.setFixedTime(new Date('2027-01-21T00:00:30-07:00'));
+      heldKept.letGo();
+      for (let i = 0; i < 60 && !heldKept.delivered; i++) await wait(50);
+      await wait(300);
+      older.keptIn = await todayLook(p67);
+      older.askedBefore = viAsks.filter((x) => x.day === '2027-01-21').length;
+      const landed = Date.now();
+      heldOld.letGo();
+      older.asked = await askedAfter(viAsks, '2027-01-21', landed);
+      older.delivered = heldOld.delivered;
+      await dayOn(p67, '2027-01-21').catch(() => {});
+      older.end = await todayLook(p67);
+    } finally {
+      heldOld.letGo();
+      heldKept.letGo();
+      await p67.unroute('**/api', heldOld.handler);
+      await p67.unroute('**/api', heldKept.handler);
+    }
+    const viSetup = await setupFor(vi.token);
+    check('…the same when that copy is left out as older ("Keep these" tapped at 23:59:55 while it was on its way, the save’s reply in first after midnight): today’s is asked for within 2 s of it landing, then Day 11, unlocked, the card gone (the save counts)',
+      older.first.card && older.oldReached && older.keptReached && lockedOn(older.keptIn, '2027-01-20') && older.askedBefore === 0 && older.delivered && older.asked >= 0 && older.asked <= 2000 &&
+      older.end.date === '2027-01-21' && older.end.pill === 'Day 11 of 42' && older.end.on && !older.end.lock && !older.end.card && viSetup.pickDays === false, JSON.stringify([older, viAsks.map((x) => x.day), viSetup.pickDays]));
+    await c67.close();
+
+    // …and a sign-in sent at 23:59:55, answered after midnight: its copy is for Jan 20, so today's is asked for at once.
+    await at('2027-01-20T23:45:00-07:00');
+    await member('Sid', 'sid.night@example.com');
+    const c68 = await denver();
+    const p68 = watch(await c68.newPage());
+    const sidAsks = meAsks(p68);
+    await p68.clock.setFixedTime(new Date('2027-01-20T23:59:50-07:00'));
+    await p68.goto(BASE + '/dev/blank?to=' + encodeURIComponent('#/signin'));
+    await p68.waitForSelector('[data-form="signin"] input[name="password"]');
+    await p68.fill('[data-form="signin"] input[name="email"]', 'sid.night@example.com');
+    await p68.fill('[data-form="signin"] input[name="password"]', 'koda2027');
+    const lateIn = {};
+    const heldIn = holdReply('login');
+    await p68.route('**/api', heldIn.handler);
+    try {
+      await at('2027-01-20T23:59:45-07:00');
+      await p68.clock.setFixedTime(new Date('2027-01-20T23:59:55-07:00'));
+      await p68.click('[data-form="signin"] button[type="submit"]');
+      for (let i = 0; i < 60 && !heldIn.reached; i++) await wait(50);
+      lateIn.reached = heldIn.reached;
+      await at('2027-01-21T00:00:20-07:00');
+      await p68.clock.setFixedTime(new Date('2027-01-21T00:00:30-07:00'));
+      const landed = Date.now();
+      heldIn.letGo();
+      lateIn.asked = await askedAfter(sidAsks, '2027-01-21', landed);
+      lateIn.delivered = heldIn.delivered;
+      await dayOn(p68, '2027-01-21').catch(() => {});
+      lateIn.end = await todayLook(p68);
+      lateIn.hash = await p68.evaluate(() => location.hash);
+    } finally {
+      heldIn.letGo();
+      await p68.unroute('**/api', heldIn.handler);
+    }
+    check('…and a sign-in sent at 23:59:55 and answered after midnight: today’s copy is asked for within 2 s, then Today shows Day 11, unlocked',
+      lateIn.reached && lateIn.delivered && lateIn.asked >= 0 && lateIn.asked <= 2000 && lateIn.hash === '#/today' && lateIn.end.date === '2027-01-21' && lateIn.end.pill === 'Day 11 of 42' && lateIn.end.on && !lateIn.end.lock &&
+      sidAsks.map((x) => x.day).join() === '2027-01-21', JSON.stringify([lateIn, sidAsks.map((x) => x.day)]));
+    await c68.close();
+  } finally {
+    await at('2027-01-20T19:00:00-07:00');
+    await get('/dev/slow?ms=0');
+  }
   }
   for (const [col] of ivPricing) await get('/dev/gym?gym=ironview&col=' + encodeURIComponent(col) + '&value=');
   await browser.close();

@@ -13,6 +13,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
+const vm = require('node:vm');
 
 const { createGas } = require('../dev/gas-mock.js');
 
@@ -166,6 +167,20 @@ test('adminAddOns: every row is checked first, all or nothing; errors name the r
   const again = load(post, next, { dryRun: true });
   assert.deepEqual([again.byGym.downtown.added, again.byGym.downtown.removed, again.byGym.downtown.changed], [[], ['massage'], ['nutrition-coaching']]);
   for (const r of [dry, done, again]) assert.ok(!SECRET.test(JSON.stringify(r)), 'no notify addresses in replies');
+});
+
+test('adminAddOns measures all of a field: an emoji at the 160th character doesn’t let a longer summary through; 160 characters with an emoji in them are kept as they are', () => {
+  // (Re-review 12/11/2026: cleaned to 161 first, the emoji there went as half of one, and the rest went quietly.)
+  const { gas, post } = world();
+  const long = 'a'.repeat(160) + '📚 and the rest of the words';
+  const bad = load(post, [{ gym: 'okc', addOn: 'Sauna' }, { gym: 'tulsa', addOn: 'Sauna', summary: long }]);
+  assert.deepEqual([bad.ok, bad.code, bad.errors], [false, 'rows', ['row 2: summary is longer than 160 characters']]);
+  assert.equal(gas.rows('Add-ons').length, 0, 'nothing written');
+  const inside = 'a'.repeat(79) + '📚' + 'b'.repeat(79), atEnd = 'c'.repeat(158) + '📚';
+  assert.deepEqual([inside.length, atEnd.length], [160, 160]);
+  const good = load(post, [{ gym: 'okc', addOn: 'Sauna', summary: inside }, { gym: 'tulsa', addOn: 'Sauna', summary: atEnd }]);
+  assert.equal(good.ok, true, good.error);
+  assert.deepEqual(gas.rows('Add-ons').map((r) => r.Summary), [inside, atEnd]);
 });
 
 test('each gym’s list: All rows in sheet order, a gym’s own row in its place (Show FALSE hides it there), links kept as links; a row typed wrong is hidden or skipped and reported, never turned into a request', () => {
@@ -549,6 +564,62 @@ test('requestAddOn: checked against their gym and type now; a second ask is alre
 
   setCell(gas, 'Participants', (x) => x.Email === 'rex@example.com', 'Status', 'Removed');
   assert.equal(post({ action: 'requestAddOn', token: rex.token, addOn: 'body-scan' }).code, 'inactive');
+});
+
+test('requestAddOn’s reply carries at, the server’s own clock after its row is written: a copy read before it is older, one read after it newer (sixth review 12/11/2026)', () => {
+  const { gas, post } = loaded();
+  const ada = joined(post, 'Ada');
+  // The backend's own clock (Date.now, never the test date) one millisecond on at each read, so which read gave at shows.
+  let now = Date.now();
+  gas.context.__stepRead__ = () => (now += 1);
+  vm.runInContext('var __realNow__ = Date.now; Date.now = function () { return __stepRead__(); };', gas.context);
+  const realAdd = gas.context.res27AddRequests_;
+  let wrote = 0;
+  gas.context.res27AddRequests_ = function () { const out = realAdd.apply(this, arguments); wrote = now; return out; };
+  try {
+    const before = post({ action: 'me', token: ada.token });
+    const asked = post({ action: 'requestAddOn', token: ada.token, addOn: 'recovery-pass' });
+    assert.equal(asked.ok, true, asked.error);
+    assert.deepEqual(asked.addOns.map((a) => a.key), ['recovery-pass']);
+    assert.ok(wrote > 0, 'its row was written');
+    assert.ok(asked.at > wrote, 'the clock read after its row was written: ' + (asked.at - wrote));
+    assert.deepEqual(before.me.person.addOns, []);
+    assert.ok(before.me.at < asked.at, 'the copy read before it is older');
+    const after = post({ action: 'me', token: ada.token });
+    assert.deepEqual(after.me.person.addOns, asked.addOns);
+    assert.ok(after.me.at > asked.at, 'one read after it is newer');
+  } finally {
+    gas.context.res27AddRequests_ = realAdd;
+    vm.runInContext('Date.now = __realNow__;', gas.context);
+  }
+});
+
+test('requestAddOn’s at is taken after its row is written, just before its list is read again (seventh review 12/11/2026)', () => {
+  const { gas, post } = loaded();
+  const ada = joined(post, 'Ada');
+  let now = Date.now();
+  gas.context.__stepRead__ = () => (now += 1);
+  vm.runInContext('var __realNow__ = Date.now; Date.now = function () { return __stepRead__(); };', gas.context);
+  const realAdd = gas.context.res27AddRequests_;
+  const realMine = gas.context.res27MyAddOns_;
+  let wrote = 0;
+  const lists = []; // the clock as each list of their add-ons was read
+  gas.context.res27AddRequests_ = function () { const out = realAdd.apply(this, arguments); wrote = now; return out; };
+  gas.context.res27MyAddOns_ = function () { lists.push(now); return realMine.apply(this, arguments); };
+  try {
+    const asked = post({ action: 'requestAddOn', token: ada.token, addOn: 'recovery-pass' });
+    assert.equal(asked.ok, true, asked.error);
+    assert.deepEqual(asked.addOns.map((a) => a.key), ['recovery-pass']);
+    assert.ok(wrote > 0, 'its row was written');
+    const again = lists.filter((t) => t >= wrote);
+    assert.equal(again.length, 1, 'the list read again after the write: ' + JSON.stringify([wrote, lists]));
+    assert.ok(asked.at > wrote, 'after the write: ' + (asked.at - wrote));
+    assert.equal(asked.at, again[0], 'just before the list was read again (not once it was read)');
+  } finally {
+    gas.context.res27AddRequests_ = realAdd;
+    gas.context.res27MyAddOns_ = realMine;
+    vm.runInContext('Date.now = __realNow__;', gas.context);
+  }
 });
 
 test('a Test account’s requests are saved (Type Test) but never emailed, and say so; leaving Test deletes them; purge-tests deletes a test account’s requests, only rows whose Key and Email agree', () => {

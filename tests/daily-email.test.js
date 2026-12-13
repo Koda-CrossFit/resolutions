@@ -13,6 +13,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const path = require('node:path');
 const fs = require('node:fs');
+const vm = require('node:vm');
 
 const { createGas } = require('../dev/gas-mock.js');
 
@@ -480,12 +481,19 @@ test('emailOff: the link’s signature turns the daily email off (logged); a bad
     assert.deepEqual(post(Object.assign({ action: 'emailOff' }, body)), bad, JSON.stringify(body));
   }
   assert.equal(gas.rows('Participants').find((p) => p.Email === 'ann@example.com')['Daily Email'], 'On');
-  assert.deepEqual(post({ action: 'emailOff', u, s }), { ok: true, first: 'Ann' });
+  const off = post({ action: 'emailOff', u, s });
+  // (1.14.0) at: when it went off, by the server's clock: the app shows Off over a copy read before it.
+  assert.equal(typeof off.at, 'number');
+  assert.deepEqual(Object.assign({}, off, { at: 0 }), { ok: true, first: 'Ann', at: 0 });
   assert.equal(gas.rows('Participants').find((p) => p.Email === 'ann@example.com')['Daily Email'], 'Off');
-  assert.deepEqual(post({ action: 'emailOff', u, s: s.toUpperCase() }), { ok: true, first: 'Ann' }, 'again (any case): still fine');
+  const again = post({ action: 'emailOff', u, s: s.toUpperCase() });
+  assert.deepEqual(Object.assign({}, again, { at: 0 }), { ok: true, first: 'Ann', at: 0 }, 'again (any case): still fine');
+  assert.ok(again.at >= off.at);
   const offs = gas.rows('Log').filter((l) => l.What === 'Daily email');
   assert.deepEqual(offs.map((l) => [l.Who, l.Detail]), [['ann@example.com', 'On → Off (the link in the email)']], 'logged once');
-  assert.equal(post({ action: 'me', token: ann.token }).me.person.dailyEmail, false);
+  const after = post({ action: 'me', token: ann.token }).me;
+  assert.equal(after.person.dailyEmail, false);
+  assert.ok(after.at >= off.at, 'a copy read after it is as new');
   let mark = gas.state.fetches.length;
   run(gas, chicago('2027-01-12'));
   assert.deepEqual(to(sent(gas, mark)), ['bea@example.com']);
@@ -501,6 +509,35 @@ test('emailOff: the link’s signature turns the daily email off (logged); a bad
   assert.equal(post({ action: 'emailOff', u, s }).code, 'busy', 'even a good link waits');
   gas.setNow(chicago('2027-01-13', '16:01'));
   assert.equal(post({ action: 'emailOff', u, s }).ok, true, 'the next hour');
+});
+
+test('emailOff’s at is the server’s own clock after its write: a copy read before it is older (still On), one read after it newer (Off); already Off, it has one too (seventh review 12/11/2026)', () => {
+  const { gas, post } = world();
+  const ann = join(post, 'Ann', 'okc');
+  const u = ann.me.person.id;
+  const s = gas.run((ctx) => ctx.res27EmailOffSig_(u));
+  // The backend's own clock (Date.now, never the test date) one millisecond on at each read, so which read gave at shows.
+  let now = Date.now();
+  gas.context.__stepRead__ = () => (now += 1);
+  vm.runInContext('var __realNow__ = Date.now; Date.now = function () { return __stepRead__(); };', gas.context);
+  const realUpdate = gas.context.res27UpdateRow_;
+  let wrote = 0;
+  gas.context.res27UpdateRow_ = function (tab, row, values) { const out = realUpdate.apply(this, arguments); if (values && values['Daily Email'] === 'Off') wrote = now; return out; };
+  try {
+    const before = post({ action: 'me', token: ann.token }).me;
+    const off = post({ action: 'emailOff', u, s });
+    assert.equal(off.ok, true, off.error);
+    assert.ok(wrote > 0, 'it was written');
+    assert.ok(off.at > wrote, 'the clock read after the write (not before it): ' + (off.at - wrote));
+    assert.ok(before.person.dailyEmail === true && before.at < off.at, 'a copy read before it is older');
+    const after = post({ action: 'me', token: ann.token }).me;
+    assert.ok(after.person.dailyEmail === false && after.at > off.at, 'one read after it is newer');
+    const again = post({ action: 'emailOff', u, s });
+    assert.ok(again.ok && again.at > after.at, 'already Off: the clock as it answers');
+  } finally {
+    gas.context.res27UpdateRow_ = realUpdate;
+    vm.runInContext('Date.now = __realNow__;', gas.context);
+  }
 });
 
 /* ------------------------------------------------------------------ admin ---- */

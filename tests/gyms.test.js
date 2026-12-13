@@ -591,7 +591,7 @@ test('a gym’s Time Zone is one of the US zones (any case); anything else is th
 
 /* ------------------------------------------------------------------ videos, questions ---- */
 
-test('videos per gym: a label that names a gym anywhere is that gym’s ("OKC Fat Loss" is OKC’s Fat Loss version, "Tulsa, Native" both gyms’, a renamed gym by its new name); other gyms never see it; finishers too', () => {
+test('videos per gym: a label that names a gym anywhere is that gym’s ("OKC Fat Loss" is OKC’s Fat Loss version, "Tulsa, Native" both gyms’, a renamed gym by its new name); other gyms never see it', () => {
   const { gas, post } = world({}, '2027-01-12T19:00:00-07:00'); // Day 2
   setGym(gas, 'downtown', 'Name', 'Koda Austin');
   const days = gas.sheet('Days');
@@ -605,12 +605,6 @@ test('videos per gym: a label that names a gym anywhere is that gym’s ("OKC Fa
     'Austin: https://youtu.be/GGGGGGGGGGG',
   ].join('\n'));
   days.getRange(3, head.indexOf('Video URL') + 1).setValue(['https://youtu.be/HHHHHHHHHHH', 'Iron View & Norman Guys: https://youtu.be/FFFFFFFFFFF'].join('\n'));
-  const fin = gas.sheet('Finishers');
-  const finHead = fin.getRange(1, 1, 1, fin.getLastColumn()).getValues()[0];
-  fin.getRange(2, finHead.indexOf('Video URL') + 1).setValue(['https://youtu.be/IIIIIIIIIII', 'OKC: https://youtu.be/JJJJJJJJJJJ'].join('\n'));
-  gas.state.cache.clear();
-  assert.deepEqual(join(post, 'Vexample', 'okc').me.finishers, [], 'the example row setup adds ("replace me") is never shown to anyone (1.13.0)');
-  fin.getRange(2, finHead.indexOf('Name') + 1).setValue('Week 1 finisher');
   gas.state.cache.clear();
   let n = 0;
   const me = (gym) => join(post, 'V' + n++ + gym, gym).me;
@@ -618,7 +612,7 @@ test('videos per gym: a label that names a gym anywhere is that gym’s ("OKC Fa
   const seen = {};
   for (const gym of ['ironview', 'okc', 'native', 'norman', 'downtown', 'tulsa']) {
     const m = me(gym);
-    seen[gym] = { day1: vids(m.days[0].videos), day2: vids(m.days[1].videos), finisher: vids(m.finishers[0].videos) };
+    seen[gym] = { day1: vids(m.days[0].videos), day2: vids(m.days[1].videos) };
   }
   const shared1 = [['', 'AAAAAAAAAAA'], ['Fat Loss', 'BBBBBBBBBBB']];
   assert.deepEqual(seen.okc.day1, [['Fat Loss', 'CCCCCCCCCCC'], ['', 'DDDDDDDDDDD']]);
@@ -627,7 +621,18 @@ test('videos per gym: a label that names a gym anywhere is that gym’s ("OKC Fa
   assert.deepEqual([seen.ironview.day1, seen.norman.day1], [shared1, shared1], 'no line of their own: the shared ones, none of the other gyms’');
   assert.deepEqual([seen.ironview.day2, seen.norman.day2], [[['Guys', 'FFFFFFFFFFF']], [['Guys', 'FFFFFFFFFFF']]]);
   assert.deepEqual(seen.okc.day2, [['', 'HHHHHHHHHHH']]);
-  assert.deepEqual([seen.okc.finisher, seen.tulsa.finisher], [[['', 'JJJJJJJJJJJ']], [['', 'IIIIIIIIIII']]]);
+});
+
+test('the Finishers tab isn’t read any more (1.14.0: the finishers are in the app), whatever is on it', () => {
+  const { gas, post } = world({}, '2027-01-12T19:00:00-07:00'); // Day 2
+  const fin = gas.sheet('Finishers');
+  const head = fin.getRange(1, 1, 1, fin.getLastColumn()).getValues()[0];
+  fin.getRange(2, head.indexOf('Name') + 1).setValue('Week 1 finisher');
+  fin.getRange(2, head.indexOf('Video URL') + 1).setValue(['https://youtu.be/IIIIIIIIIII', 'OKC: https://youtu.be/JJJJJJJJJJJ'].join('\n'));
+  gas.state.cache.clear();
+  // A page from before 1.14.0 shows a card for these when there are any, so there never are.
+  for (const gym of ['ironview', 'okc']) assert.deepEqual(join(post, 'V' + gym, gym, { setup: Object.assign({}, SETUP, { track: { workout: true, finishers: true }, finishersPerWeek: 2 }) }).me.finishers, []);
+  assert.equal(gas.rows('Finishers')[0].Name, 'Week 1 finisher', 'and the tab is left as it is');
 });
 
 test('videos per gym: a line labeled with a gym replaces the shared ones for that gym only; other gyms keep the shared ones', () => {

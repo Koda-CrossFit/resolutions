@@ -62,13 +62,25 @@
  * their welcome emails are held until somebody sends them (node dev/live.js welcome-resend). Kevin
  * gets an email when that starts.
  *
+ * Finishers, mobility and their own habits (1.14.0, Kevin 12/10/2026: "They should be able to pick how
+ * many days per week they'd like to do and what days they will get put on. same with mobility work",
+ * and "let's make it so people can pick multiple of their own additional habits"): finishers (1 to 3
+ * days) and mobility (1 or 2 areas, 2 or 3 days) are on the checklist only on the days picked for
+ * them, and count there like any other habit. The workouts are in the app (assets/programs.js), so
+ * the Finishers tab isn't read any more; the server says which one a day gets (res27PickOf_). Up to
+ * three habits of their own, each with a number that's its own for good (res27NumberOwn_). A change
+ * to the list counts from the day it's made: the setup before it is kept for that week's blank days
+ * (setup.was). The weekly finisher goal and its Sunday penalty are only for days saved before this
+ * (kind 1). Someone who signed up before it, or on a page opened before it, gets days and areas from
+ * what they chose, marked as our guess so the app asks them to pick (res27FillPicks_).
+ *
  * Data lives in its own spreadsheet, "Koda Resolutions 2027" (id in the script property
  * RES27_SHEET_ID), made by the adminSetup request. Columns are found by header name.
  *
  * What Kevin edits in the sheet: Settings (dates, prices, the daily email), Gyms (each gym's
- * address, coaches, payment info), Days (titles and video links), Finishers, and on Participants:
- * Paid, Coach, Team, Status, Type, Gym, Daily Email, Notes (and Price/Spouse, if a deal changes; a
- * Gym or Type typed by hand isn't re-priced, so the summary's priceCheck lists it).
+ * address, coaches, payment info), Days (titles and video links), and on Participants: Paid, Coach,
+ * Team, Status, Type, Gym, Daily Email, Notes (and Price/Spouse, if a deal changes; a Gym or Type
+ * typed by hand isn't re-priced, so the summary's priceCheck lists it).
  * Participants can be sorted and filtered freely: each person's checklist setup and check-in
  * history live on the hidden "App Data" tab, keyed by ID, and every write re-checks that the
  * row it is about to change still belongs to that ID.
@@ -78,7 +90,7 @@
  * everywhere") bumps Token Version, which ends every older token.
  */
 
-var RES27_VERSION = '1.13.0 (2026-12-11)';
+var RES27_VERSION = '1.14.0 (2026-12-11)';
 var RES27_TZ = 'America/Denver';
 var RES27_SHEET_PROP = 'RES27_SHEET_ID';
 var RES27_SECRET_PROP = 'RES27_SECRET';
@@ -144,7 +156,19 @@ var RES27_PAYMENTS = { venmo: 'Venmo', zelle: 'Zelle', card: 'Credit Card', push
 // so a remote sign-up always picks one of RES27_PAYMENTS.
 var RES27_PAY_LATER = 'Email them how to pay';
 var RES27_SLEEP_CHOICES = [7, 7.5, 8, 8.5, 9];
-var RES27_FINISHER_CHOICES = [1, 2, 3];
+var RES27_FINISHER_CHOICES = [1, 2, 3]; // finisher days a week
+/**
+ * Mobility areas, and the days of the week finishers and mobility go on (1.14.0, Kevin 12/10/2026).
+ * Days are numbers here, in App Data and in the app: 1 Monday to 7 Sunday. The usual days are for
+ * someone who hasn't picked any: finishers by how many a week they chose, and mobility on other days.
+ */
+var RES27_MOBILITY = { shoulders: 'Shoulders and upper back', hips: 'Hips and quads', hamstrings: 'Hamstrings', ankles: 'Ankles and calves' };
+var RES27_MOBILITY_AREAS = 2; // areas one person can pick ("people should be able to choose more than 1")
+var RES27_MOBILITY_CHOICES = [2, 3]; // mobility days a week ("programs for 2x per week and 3x per week")
+var RES27_FINISHER_DAYS = { 1: [3], 2: [1, 3], 3: [1, 3, 5] };
+var RES27_MOBILITY_DAYS = [2, 4]; // (3 a week is only ever picked day by day)
+var RES27_OWN_MAX = 3; // habits of their own
+var RES27_OWN_PAST = 40; // ones taken off the list that keep their number, in case they're put back
 /**
  * How much each yes counts toward the day's score out of 10 (Kevin, 11/10/2026): the four meals are
  * 1 each, workout and sleep are half of nutrition, the video and every other habit a quarter.
@@ -245,6 +269,7 @@ var RES27_TABS = {
     widths: { 'Date': 110, 'Week Theme': 180, 'Title': 240, 'Video URL': 240, 'About': 320, 'Action Item': 280, 'Bonus Task': 220, 'Notes (not shown)': 240, '2026 Video (not shown)': 220 },
     hidden: [],
   },
+  // (Not read since 1.14.0: the finishers are in the app now. The tab and what's on it stay as they are.)
   finishers: {
     name: 'Finishers',
     headers: ['Week', 'Name', 'Workout', 'Video URL'],
@@ -554,11 +579,18 @@ function res27Truthy_(value) {
 }
 
 function res27CleanText_(value, max) {
-  return String(value === null || value === undefined ? '' : value)
+  var cut = String(value === null || value === undefined ? '' : value)
     .replace(/[\u0000-\u001f\u007f]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, max || 80);
+  // Half an emoji (the cut can split one, or a request can send one) takes 6 characters in App
+  // Data's JSON and could fill a person's 50,000-character cell: pairs stay, halves go, and so does a
+  // space the half leaves at either end ("Walk " for "Walk " + half: review 12/11/2026).
+  var whole = cut.replace(/[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]/g, function (c) {
+    return c.length === 2 ? c : '';
+  });
+  return whole === cut ? cut : whole.trim();
 }
 
 // Names (1.12.0). The app has the same four patterns: change them together (tests/welcome.test.js
@@ -1388,6 +1420,7 @@ function res27PublicConfig_(cfg) {
     sizes: RES27_SIZES,
     sleepChoices: RES27_SLEEP_CHOICES,
     finisherChoices: RES27_FINISHER_CHOICES,
+    mobilityChoices: RES27_MOBILITY_CHOICES,
     points: RES27_POINTS,
     // The beta test's dates, for the beta link's landing page (null when there's no beta). With
     // everyone (beta_everyone), every sign-up joins it, so the landing page shows it to everyone.
@@ -1596,6 +1629,11 @@ function res27WeekdayName_(key) {
   return Utilities.formatDate(new Date(res27KeyToUtc_(key) + 12 * 3600000), 'UTC', 'EEEE');
 }
 
+/** 1 (Monday) to 7 (Sunday) for a yyyy-MM-dd key. */
+function res27Weekday_(key) {
+  return ((new Date(res27KeyToUtc_(key)).getUTCDay() + 6) % 7) + 1;
+}
+
 /* ---- the walkthrough (1.13.0) ---- */
 
 // Kevin, 12/11/2026: "I'd like to show a video tour of signing up and a sample first week." A sign-up
@@ -1607,10 +1645,9 @@ function res27WeekdayName_(key) {
 // anyone but its own address.
 var RES27_TOUR_DAYS = 7;
 // What each filled-in day missed (by answer key, whichever of them are on the list), so the sample
-// week looks like a good, real one: Day 3 is a perfect 10. Finishers go on Days 1, 3 and 5, as many
-// of them as the weekly goal.
+// week looks like a good, real one: Day 3 is a perfect 10. Finishers and mobility are done on each of
+// their days (1.14.0: they're on the list like any other habit).
 var RES27_TOUR_MISSED = [['sleep'], ['nutrition:snack'], [], ['workout'], ['hydration', 'nutrition:m3'], ['sleep', 'nutrition:m3']];
-var RES27_TOUR_FINISHERS = [1, 3, 5];
 // Day 6 finds the day before it not filled in, to show the Overdue card and catching up.
 var RES27_TOUR_OVERDUE = 5;
 // The sample standings: made-up teams, each a little above or below its gym's number.
@@ -1694,13 +1731,12 @@ function res27TourHistory_(person, program, content, cfg, was) {
     });
     var missed = RES27_TOUR_MISSED[n - 1] || [];
     left.forEach(function (u) {
-      if (Number(u[2]) === 1 && RES27_TOUR_FINISHERS.slice(0, Number(u[3]) || 2).indexOf(n) < 0) return;
       if (isMeal(u)) {
         if (!mealsDone && missed.indexOf(u[0]) < 0) answers[u[0]] = 1;
       } else answers[u[0]] = missed.indexOf(u[0]) < 0 ? 1 : 0;
     });
     history[date] = { a: answers, u: units };
-    history[date] = res27Entry_(units, answers, res27Shortfall_(history, program, date, units));
+    history[date] = res27Entry_(units, answers, res27Shortfall_(history, program, date, units), 0, mine ? mine.x : null);
   }
   return history;
 }
@@ -1725,6 +1761,7 @@ function res27TourDay_(d, auth) {
     person.setup.tour.day = day;
     person.tour.day = day;
     var program = res27Program_(cfg, person, d.today);
+    res27TrimWas_(person.setup, program);
     var history = res27TourHistory_(person, program, content, cfg, person.history);
     var totals = res27Totals_(history, program);
     var now = new Date(res27Now_());
@@ -1867,26 +1904,6 @@ function res27DayPublic_(n, program, content, cfg, gymId) {
   return day;
 }
 
-/** The week's finisher workouts, with their videos for someone at gymId (a gym's own line, as on the Days tab). */
-function res27FinishersFor_(program, gymId) {
-  var week = program.phase === 'during' ? Math.ceil(program.dayNumber / 7) : program.phase === 'before' ? 1 : 0;
-  if (!week) return [];
-  return res27AllRows_('finishers')
-    .filter(function (r) {
-      // (Never the example row setup puts on a new tab, 1.13.0.)
-      return parseInt(r['Week'], 10) === week && (r['Name'] || r['Workout']) && !/\(replace me\)/i.test(String(r['Name']));
-    })
-    .slice(0, 6)
-    .map(function (r) {
-      return {
-        week: week,
-        name: res27CleanText_(r['Name'], 80),
-        workout: String(r['Workout'] || '').trim().slice(0, 1500),
-        videos: res27VideosFor_(r['Video URL'], gymId),
-      };
-    });
-}
-
 /* ================================================================ people & setup ==== */
 
 /**
@@ -1903,6 +1920,8 @@ function res27Person_(row, app) {
   }
   delete setup.id;
   delete history._id;
+  res27FillPicks_(setup); // (1.14.0: someone from before it has no days, areas or habit numbers)
+  res27FillOwn_(setup, history);
   var type = String(row['Type'] || 'Member').trim() || 'Member';
   var shirtLabel = String(row['Shirt'] || '');
   var shirt = shirtLabel === RES27_SHIRTS.tank ? 'tank' : shirtLabel === RES27_SHIRTS.tee ? 'tee' : '';
@@ -1967,6 +1986,9 @@ function res27DailyOn_(cell) {
 }
 
 function res27LoadPerson_(id) {
+  // (1.14.0) When their row was read, by the server's own clock (never a test date): a copy built from
+  // it carries this as its at, see res27Bootstrap_. (A save reads them again after its write.)
+  RES27_REQ_.at = Date.now();
   var row = res27FindRow_('participants', 'ID', id);
   if (!row) return null;
   return res27Person_(row, res27FindRow_('appdata', 'ID', id));
@@ -2007,6 +2029,7 @@ function res27HistoryJson_(history, id) {
 
 function res27PublicPerson_(p) {
   var s = p.setup || {};
+  var own = s.own || [];
   // (1.9.0) A remote spot, or a member who owes their gym (Iron View: $99 in Zen Planner). paid:
   // nothing more to collect (paid, or settled some other way: comp, a date). payState: the Paid
   // cell as res27PaidState_ reads it, for any Member or Remote row: the app's gym picker says what a
@@ -2048,9 +2071,17 @@ function res27PublicPerson_(p) {
       proteinG: s.proteinG || 0,
       hydrationOz: s.hydrationOz || 0,
       finishersPerWeek: s.finishersPerWeek || 2,
+      finisherDays: s.finisherDays || [],
       skill: s.skill || '',
       mobility: s.mobility || '',
-      other: s.other || [],
+      mobilityAreas: s.mobilityAreas || [],
+      mobilityDays: s.mobilityDays || [],
+      // (other: the same habits as plain words, for a page from before 1.14.0.)
+      own: own,
+      other: own.map(function (h) {
+        return h.text;
+      }),
+      pickDays: res27OurPicks_(s), // some of their days or areas are our guess: the app asks them to pick
       coaches: s.coaches || [],
     },
   };
@@ -2066,9 +2097,11 @@ function res27Num_(value, min, max) {
 /**
  * Validates and normalizes the goal / tracking / follow-up answers. Throws a friendly message.
  * The coach ranking keeps only coaches of the person's gym (none when the gym lists no coaches).
+ * old: the setup they have now (none at sign-up), for what the request leaves out (1.14.0).
  */
-function res27CleanSetup_(raw, cfg, gym) {
+function res27CleanSetup_(raw, cfg, gym, old) {
   raw = raw || {};
+  old = old || {};
   var s = {};
   s.goal = String(raw.goal || '');
   if (!RES27_GOALS[s.goal]) res27Fail_('Pick your main focus for the challenge.');
@@ -2109,27 +2142,12 @@ function res27CleanSetup_(raw, cfg, gym) {
     s.hydrationOz = res27Num_(raw.hydrationOz, 0, 400);
     if (!s.hydrationOz || s.hydrationOz < 24) res27Fail_('Set a daily water goal (in ounces).');
   }
-  if (s.track.finishers) {
-    var perWeek = Number(raw.finishersPerWeek);
-    s.finishersPerWeek = RES27_FINISHER_CHOICES.indexOf(perWeek) >= 0 ? perWeek : 2;
-  }
   if (s.track.skill) {
     s.skill = res27CleanText_(raw.skill, 60);
     if (!s.skill) res27Fail_('Tell us which skill you want to work on.');
   }
-  if (s.track.mobility) {
-    s.mobility = res27CleanText_(raw.mobility, 60);
-    if (!s.mobility) res27Fail_('Tell us what mobility you want to work on.');
-  }
-  if (s.track.other) {
-    s.other = (Array.isArray(raw.other) ? raw.other : [])
-      .map(function (h) {
-        return res27CleanText_(h, 60);
-      })
-      .filter(Boolean)
-      .slice(0, 3);
-    if (!s.other.length) res27Fail_('Add the other habit you want to track, or turn Other off.');
-  }
+  res27CleanPicks_(s, raw, old);
+  res27CleanOwn_(s, raw, old);
   var known = (gym || res27Gym_(RES27_DEFAULT_GYM)).coaches;
   var seen = {};
   s.coaches = res27RawRanking_(raw).filter(function (c) {
@@ -2138,6 +2156,337 @@ function res27CleanSetup_(raw, cfg, gym) {
     return true;
   });
   return s;
+}
+
+/* ---- finisher and mobility days, and habits of their own (1.14.0) ---- */
+
+/**
+ * The finisher and mobility part of a setup being saved. What the request has is checked, and is
+ * their own pick. What it leaves out stays as it's stored: a page opened before 1.14.0 knows only how
+ * many finishers a week and the mobility words, and its saves (a shirt size, say) must never wipe the
+ * days and areas they picked. Another number a week, or other words, is a change they made on that
+ * page: those days or areas are worked out again, as our guess. A habit that's off keeps its picks
+ * for when it's turned back on. res27FillPicks_ fills in whatever is still missing.
+ */
+function res27CleanPicks_(s, raw, old) {
+  var ours = {};
+  var sent = function (k) {
+    return raw[k] !== undefined && raw[k] !== null;
+  };
+  var keep = function (k) {
+    if (!(old[k] || []).length) return;
+    s[k] = old[k].slice();
+    if (old.ourPick && old.ourPick[k]) ours[k] = true;
+  };
+  var perWeek = Number(raw.finishersPerWeek);
+  if (RES27_FINISHER_CHOICES.indexOf(perWeek) < 0) perWeek = 0;
+  if (s.track.finishers && sent('finisherDays')) {
+    s.finisherDays = res27CleanDays_(raw.finisherDays);
+    if (RES27_FINISHER_CHOICES.indexOf(s.finisherDays.length) < 0) res27Fail_('Pick 1 to 3 days for your finishers.');
+  } else if (!s.track.finishers || !perWeek || perWeek === (old.finisherDays || []).length) {
+    keep('finisherDays');
+  }
+  if (s.track.finishers) s.finishersPerWeek = perWeek || 2;
+
+  if (s.track.mobility && sent('mobilityAreas')) {
+    var areas = (Array.isArray(raw.mobilityAreas) ? raw.mobilityAreas : []).map(String);
+    if (!areas.length || areas.some(function (k) {
+      return Object.keys(RES27_MOBILITY).indexOf(k) < 0;
+    })) res27Fail_('Pick what you want to loosen up.');
+    // (Each once only after that check, when there are four names at most: a request can send any number, review 12/11/2026.)
+    areas = areas.filter(function (k, i, all) {
+      return all.indexOf(k) === i;
+    });
+    if (areas.length > RES27_MOBILITY_AREAS) res27Fail_('Pick 1 or 2 areas for your mobility.');
+    s.mobilityAreas = areas;
+    s.mobility = res27AreasText_(areas);
+    // What they had typed before they picked ("Hips"): a page still open from then goes on sending it,
+    // and its shirt size mustn't cost them their areas.
+    var typed = (old.ourPick || {}).mobilityAreas ? old.mobility : old.mobilityTyped;
+    if (typed) s.mobilityTyped = typed;
+  } else {
+    var words = s.track.mobility ? res27CleanText_(raw.mobility, 60) : old.mobility;
+    if (s.track.mobility && !words) res27Fail_('Tell us what mobility you want to work on.');
+    if ([old.mobility, old.mobilityTyped].some(function (w) {
+      return String(w || '').toLowerCase() === String(words || '').toLowerCase();
+    })) {
+      if (old.mobility) s.mobility = old.mobility;
+      if (old.mobilityTyped) s.mobilityTyped = old.mobilityTyped;
+      keep('mobilityAreas');
+    } else {
+      s.mobility = words;
+    }
+  }
+  if (s.track.mobility && sent('mobilityDays')) {
+    s.mobilityDays = res27CleanDays_(raw.mobilityDays);
+    if (RES27_MOBILITY_CHOICES.indexOf(s.mobilityDays.length) < 0) res27Fail_('Pick 2 or 3 days for your mobility.');
+  } else {
+    keep('mobilityDays');
+  }
+  if (Object.keys(ours).length) s.ourPick = ours;
+  res27FillPicks_(s);
+}
+
+/**
+ * What a setup has no pick for gets ours, marked in ourPick so the app asks them to choose: the usual
+ * days for as many finishers a week as they chose, the areas their mobility words name, Tuesday and
+ * Thursday. A sign-up from before 1.14.0 has none of it, so this runs each time one is read too (it's
+ * stored the next time they save).
+ */
+function res27FillPicks_(s) {
+  var t = s.track || {};
+  var ours = s.ourPick || {};
+  var fill = function (k, value) {
+    if ((s[k] || []).length) return;
+    s[k] = value;
+    ours[k] = true;
+    s.ourPick = ours;
+  };
+  if (t.finishers) fill('finisherDays', (RES27_FINISHER_DAYS[s.finishersPerWeek] || RES27_FINISHER_DAYS[2]).slice());
+  if (t.mobility) {
+    fill('mobilityAreas', res27AreasFrom_(s.mobility));
+    fill('mobilityDays', RES27_MOBILITY_DAYS.slice());
+  }
+  if ((s.finisherDays || []).length) s.finishersPerWeek = s.finisherDays.length;
+}
+
+/** Whether any of the days or areas on their list are our guess, not their pick (res27FillPicks_). */
+function res27OurPicks_(s) {
+  var t = s.track || {};
+  var ours = s.ourPick || {};
+  return !!((t.finishers && ours.finisherDays) || (t.mobility && (ours.mobilityAreas || ours.mobilityDays)));
+}
+
+/** The days in a list someone sent (1 Monday to 7 Sunday), in week order, each once. [] if anything in it isn't a day. */
+function res27CleanDays_(raw) {
+  var days = (Array.isArray(raw) ? raw : []).map(Number);
+  if (days.some(function (n) {
+    return !(n >= 1 && n <= 7 && Math.floor(n) === n);
+  })) return [];
+  // (The seven days, each looked for once: a request can send any number, review 12/11/2026.)
+  return [1, 2, 3, 4, 5, 6, 7].filter(function (n) {
+    return days.indexOf(n) >= 0;
+  });
+}
+
+/** "Mon, Wed, Fri" */
+function res27DaysText_(days) {
+  return (days || []).map(function (n) {
+    return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][n - 1];
+  }).join(', ');
+}
+
+/** "Hips and quads, Shoulders and upper back" (the mobility words kept for pages from before 1.14.0) */
+function res27AreasText_(areas) {
+  return (areas || []).map(function (k) {
+    return RES27_MOBILITY[k];
+  }).join(', ');
+}
+
+/**
+ * "Hips and quads + Shoulders and upper back", the way the app writes two areas (review 12/11/2026).
+ * glue: ' + ' on the sheet; for the app, with a no-break space so a line never starts with "+".
+ */
+function res27AreasShown_(areas, glue) {
+  return (areas || []).map(function (k) {
+    return RES27_MOBILITY[k];
+  }).join(glue);
+}
+
+/**
+ * The areas in words someone typed before there were any to pick ("Hips and ankles", "Front rack"), in
+ * the order written, two at most. Hips if they name none.
+ */
+function res27AreasFrom_(text) {
+  var t = String(text || '').toLowerCase();
+  var found = [
+    ['shoulders', /shoulder|upper back|thoracic|t-?spine|overhead|front rack|wrist|\blats?\b|\bpecs?\b|chest|neck/],
+    ['hips', /\bhips?\b|squat|quad|knee|groin|glute/],
+    ['hamstrings', /hamstring|\bhams?\b|\bhamm(?:y|ies)\b/], // ("tight hammies": gym talk for them, review 12/11/2026)
+    ['ankles', /ankle|\bcal(f|ves)\b|achilles/],
+  ].map(function (x) {
+    return { area: x[0], at: t.search(x[1]) };
+  }).filter(function (x) {
+    return x.at >= 0;
+  }).sort(function (a, b) {
+    return a.at - b.at;
+  }).slice(0, RES27_MOBILITY_AREAS).map(function (x) {
+    return x.area;
+  });
+  return found.length ? found : ['hips'];
+}
+
+/**
+ * Their own habits in a setup being saved: up to three, without blanks and repeats. A fourth is
+ * refused, never cut off without a word. A page opened before 1.14.0 shows and sends only the first
+ * one (other[0]): it goes in the first one's place, changed or not, and the others stay. (Any more
+ * words in other, which no page of ours sends, are added after them.)
+ */
+function res27CleanOwn_(s, raw, old) {
+  var have = old.own || [];
+  var list = [];
+  if (s.track.other) {
+    var older = raw.own === undefined || raw.own === null;
+    var sent = older ? raw.other : raw.own;
+    list = res27OneOfEach_((Array.isArray(sent) ? sent : []).map(function (h) {
+      return { text: res27CleanText_(h && typeof h === 'object' ? h.text : h, 60) };
+    }));
+    if (!list.length) res27Fail_('Add the habit you want to track, or turn it off.');
+    if (older && have.length) list = res27OneOfEach_([list[0]].concat(have.slice(1), list.slice(1)));
+    if (list.length > RES27_OWN_MAX) res27Fail_('Pick up to ' + RES27_OWN_MAX + ' habits of your own.');
+    s.other = list.map(function (h) {
+      return h.text;
+    });
+  }
+  res27NumberOwn_(s, s.other || [], old);
+}
+
+/**
+ * Numbers for habits of their own from before they had any (1.14.0): a saved day has the first one's
+ * answer under other1, the second one's under other2. ownMax covers every number those days have.
+ */
+function res27FillOwn_(s, history) {
+  if (s.own || !s.track) return;
+  var words = s.track.other ? s.other || [] : [];
+  var max = words.length;
+  Object.keys(history).forEach(function (date) {
+    ((history[date] || {}).u || []).forEach(function (u) {
+      max = Math.max(max, res27OwnNumber_(u[0]));
+    });
+  });
+  s.own = res27OneOfEach_(words.map(function (text, i) {
+    return { n: i + 1, text: String(text) };
+  }));
+  if (max) s.ownMax = max;
+}
+
+/**
+ * Numbers for their own habits, since a day's answers are saved under them (other1, other2). A habit
+ * gets one the first time its words are seen, and keeps it when the list is reordered, or when it's
+ * taken off and put back. Other words never get it: reworded, it's a new habit with no answer yet, so
+ * a saved Yes is always for the habit it was tapped on. ownMax is the highest number used, ownPast the
+ * habits taken off.
+ */
+function res27NumberOwn_(s, words, old) {
+  var known = (old.ownPast || []).concat(old.own || []);
+  var max = known.reduce(function (n, h) {
+    return Math.max(n, h.n);
+  }, Number(old.ownMax) || 0);
+  s.own = words.map(function (text) {
+    var was = known.filter(function (h) {
+      return res27OwnKey_(h.text) === res27OwnKey_(text);
+    })[0];
+    if (!was) max += 1;
+    return { n: was ? was.n : max, text: text };
+  });
+  var past = known.filter(function (h) {
+    return !s.own.some(function (o) {
+      return o.n === h.n;
+    });
+  }).slice(-RES27_OWN_PAST);
+  if (max) s.ownMax = max;
+  if (past.length) s.ownPast = past;
+}
+
+/** One habit's words the way they're compared: in any case and with any spacing it's the same habit. */
+function res27OwnKey_(text) {
+  return res27CleanText_(text, 60).trim().toLowerCase();
+}
+
+/**
+ * A list of habits ({ text }) without the blanks, and only the first of any that are the same. In one
+ * pass: a request can send any number, and comparing each with all the ones before it took minutes for
+ * a long one, inside the lock that every save waits for (review, 12/11/2026).
+ */
+function res27OneOfEach_(list) {
+  var seen = {};
+  return list.filter(function (h) {
+    var key = res27OwnKey_(h.text);
+    if (!key || seen['=' + key]) return false;
+    seen['=' + key] = true;
+    return true;
+  });
+}
+
+/** 2 for other2; 0 for a key that isn't one of their own habits. */
+function res27OwnNumber_(key) {
+  var m = /^other(\d+)$/.exec(String(key));
+  return m ? Number(m[1]) : 0;
+}
+
+/**
+ * What one of their own habits was called on a saved day: the words saved with it (slot 4), or on a
+ * day from before 1.14.0, which has none, the words its number has now. '' for any other unit.
+ */
+function res27OwnName_(setup, unit) {
+  var n = res27OwnNumber_(unit[0]);
+  if (!n) return '';
+  if (unit[3]) return String(unit[3]);
+  var h = (setup.own || []).concat(setup.ownPast || []).filter(function (x) {
+    return x.n === n;
+  })[0];
+  return h ? h.text : '';
+}
+
+/**
+ * The part of a setup that makes the daily list: which habits are on, and what each of those needs.
+ * (Not the goal, the macros or the coaches: changing those changes no list.)
+ */
+function res27ListPart_(s) {
+  var t = s.track || {};
+  var part = { track: {} };
+  RES27_TRACK_KEYS.forEach(function (k) {
+    part.track[k] = t[k] === true;
+  });
+  [['nutrition', 'plan'], ['nutrition', 'planOther'], ['sleep', 'sleepHours'], ['protein', 'proteinG'], ['hydration', 'hydrationOz'], ['finishers', 'finisherDays'],
+    ['skill', 'skill'], ['mobility', 'mobilityAreas'], ['mobility', 'mobilityDays'], ['other', 'own']].forEach(function (x) {
+    if (part.track[x[0]] && s[x[1]] !== undefined) part[x[1]] = s[x[1]];
+  });
+  return part;
+}
+
+/**
+ * setup.was for a setup being saved: the ones that were in force before it, oldest first, each with
+ * the last day it covered (until). A change counts from the day it's made: a blank day before that,
+ * while it can still be filled in, gets the list it had then (res27SetupOn_), also last week on the
+ * Monday it stays open and the last week on the Monday after Day 42. Changed twice in a day, the one
+ * from before the first change stays. Nothing to keep before Day 1, on it, or once it's all locked.
+ */
+function res27WasFor_(setup, old, program) {
+  res27TrimWas_(old, program);
+  var was = (old.was || []).slice();
+  var yesterday = res27AddDays_(program.today, -1);
+  var open = yesterday >= program.editFrom && program.editFrom <= program.editTo;
+  var kept = was.length > 0 && was[was.length - 1].until === yesterday;
+  var part = res27ListPart_(old);
+  if (open && !kept && JSON.stringify(part) !== JSON.stringify(res27ListPart_(setup))) was.push(Object.assign({ until: yesterday }, part));
+  return was;
+}
+
+/**
+ * Only the setups in was that can still count: one whose days are all locked never makes a list again.
+ * Today's list is always the setup's as it is now, so one that still covers today (a change made on a
+ * phone in a time zone where it's tomorrow) is cut to yesterday, and one from a day that hasn't come
+ * (a Test account's preview_today, a walkthrough going back) is dropped.
+ */
+function res27TrimWas_(setup, program) {
+  if (!setup.was) return;
+  var yesterday = res27AddDays_(program.today, -1);
+  setup.was = setup.was.filter(function (w) {
+    return w.until <= program.today;
+  }).map(function (w) {
+    return w.until > yesterday ? Object.assign({}, w, { until: yesterday }) : w;
+  }).filter(function (w) {
+    return w.until >= program.editFrom;
+  });
+  if (!setup.was.length) delete setup.was;
+}
+
+/** The setup in force on a date: the first one in was that still covered it, else the one they have now. */
+function res27SetupOn_(setup, date) {
+  return (setup.was || []).filter(function (w) {
+    return w.until >= date;
+  })[0] || setup;
 }
 
 /** The coach names a request ranked, cleaned, before checking them against a gym's coaches. */
@@ -2179,12 +2528,12 @@ function res27ChecklistText_(s) {
   if (t.sleep) parts.push('Sleep ' + s.sleepHours + 'h');
   if (t.protein) parts.push('Protein ' + s.proteinG + ' g');
   if (t.hydration) parts.push('Water ' + s.hydrationOz + ' oz');
-  if (t.finishers) parts.push('Finishers ' + s.finishersPerWeek + '/wk');
+  if (t.finishers) parts.push('Finishers ' + res27DaysText_(s.finisherDays));
   if (t.skill) parts.push('Skill: ' + s.skill);
-  if (t.mobility) parts.push('Mobility: ' + s.mobility);
+  if (t.mobility) parts.push('Mobility: ' + res27AreasShown_(s.mobilityAreas, ' + ') + ((s.mobilityDays || []).length ? ' (' + res27DaysText_(s.mobilityDays) + ')' : ''));
   if (t.recovery) parts.push('Recovery');
-  if (t.other) (s.other || []).forEach(function (h) {
-    parts.push('Other: ' + h);
+  if (t.other) (s.own || []).forEach(function (h) {
+    parts.push('Other: ' + h.text);
   });
   return parts.join(' · ');
 }
@@ -2212,15 +2561,23 @@ function res27RankingText_(s, gym) {
 /* ================================================================ the checklist ==== */
 
 /**
- * The yes/no items for one person on one day. Each item has units: [key, weight, kind, label or goal].
- * A unit is one yes/no answer; key "item:sub" groups sub-answers under one item (meals).
- * kind 0 counts every day. kind 1 is the finisher: it counts on the days it's done, and missed
- * ones (goal in slot 4) count against the last day of the week. kind 2 is the bonus task, added
- * on top of the day's score out of 10.
+ * The yes/no items for one person on one day, from the setup in force that day (res27SetupOn_). Each
+ * item has units: [key, weight, kind, words]. A unit is one yes/no answer; key "item:sub" groups
+ * sub-answers under one item (meals). words: the meal, or one of their own habits. kind 0 counts
+ * toward the day's score out of 10; kind 2 is the bonus task, added on top of it. (kind 1 is only on
+ * days saved before 1.14.0: the weekly finisher, with its goal in slot 4. It counted on the days it
+ * was done, and the missed ones against the last day of the week: res27Shortfall_.)
+ * Finishers and mobility are only on the list on the days picked for them, with which of the week's
+ * workouts it is (pick). A day with no date (the list shown before Day 1) has both, with their days.
  */
 function res27Checklist_(person, day) {
+  var dated = !!(day && day.date);
   var s = (person && person.setup) || {};
+  if (dated) s = res27SetupOn_(s, day.date);
   var t = s.track || {};
+  var finisher = t.finishers && dated ? res27PickOf_(s.finisherDays, day) : null;
+  var mobility = t.mobility && dated ? res27PickOf_(s.mobilityDays, day) : null;
+  if (mobility) mobility.areas = s.mobilityAreas;
   var items = [];
   items.push({ id: 'video', label: 'Watched the daily video', sub: day && day.title ? day.title : '', icon: 'play', units: [['video', RES27_POINTS.video, 0]] });
   if (t.nutrition) {
@@ -2239,16 +2596,17 @@ function res27Checklist_(person, day) {
   if (t.sleep) items.push({ id: 'sleep', label: 'Slept ' + (s.sleepHours || 7) + '+ hours', sub: 'Time in bed', icon: 'moon', units: [['sleep', RES27_POINTS.sleep, 0]] });
   if (t.protein) items.push({ id: 'protein', label: 'Hit ' + (s.proteinG || 0) + ' g of protein', sub: 'Your daily minimum', icon: 'protein', units: [['protein', RES27_POINTS.protein, 0]] });
   if (t.hydration) items.push({ id: 'hydration', label: 'Drank ' + (s.hydrationOz || 0) + ' oz of water', sub: '', icon: 'drop', units: [['hydration', RES27_POINTS.hydration, 0]] });
-  if (t.finishers) {
-    var goal = s.finishersPerWeek || 2;
-    items.push({ id: 'finisher', label: 'Finisher workout', sub: 'Goal: ' + goal + ' a week · counts on the days you do one', icon: 'bolt', units: [['finisher', RES27_POINTS.finisher, 1, goal]] });
+  if (finisher || (t.finishers && !dated)) {
+    items.push({ id: 'finisher', label: 'Finisher', sub: dated ? '' : res27DaysText_(s.finisherDays), icon: 'bolt', units: [['finisher', RES27_POINTS.finisher, 0]], pick: finisher || undefined });
   }
   if (t.skill) items.push({ id: 'skill', label: 'Skill work', sub: s.skill || '', icon: 'target', units: [['skill', RES27_POINTS.skill, 0]] });
-  if (t.mobility) items.push({ id: 'mobility', label: 'Mobility', sub: s.mobility || '', icon: 'stretch', units: [['mobility', RES27_POINTS.mobility, 0]] });
+  if (mobility || (t.mobility && !dated)) {
+    items.push({ id: 'mobility', label: 'Mobility', sub: res27AreasShown_(s.mobilityAreas, '\u00a0+ ') + (dated ? '' : ' · ' + res27DaysText_(s.mobilityDays)), icon: 'stretch', units: [['mobility', RES27_POINTS.mobility, 0]], pick: mobility || undefined });
+  }
   if (t.recovery) items.push({ id: 'recovery', label: 'Recovery session', sub: 'Cold plunge, sauna, massage or similar', icon: 'recovery', units: [['recovery', RES27_POINTS.recovery, 0]] });
   if (t.other) {
-    (s.other || []).forEach(function (h, i) {
-      items.push({ id: 'other' + (i + 1), label: h, sub: '', icon: 'star', units: [['other' + (i + 1), RES27_POINTS.other, 0]] });
+    (s.own || []).forEach(function (h) {
+      items.push({ id: 'other' + h.n, label: h.text, sub: '', icon: 'star', units: [['other' + h.n, RES27_POINTS.other, 0, h.text]] });
     });
   }
   if (day && day.bonus) {
@@ -2258,13 +2616,32 @@ function res27Checklist_(person, day) {
   return items;
 }
 
-/** What gets saved with a day: [key, weight, kind], plus the weekly goal on the finisher unit. */
+/**
+ * Which of the week's workouts a day gets, from the days picked for them: { w: the challenge week,
+ * i: 1 for the week's first, of: how many a week }; null on any other day. The app takes the workout
+ * itself from it (assets/programs.js). Counted from the start of the challenge week: a Monday, though
+ * a beta can start on any day.
+ */
+function res27PickOf_(days, day) {
+  var weekday = res27Weekday_(day.date);
+  if (!days || days.indexOf(weekday) < 0) return null;
+  var nth = 0;
+  for (var back = 0; back <= (day.n - 1) % 7; back++) {
+    if (days.indexOf(((weekday - back + 6) % 7) + 1) >= 0) nth += 1;
+  }
+  return { w: Math.ceil(day.n / 7), i: nth, of: days.length };
+}
+
+/**
+ * What gets saved with a day: [key, weight, kind], and for one of their own habits its words, so the
+ * day always shows the right name.
+ */
 function res27UnitsOf_(items) {
   var units = [];
   items.forEach(function (item) {
     item.units.forEach(function (u) {
       var unit = [u[0], Number(u[1]) || 0, Number(u[2]) || 0];
-      if (u[0] === 'finisher') unit.push(Number(u[3]) || 0);
+      if (res27OwnNumber_(u[0])) unit.push(String(u[3]));
       units.push(unit);
     });
   });
@@ -2282,9 +2659,10 @@ function res27SyncBonus_(units, day) {
 
 /**
  * A day's score out of 10: 10 x (weight answered yes) / (weight on the list), to one decimal.
- * kind 0 units always count, kind 1 (finisher) only when done, kind 2 (bonus) goes on top.
- * shortfall (missed finishers x their weight, last day of a week only) is added to the list.
- * done/of count the everyday items, so "4 of 6 done" ignores the finisher and the bonus.
+ * kind 0 units always count, kind 2 (the bonus) goes on top. done/of count the kind 0 items, so
+ * "4 of 6 done" ignores the bonus. Only on days saved before 1.14.0: kind 1 (the weekly finisher)
+ * counts when it's done, and shortfall (missed finishers x their weight, last day of a week only) is
+ * added to the list.
  */
 function res27Score_(units, answers, shortfall) {
   var items = {};
@@ -2332,7 +2710,10 @@ function res27WeekEnd_(program, date) {
   return last <= program.length ? res27AddDays_(program.start, last - 1) : '';
 }
 
-/** On the last day of a week: finishers short of that day's weekly goal, times their weight. */
+/**
+ * On the last day of a week: finishers short of that day's weekly goal, times their weight. Only a day
+ * saved before 1.14.0 has a goal (slot 4 of its finisher), so it's 0 for every list made since.
+ */
 function res27Shortfall_(history, program, date, units) {
   if (res27WeekEnd_(program, date) !== date) return 0;
   var f = (units || []).filter(function (u) {
@@ -2348,68 +2729,74 @@ function res27Shortfall_(history, program, date, units) {
   return Math.max(0, goal - done) * (Number(f[1]) || 0);
 }
 
-/** units with the finisher unit replaced by f (or removed when f is null), kept in checklist order. */
-function res27SetFinisher_(units, f) {
-  var out = (units || []).filter(function (u) {
-    return u[0] !== 'finisher';
+/** Whether a saved day has the weekly finisher from before 1.14.0 (kind 1). */
+function res27OldFinisher_(units) {
+  return (units || []).some(function (u) {
+    return u[0] === 'finisher' && Number(u[2]) === 1;
   });
-  if (!f) return out;
-  var at = out.length;
-  for (var i = 0; i < out.length; i++) {
-    var key = String(out[i][0]);
-    if (key === 'skill' || key === 'mobility' || key === 'recovery' || key === 'bonus' || /^other\d/.test(key)) {
-      at = i;
-      break;
-    }
-  }
-  out.splice(at, 0, f.slice());
-  return out;
+}
+
+/** units with u added in its usual place on the list. */
+function res27PutUnit_(units, u) {
+  var order = ['video', 'nutrition', 'workout', 'sleep', 'protein', 'hydration', 'finisher', 'skill', 'mobility', 'recovery', 'other', 'bonus'];
+  var place = function (x) {
+    return order.indexOf(String(x[0]).split(':')[0].replace(/\d+$/, ''));
+  };
+  var before = units.filter(function (x) {
+    return place(x) <= place(u);
+  });
+  var after = units.filter(function (x) {
+    return place(x) > place(u);
+  });
+  return before.concat([u], after);
 }
 
 /**
- * A finished week keeps the finisher goal it really had. When one of its days is first filled in
- * after the week is over (caught up on the Monday), its finisher comes from that week's entries
- * saved while the week was on (the latest one), else from its nearest earlier logged day in that
- * week, else today's setup. So a setup change made since can't add, drop or move that week's
- * finishers or its Sunday penalty. Days of the current week follow the setup as usual.
+ * A Yes to a finisher or mobility always stays (1.14.0). One done on a day whose list doesn't have it
+ * (they moved their days after doing it, or a page opened before there were days sent it) goes on
+ * that day's list: { units, x }, where x says which are there only for their Yes. When it isn't a Yes
+ * any more it's off the list again: a No only counts on one of its days. x: the saved day's, if it has
+ * one. said: the day's answers by key.
  */
-function res27WeekEndUnits_(person, program, date, units) {
-  var index = res27DiffDays_(program.start, date);
-  if (index < 0) return units;
-  var from = res27AddDays_(program.start, Math.floor(index / 7) * 7);
-  var last = res27AddDays_(from, 6);
-  if (last >= program.today) return units;
-  var finisherOf = function (e) {
-    return e.u.filter(function (u) {
-      return u[0] === 'finisher';
-    })[0] || null;
-  };
-  var during = null;
-  var duringT = -1;
-  for (var i = 0; i < 7; i++) {
-    var d = res27AddDays_(from, i);
-    var e = d === date ? null : person.history[d];
-    if (!e || !e.u || !e.u.length) continue;
-    var t = Number(e.t) || 0;
-    if (t > duringT && Utilities.formatDate(new Date(t), RES27_TZ, 'yyyy-MM-dd') <= last) {
-      during = e;
-      duringT = t;
+function res27KeepYes_(units, x, said) {
+  var out = { units: units, x: [] };
+  ['finisher', 'mobility'].forEach(function (key) {
+    var mine = function (u) {
+      return u[0] === key;
+    };
+    if (out.units.some(mine)) {
+      if ((x || []).indexOf(key) < 0) return; // it's on that day's list anyway
+      out.units = out.units.filter(function (u) {
+        return !mine(u);
+      });
     }
-  }
-  if (during) return res27SetFinisher_(units, finisherOf(during));
-  for (var j = 1; j < 7; j++) {
-    var before = res27AddDays_(date, -j);
-    if (before < from) break;
-    var p = person.history[before];
-    if (p && p.u && p.u.length) return res27SetFinisher_(units, finisherOf(p));
-  }
-  return units;
+    if (said[key] !== 1) return;
+    out.units = res27PutUnit_(out.units, [key, RES27_POINTS[key], 0]);
+    out.x.push(key);
+  });
+  return out;
 }
 
-/** The saved form of a day. p (score + bonus) is what totals add up. */
-function res27Entry_(units, answers, shortfall, time) {
+/** The answers that count on a list: the Yes (1) or No (0) said to each thing on it, if there is one. */
+function res27AnswersFor_(units, said) {
+  var answers = {};
+  units.forEach(function (u) {
+    if (said[u[0]] === 1 || said[u[0]] === 0) answers[u[0]] = said[u[0]];
+  });
+  return answers;
+}
+
+/** The saved form of a day. p (score + bonus) is what totals add up. x: see res27KeepYes_. */
+function res27Entry_(units, answers, shortfall, time, x) {
   var sc = res27Score_(units, answers, shortfall);
-  return { a: answers, u: units, d: sc.done, n: sc.of, s: sc.score, b: sc.bonus, p: sc.points, e: sc.earned, m: sc.max, f: shortfall || 0, t: time || res27Now_() };
+  var entry = { a: answers, u: units, d: sc.done, n: sc.of, s: sc.score, b: sc.bonus, p: sc.points, e: sc.earned, m: sc.max, f: shortfall || 0, t: time || res27Now_() };
+  if (x && x.length) entry.x = x;
+  return entry;
+}
+
+/** A saved day as the app gets it (without x, which only the server needs). */
+function res27PublicEntry_(e) {
+  return { a: e.a || {}, u: e.u || [], d: e.d || 0, n: e.n || 0, s: e.s || 0, b: e.b || 0, p: e.p || 0, e: e.e || 0, m: e.m || 0, f: e.f || 0, t: e.t || 0 };
 }
 
 /** Points (daily scores plus bonuses) and days logged, counting only real days inside the challenge. */
@@ -2445,44 +2832,39 @@ function res27AnswersText_(items, answers) {
     .join(' · ');
 }
 
-/** Rebuilds item labels for a saved day: that day's labels where the key still exists, simple names otherwise. */
+/**
+ * The items of a saved day, from its own units: what was on the list that day, named as in the setup
+ * in force then (simple names for what isn't in it any more). One of their own habits has the words it
+ * was saved with. A finisher or mobility done on a day that isn't one of its days is just that, with
+ * no workout (no pick).
+ */
 function res27ItemsForUnits_(person, day, units) {
-  var current = res27Checklist_(person, day);
-  var byKey = {};
-  current.forEach(function (item) {
-    item.units.forEach(function (u) {
-      byKey[u[0]] = item;
-    });
+  var current = {};
+  res27Checklist_(person, day).forEach(function (item) {
+    current[item.id] = item;
+  });
+  var names = { video: 'Watched the daily video', nutrition: 'Followed my nutrition plan', workout: 'Daily workout', sleep: 'Sleep', protein: 'Protein goal', hydration: 'Hydration', finisher: 'Finisher', skill: 'Skill work', mobility: 'Mobility', recovery: 'Recovery session', bonus: 'Bonus task' };
+  var icons = { video: 'play', nutrition: 'plate', workout: 'dumbbell', sleep: 'moon', protein: 'protein', hydration: 'drop', finisher: 'bolt', skill: 'target', mobility: 'stretch', recovery: 'recovery', bonus: 'spark' };
+  var meals = {};
+  RES27_MEALS.forEach(function (m) {
+    meals['nutrition:' + m[0]] = m[1];
   });
   var seen = {};
   var items = [];
   units.forEach(function (u) {
-    var itemId = String(u[0]).split(':')[0];
-    if (seen[itemId]) return;
-    seen[itemId] = true;
-    var match = byKey[u[0]];
-    var own = units.filter(function (v) {
-      return String(v[0]).split(':')[0] === itemId;
-    });
-    // The finisher keeps the weekly goal it was saved with (slot 4), not today's.
-    var finisherSub = itemId === 'finisher' && own[0] && own[0][3] ? 'Goal: ' + own[0][3] + ' a week · counts on the days you do one' : '';
-    if (match) {
-      items.push({ id: match.id, label: match.label, sub: finisherSub || match.sub, icon: match.icon, kind: match.kind, bonus: match.bonus, units: own.map(function (v) {
-        var sub = match.units.filter(function (w) {
-          return w[0] === v[0];
-        })[0];
-        return [v[0], v[1], v[2], v[0] === 'finisher' ? v[3] : sub && sub[3]];
-      }) });
-    } else {
-      var fallback = { video: 'Watched the daily video', nutrition: 'Followed my nutrition plan', workout: 'Daily workout', sleep: 'Sleep', protein: 'Protein goal', hydration: 'Hydration', finisher: 'Finisher workout', skill: 'Skill work', mobility: 'Mobility', recovery: 'Recovery session', bonus: 'Bonus task' };
-      var icons = { video: 'play', nutrition: 'plate', workout: 'dumbbell', sleep: 'moon', protein: 'protein', hydration: 'drop', finisher: 'bolt', skill: 'target', mobility: 'stretch', recovery: 'recovery', bonus: 'spark' };
-      items.push({ id: itemId, label: fallback[itemId] || 'Habit', sub: finisherSub, icon: icons[itemId] || 'star', kind: itemId === 'nutrition' ? 'meals' : undefined, bonus: itemId === 'bonus' || undefined, units: own.map(function (v) {
-        var meal = RES27_MEALS.filter(function (m) {
-          return 'nutrition:' + m[0] === v[0];
-        })[0];
-        return [v[0], v[1], v[2], v[0] === 'finisher' ? v[3] : meal ? meal[1] : undefined];
-      }) });
-    }
+    var id = String(u[0]).split(':')[0];
+    if (seen[id]) return;
+    seen[id] = true;
+    var old = res27OldFinisher_([u]); // (it keeps the weekly goal it was saved with, slot 4)
+    var name = res27OwnName_(person.setup || {}, u);
+    var item = old ? { label: 'Finisher workout', sub: u[3] ? 'Goal: ' + u[3] + ' a week · counts on the days you do one' : '', icon: icons.finisher }
+      : current[id] || { label: names[id] || 'Habit', sub: '', icon: icons[id] || 'star', kind: id === 'nutrition' ? 'meals' : undefined, bonus: id === 'bonus' || undefined };
+    items.push({ id: id, label: name || item.label, sub: item.sub, icon: item.icon, kind: item.kind, bonus: item.bonus, pick: item.pick, units: units.filter(function (v) {
+      return String(v[0]).split(':')[0] === id;
+    }).map(function (v) {
+      var words = old ? v[3] : name || meals[v[0]];
+      return words ? [v[0], v[1], v[2], words] : [v[0], v[1], v[2]];
+    }) });
   });
   return items;
 }
@@ -2496,15 +2878,7 @@ function res27EditableChecklists_(person, program, content, cfg) {
     if (n < 1 || n > program.length) continue;
     var day = res27DayPublic_(n, program, content, cfg, person.gym);
     var saved = person.history[date];
-    if (saved && saved.u && saved.u.length) {
-      out[date] = res27ItemsForUnits_(person, day, res27SyncBonus_(saved.u, day));
-    } else {
-      // A day of a finished week shows the finisher that week really had (see res27WeekEndUnits_).
-      var fresh = res27Checklist_(person, day);
-      var units = res27UnitsOf_(fresh);
-      var kept = res27WeekEndUnits_(person, program, date, units);
-      out[date] = kept === units ? fresh : res27ItemsForUnits_(person, day, kept);
-    }
+    out[date] = saved && saved.u && saved.u.length ? res27ItemsForUnits_(person, day, res27SyncBonus_(saved.u, day)) : res27Checklist_(person, day);
   }
   return out;
 }
@@ -2514,9 +2888,7 @@ function res27PublicHistory_(person, program) {
   Object.keys(person.history || {}).forEach(function (date) {
     if (!res27IsDayKey_(date)) return;
     if (program && (date < program.start || date > program.end)) return;
-    var e = person.history[date];
-    if (!e) return;
-    out[date] = { a: e.a || {}, u: e.u || [], d: e.d || 0, n: e.n || 0, s: e.s || 0, b: e.b || 0, p: e.p || 0, e: e.e || 0, m: e.m || 0, f: e.f || 0, t: e.t || 0 };
+    if (person.history[date]) out[date] = res27PublicEntry_(person.history[date]);
   });
   return out;
 }
@@ -2526,6 +2898,7 @@ function res27PublicHistory_(person, program) {
 function res27Bootstrap_(person, clientToday) {
   var cfg = res27Settings_();
   var program = res27Program_(cfg, person, clientToday);
+  res27TrimWas_(person.setup, program);
   var content = res27DaysContent_();
   var gym = res27Gym_(person.gym);
   var shown = res27TourPerson_(person); // (a walkthrough as the real sign-up it stands for; anyone else as they are)
@@ -2541,11 +2914,15 @@ function res27Bootstrap_(person, clientToday) {
     history: res27PublicHistory_(person, program),
     checklists: checklists,
     preview: program.phase === 'before' ? res27Checklist_(person, { title: '', bonus: '' }) : null,
-    finishers: res27FinishersFor_(program, person.gym),
+    finishers: [], // (1.14.0: they're on the checklist now. A page from before lists the Finishers tab's rows when there are any.)
     totals: res27Totals_(person.history, program),
     // (Never at a gym with a Pay Link: its PushPress is the only way to pay there, 1.10.0.)
     payUrl: shown.type === 'Remote' && !gym.payLink ? res27VenmoPayUrl_(gym, 'Koda Resolutions 2027 - ' + person.first + ' ' + person.last, shown.price) : '',
     serverTime: res27Now_(),
+    // (1.14.0) When their row was read for this copy, by the server's own clock (after a save's write,
+    // in a save's reply: see res27LoadPerson_): the app keeps the newer of two copies, whichever comes
+    // back first (review 12/11/2026).
+    at: RES27_REQ_.at || Date.now(),
   };
 }
 
@@ -3037,12 +3414,15 @@ function res27Me_(d, auth) {
   try {
     res27TouchSeen_(auth.person);
   } catch (e) {}
+  // (Their row was read with no lock, as the request came in: a save that finishes meanwhile is newer.)
   return { ok: true, me: res27Bootstrap_(auth.person, d.today) };
 }
 
 /**
  * Saves one day's answers. With patch: true (what the app sends) only the answers in the request
- * change, so two phones editing the same day don't erase each other. Null clears an answer.
+ * change, so two phones editing the same day don't erase each other. Null clears an answer. The
+ * reply's entry says what was kept: an answer to something that isn't on the day's list isn't, except
+ * a Yes to a finisher or mobility (res27KeepYes_).
  */
 function res27Save_(d, auth) {
   var cfg = res27Settings_();
@@ -3068,42 +3448,33 @@ function res27Save_(d, auth) {
     RES27_REQ_.headers = {};
     var person = res27LoadPerson_(auth.id);
     if (!person || !person.appRow) res27Fail_('Please sign in again.', 'auth');
+    res27TrimWas_(person.setup, program);
     var day = res27DayPublic_(n, program, content, cfg, person.gym);
     var prior = person.history[date];
-    var units = prior && prior.u && prior.u.length ? res27SyncBonus_(prior.u, day) : res27WeekEndUnits_(person, program, date, res27UnitsOf_(res27Checklist_(person, day)));
-    var answers = {};
-    if (patch && prior && prior.a) {
-      Object.keys(prior.a).forEach(function (k) {
-        answers[k] = prior.a[k];
-      });
-    }
-    units.forEach(function (u) {
-      if (patch && !Object.prototype.hasOwnProperty.call(raw, u[0])) return;
-      var v = raw[u[0]];
-      if (v === 1 || v === true || v === 'yes') answers[u[0]] = 1;
-      else if (v === 0 || v === false || v === 'no') answers[u[0]] = 0;
-      else delete answers[u[0]];
+    var saved = !!(prior && prior.u && prior.u.length);
+    // Their answers so far, with what the request says about each on top (null: no answer).
+    var said = Object.assign({}, patch && prior ? prior.a : {});
+    Object.keys(raw).forEach(function (k) {
+      var v = raw[k];
+      said[k] = v === 1 || v === true || v === 'yes' ? 1 : v === 0 || v === false || v === 'no' ? 0 : null;
     });
-    var keep = {};
-    units.forEach(function (u) {
-      keep[u[0]] = true;
-    });
-    Object.keys(answers).forEach(function (k) {
-      if (!keep[k]) delete answers[k];
-    });
-    // The new answers go in first so this day's own finisher counts toward its week.
-    person.history[date] = { a: answers, u: units };
-    entry = res27Entry_(units, answers, res27Shortfall_(person.history, program, date, units));
+    // A saved day keeps the list it was saved with; a blank one gets the list in force that day.
+    var list = res27KeepYes_(saved ? res27SyncBonus_(prior.u, day) : res27UnitsOf_(res27Checklist_(person, day)), saved ? prior.x : [], said);
+    var answers = res27AnswersFor_(list.units, said);
+    // The new answers go in first so a finisher from before 1.14.0 counts toward its week.
+    person.history[date] = { a: answers, u: list.units };
+    entry = res27Entry_(list.units, answers, res27Shortfall_(person.history, program, date, list.units), 0, list.x);
     person.history[date] = entry;
-    // A finisher changed earlier in a week moves that week's last day, if it's already logged.
-    // Its Check-ins row is always rewritten, so one that failed to write before gets repaired.
+    // A week whose last day was saved before 1.14.0, with a weekly finisher goal: a finisher changed
+    // earlier in the week moves that day's score. Its Check-ins row is always rewritten, so one that
+    // failed to write before gets repaired.
     var end = res27WeekEnd_(program, date);
     var endDay = null;
-    if (end && end !== date && person.history[end] && person.history[end].u && person.history[end].u.length) {
+    if (end && end !== date && person.history[end] && res27OldFinisher_(person.history[end].u)) {
       var was = person.history[end];
       endDay = res27DayPublic_(res27DiffDays_(program.start, end) + 1, program, content, cfg, person.gym);
       var endUnits = res27SyncBonus_(was.u, endDay);
-      person.history[end] = res27Entry_(endUnits, was.a || {}, res27Shortfall_(person.history, program, end, endUnits), was.t);
+      person.history[end] = res27Entry_(endUnits, was.a || {}, res27Shortfall_(person.history, program, end, endUnits), was.t, was.x);
     }
     totals = res27Totals_(person.history, program);
     var stamp = new Date(res27Now_());
@@ -3117,7 +3488,7 @@ function res27Save_(d, auth) {
   } finally {
     lock.releaseLock();
   }
-  return { ok: true, date: date, entry: entry, totals: totals };
+  return { ok: true, date: date, entry: res27PublicEntry_(entry), totals: totals };
 }
 
 /** One person-day on the Check-ins tab: added the first time, updated after. (Not a walkthrough's: its week is made up.) */
@@ -3196,7 +3567,7 @@ function res27UpdateSetup_(d, auth) {
     }
   }
   var gym = res27Gym_(gymId);
-  var setup = d.setup === undefined || d.setup === null ? null : res27CleanSetup_(d.setup, cfg, gym);
+  var setup = d.setup === undefined || d.setup === null ? null : res27CleanSetup_(d.setup, cfg, gym, me.setup);
   // Each gym ranks its own coaches: a ranking with a coach who isn't at the new gym is cleared.
   var rankingCleared = false;
   if (setup && gymId !== me.gym && !res27RankingFits_(res27RawRanking_(d.setup), gym)) {
@@ -3236,6 +3607,11 @@ function res27UpdateSetup_(d, auth) {
     var update = {};
     var appUpdate = null;
     if (setup) {
+      // Again on the setup as it is now (1.14.0): what the request leaves out, and the numbers of their
+      // own habits, have to come from what another phone may have saved since this request was read.
+      setup = Object.assign(res27CleanSetup_(d.setup, cfg, gym, person.setup), { coaches: setup.coaches });
+      var before = res27WasFor_(setup, person.setup, program);
+      if (before.length) setup.was = before;
       if (person.tour) setup.tour = person.setup.tour; // (a walkthrough stays one, on the day it's showing)
       person.setup = setup;
       update = res27SetupColumns_(setup, gym);
@@ -3272,26 +3648,16 @@ function res27UpdateSetup_(d, auth) {
       update['Shirt'] = RES27_SHIRTS[shirt];
       update['Size'] = size;
     }
-    // Today's saved check-in follows the new checklist (keeping answers that still apply). Earlier days keep theirs.
+    // Today's saved check-in follows the new checklist, keeping the answers to what's still on it (their
+    // own habits' by number, so by their words) and a finisher or mobility already done. Earlier days
+    // keep theirs.
     var today = program.today;
     var todayDay = null;
     if (setup && program.phase === 'during' && person.history[today]) {
       todayDay = res27DayPublic_(res27DiffDays_(program.start, today) + 1, program, content, cfg, person.gym);
-      var units = res27UnitsOf_(res27Checklist_(person, todayDay));
-      // On a week's last day the finisher stays as it was, so turning finishers off (or changing the
-      // goal) can't erase that week's missed ones. Finisher changes start with the next week.
-      if (res27WeekEnd_(program, today) === today) {
-        units = res27SetFinisher_(units, (person.history[today].u || []).filter(function (u) {
-          return u[0] === 'finisher';
-        })[0] || null);
-      }
-      var oldAnswers = person.history[today].a || {};
-      var answers = {};
-      units.forEach(function (u) {
-        if (oldAnswers[u[0]] === 1 || oldAnswers[u[0]] === 0) answers[u[0]] = oldAnswers[u[0]];
-      });
-      person.history[today] = { a: answers, u: units };
-      person.history[today] = res27Entry_(units, answers, res27Shortfall_(person.history, program, today, units));
+      var said = person.history[today].a || {};
+      var list = res27KeepYes_(res27UnitsOf_(res27Checklist_(person, todayDay)), [], said);
+      person.history[today] = res27Entry_(list.units, res27AnswersFor_(list.units, said), 0, 0, list.x);
       var totals = res27Totals_(person.history, program);
       appUpdate['History'] = res27HistoryJson_(person.history, person.id);
       update['Points'] = totals.points;
@@ -4190,6 +4556,7 @@ function res27RequestAddOn_(d, auth) {
     } catch (e) {}
   }
   RES27_REQ_.requestRows = null;
+  var at = Date.now(); // (just before the list is read again: see res27Bootstrap_'s at)
   var mineNow = res27MyAddOns_(person);
   out.status = status;
   out.request = mineNow.filter(function (a) {
@@ -4199,6 +4566,7 @@ function res27RequestAddOn_(d, auth) {
   // (A walkthrough's reads as a real one's would: nobody was emailed.)
   if (person.tour) out.status = 'sent';
   else if (person.type === 'Test') out.test = true;
+  out.at = at; // (the app keeps this list over an older copy's)
   return out;
 }
 
@@ -4325,7 +4693,9 @@ function res27AdminAddOns_(d) {
         bad(field + ' needs to be text');
         return '';
       }
-      var t = res27CleanText_(v, max + 1);
+      // (All of it, then the length: cut at max + 1 first, an emoji there was dropped as a half and
+      // the rest went quietly instead of being refused, review 12/11/2026.)
+      var t = res27CleanText_(v, 100000);
       if (t.length > max) bad(field + ' is longer than ' + max + ' characters');
       return t.slice(0, max);
     };
@@ -6274,13 +6644,16 @@ function res27EmailOff_(d) {
   var row = res27FindRow_('participants', 'ID', id);
   if (!row || res27Headers_('participants').indexOf('Daily Email') < 0) res27Fail_(bad, 'bad_link');
   var first = String(row['First Name'] || '');
-  if (!res27DailyOn_(row['Daily Email'])) return { ok: true, first: first };
+  // (1.14.0) at: the server's time it was Off, after the write: a copy of their data read before it
+  // still says On, and the app shows Off over it (review 12/11/2026).
+  if (!res27DailyOn_(row['Daily Email'])) return { ok: true, first: first, at: Date.now() };
   res27AssertRow_('participants', row._row, 'ID', id);
   res27UpdateRow_('participants', row._row, { 'Daily Email': 'Off' });
+  var at = Date.now();
   try {
     res27Log_(String(row['Email'] || id), 'Daily email', 'On → Off (the link in the email)');
   } catch (e) {}
-  return { ok: true, first: first };
+  return { ok: true, first: first, at: at };
 }
 
 /* ================================================================ admin ==== */
@@ -6779,9 +7152,19 @@ function res27ClearPractice_(row, type, email) {
   dropped.forEach(function (date) {
     delete person.history[date];
   });
-  if (dropped.length && app) {
+  // (1.14.0) Nor does a setup kept for a practice day (a beta's, or preview_today's) make a list again.
+  var kept = (person.setup.was || []).length;
+  // (A walkthrough's kept setups all came from its sample days, which run ahead of the calendar: trimmed
+  // by its sample date, one could last into the real week 1, review 12/11/2026. So none stays.)
+  if (wasTour) delete person.setup.was;
+  else res27TrimWas_(person.setup, program);
+  var unkept = (person.setup.was || []).length < kept;
+  if ((dropped.length || unkept) && app) {
+    var cells = { 'Updated': new Date(res27Now_()) };
+    if (dropped.length) cells['History'] = res27HistoryJson_(person.history, id);
+    if (unkept) cells['Setup'] = res27SetupJson_(person.setup, id);
     res27AssertRow_('appdata', app._row, 'ID', id);
-    res27UpdateRow_('appdata', app._row, { 'History': res27HistoryJson_(person.history, id), 'Updated': new Date(res27Now_()) });
+    res27UpdateRow_('appdata', app._row, cells);
   }
   // That person's Check-ins rows (Key = ID|date) dated outside the challenge, from the bottom up.
   var rows = res27AllRows_('checkins')

@@ -29,7 +29,7 @@ Columns are found by their header, so they can be moved. Don't rename headers.
 | App Data (hidden tab) | Each person's checklist setup and check-in history, keyed by ID, stamped with that ID | Nobody. If it's ever sorted on one column only, the app refuses to read the mismatched rows (and logs it) rather than mixing people up: undo the sort |
 | Check-ins | One row per person per day: done, the day's score out of 10, bonus, points, every answer in words | The app |
 | Days | Day 1–42 from the 2027 video plan: title, video link, category, "About", action item, bonus task, presenter, plus filming notes and the 2026 video it can reuse (the last two columns aren't shown in the app) | Kevin and the coaches |
-| Finishers | Finisher workouts by week (shown to people tracking finishers) | Kevin |
+| Finishers | Nothing the app reads since 1.14.0: the finishers are in the app now (see [Finisher days, mobility days and their own habits](#finisher-days-mobility-days-and-their-own-habits)). What was typed there stays | Nobody |
 | Settings | Dates, default price and contact email, the daily email switches | Kevin (payment details, coaches and coach emails moved to the Gyms tab on 11/23/2026) |
 | Questions | Every "Ask a question" from the FAQs page: who, their coach, where it was emailed, the question | The app |
 | Accounts | Sign-in data: salted password hashes, never passwords | Nobody |
@@ -48,8 +48,7 @@ Changes to Settings and Days show in the app within about a minute.
   anywhere belongs to the gyms it names, and the rest of it is that version's label:
   `OKC Fat Loss:` is OKC's Fat Loss version, `Tulsa, Native:` and `OKC-Tulsa:` go to both. Any gym
   name in a label makes the line that gym's, so there's no "not" or "except" form (`Not OKC:` is
-  OKC's), and a gym name inside an ordinary label counts too (`Downtown 5K:` is Downtown's). The
-  same works on the Finishers tab.
+  OKC's), and a gym name inside an ordinary label counts too (`Downtown 5K:` is Downtown's).
 - **A one-day bonus:** fill `Bonus Task` (and `Bonus Points`, default 1) on that day. It shows up on
   everyone's checklist that day only and adds its points on top of the day's score out of 10.
 - **Mark a payment:** type `TRUE` in `Paid` (a remote spot when it comes in, a member once you've
@@ -800,12 +799,10 @@ compete fairly. Each habit has a weight:
 |---|---|
 | Nutrition: Breakfast, Lunch, Dinner, Snacks (or none), each | 1 (4 in all) |
 | Daily workout · Sleep | 2 each (half of nutrition) |
-| Video · Protein minimum · Water · Skill work · Mobility · Recovery · Other | 1 each (a quarter of nutrition) |
-| Finisher (weekly goal of 1, 2 or 3) | 1, only on the days one is done |
+| Video · Protein minimum · Water · Skill work · Recovery · each habit of their own | 1 each (a quarter of nutrition) |
+| Finisher · Mobility | 1 each, only on the days picked for them (1.14.0) |
 
-The day's score is 10 × (weight answered Yes) ÷ (weight on that day's list), to one decimal.
-On the last day of each challenge week (Sunday), every finisher short of that week's goal adds 1
-to the list, so missing them lowers Sunday's score; doing them keeps a perfect week perfect. A
+The day's score is 10 × (weight answered Yes) ÷ (weight on that day's list), to one decimal. A
 bonus task adds its `Bonus Points` (default 1) **on top** of the 10. A day's points are its
 score plus any bonus, and the Participants `Points` column adds them up (42 perfect days = 420,
 plus bonuses). The weights live in `RES27_POINTS` at the top of `Resolutions27.js`.
@@ -828,15 +825,73 @@ in `assets/content.js`, Kevin 12/9/2026): 1–1.3 g per pound of bodyweight for 
 Muscle Gain, and 0.7–1 g per pound of goal bodyweight for the other two; the app takes 30 to 500 g.
 Through the first week it also says we'll cover these numbers at the beginning of the challenge, and
 anyone who picks Macros is told we'll give them a macro calculator that week (**so there has to be
-one by then**; `firstWeekOpen` in `app.js` takes both lines down after Day 7). Finishers are 1, 2 or
-3 a week. "Other" is one short habit typed on the habits page.
+one by then**; `firstWeekOpen` in `app.js` takes both lines down after Day 7). The finisher and
+mobility days are picked there too, and habits of their own on the habits page (next section).
+
+### Finisher days, mobility days and their own habits
+
+Kevin, 12/10/2026: "They should be able to pick how many days per week they'd like to do and what
+days they will get put on. same with mobility work", and "let's make it so people can pick multiple
+of their own additional habits" (1.14.0, app 1.9.0). People pick 1 to 3 days for finishers; for
+mobility 1 or 2 areas and 2 or 3 days; and up to three habits of their own.
+
+- **On their days,** the finisher and the mobility are on the checklist with the workout right there,
+  and count like any other habit: a missed one lowers that day's score and no other. On other days they
+  aren't on the list. The workouts live in `content/programs-2027.js` (`node dev/build-programs.js`
+  makes `assets/programs.js` from it, and `tests/programs.test.js` checks the six weeks' rules); the
+  backend only says which one a day gets: the week, and
+  which of that week's days it is. It says so only while a day can still be filled in, so a locked day
+  shows the plain Finisher or Mobility row with its answer, not a workout (worked out from today's
+  setup it could be another one, after a change of goal, areas or days a week).
+- **Which workout.** The finishers change every week, by goal (Muscle Gain and Performance, or Fat Loss
+  and General Health; a third day a week is a core finisher). Week 6 repeats week 1 so they can beat
+  what they wrote down (Kevin, 12/13/2026: "put the retests in week 6 and still have them try to beat
+  their scores"); someone doing one a week gets A in weeks 1 and 3 and B in weeks 2, 4 and 5 (3 of
+  each), and in week 6 week 1's A again, the one they did. Mobility has A weeks (1, 3, 5) and B weeks
+  (2, 4, 6), each with its own stretches in every area (Kevin, 12/13: "at least have 2 different weeks
+  of mobility work").
+- **A change counts from the day it's made.** Anything that changes the list (habits, days, areas, the
+  sleep hours) leaves the days before it alone, also the blank ones: filled in later, they get the
+  list they had that day. The same goes for last week on the Monday it's still open.
+- **A Yes always stays.** A finisher or mobility done on another day than the ones picked goes on that
+  day's list and counts. A No there means nothing, so it isn't kept.
+- **Their own habits** each have a number that's theirs for good (App Data's answers are under
+  `other1`, `other2`…), so adding, moving or removing one never moves a Yes to another. Other words
+  are a new habit, with no answer yet. Each day is saved with the words it had, so past days and the
+  Check-ins tab always say the right thing.
+- **Signed up before 1.14.0,** or on a page opened before it? Until they pick, finishers go on the
+  usual days for as many a week as they chose (one: Wed; two: Mon, Wed; three: Mon, Wed, Fri) and
+  mobility on Tue and Thu, with the areas their words name (hips when they name none). The app shows
+  them a "Pick your days" card. Someone from before 1.14.0 keeps the old words in their Daily Checklist
+  cell until they save.
+- **Days saved before 1.14.0** (only Test accounts have any) keep the old rule: a weekly finisher
+  goal, and on Sunday each one short of it adds 1 to the list. That includes a walkthrough account
+  made before the update: its sample days, and its "Pick your days" card, follow the old rules. To
+  film, delete it and sign up a new take (+tour2) after the update.
+
+### Two phones, slow replies and midnight (1.14.0)
+
+- **The newest copy wins.** Every copy of someone's data the backend sends carries `at`: the server's
+  own clock just before their row was read (a save's reply reads it again after its write). When two
+  copies cross on a slow connection, the app keeps the one read later, whichever comes back first. A
+  walkthrough's Show a day always goes in.
+- **A copy is for the day the phone asked for it.** One asked for before midnight and back after it
+  shows yesterday locked ("Updating to today…", every Yes and No off), and the app asks for today's at
+  once. Answers tapped just before midnight that hadn't gone out yet wait for it, then save to the day
+  they were tapped on.
+- **Changes made here stay.** An add-on request, and a daily email turned off with the email's stop
+  link, stay on screen when an older copy comes back after them.
+- **Edit pages.** One opened while another change is still saving says "One moment… Saving your last
+  change…" and opens once it's saved. One nobody has touched yet is drawn again from a fresh copy; its
+  errors and its "the most" line stay only while they're still true.
+- **Phones.** A Yes or No keeps its width when tapped, so nothing on the row moves.
 
 ## Running it locally
 
 ```
 node dev/server.js            # http://localhost:8790, real backend on an in-memory fake sheet
-node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up + T-Shirts only + walkthrough tests (232)
-node tests/e2e.js             # browser walkthrough (294 checks) + screenshots (needs the dev server;
+node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up + T-Shirts only + walkthrough + finisher and mobility days + six weeks of workouts tests (292)
+node tests/e2e.js             # browser walkthrough (418 checks) + screenshots (needs the dev server;
                               #   E2E_BASE=http://localhost:<port> for another port)
 node tests/endbeta-cli.js     # live.js end-beta / purge-tests / beta against the dev server (resets it; 45 checks)
 node tests/email-cli.js       # live.js gyms / gym-set / email-* / addons-* / welcome-resend commands against the dev server (94 checks)
@@ -888,6 +943,27 @@ the sheet up to the new code (new columns, setting descriptions, one-time fixes 
 11/10 change of bonus tasks from 4 points to 1). Check the backend version with
 `…/exec?action=res27Health`; `setup` checks it too, and stops if the live backend isn't 1.13 yet
 (an `update-deployment` that pointed at the wrong version), before anything changes.
+
+**1.14.0 (finisher and mobility days, habits of their own) deploy order:** suites green;
+`dev/install-backend.js`, diff, push, version, deploy; check the version; push the front end. (The
+backend goes first: 1.13.0 doesn't keep the days people pick on the 1.9.0 page.) No `setup`: there
+are no new settings or columns. The 1.8.0 pages people still have open work with it: finishers and
+mobility show on their days, and saving there never loses the days, areas or habits picked on the new
+page. Only what's changed there changes (another number of finishers a week gets the usual days for
+it). Nothing on the sheet changes until someone saves. A walkthrough account made before the update
+keeps its old sample days: make a new take to film with.
+
+**Rolling 1.14.0 back:** revert the front end, then point the deployment back at the 1.13.0 version and
+push its file (`git log --oneline -- apps-script/Resolutions27.js` lists 1.13.0's commit under
+1.14.0's; `git show <that commit>:apps-script/Resolutions27.js`). Days already saved keep their scores
+and answers. But 1.13.0 doesn't know the rest: finishers are a weekly goal again and mobility is on
+every day; a Profile save there, even a shirt size, drops the days and areas picked and every habit of
+their own after the first (back on 1.14.0, those people get the usual days and the "Pick your days"
+card); and it names those habits by their place on the list, so a saved day can show the wrong one.
+A 1.9.0 page still open then shows the usual days on the Profile (1.13.0 doesn't send the picked ones),
+and a save there from someone whose days were still our guess goes back to 2 finishers a week.
+Before Day 1 that only costs people some picks. Once they're checking in, fix it forward instead if
+you can.
 
 **1.13.0 (T-Shirts only, the walkthrough) deploy order:** suites green; `dev/install-backend.js`,
 diff, push, version, deploy; check the version; `setup`, once, at a quiet time (it adds the T-Shirt Only

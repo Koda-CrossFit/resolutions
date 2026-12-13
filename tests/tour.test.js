@@ -160,9 +160,10 @@ test('every day from 1 to 7: the days before are scored like saved days, Day 3 i
     });
     if (day > 3) assert.equal(me.history['2027-01-13'].s, 10);
   }
-  // Two finishers a week (their goal): on Days 1 and 3, so nothing is short on Sunday.
+  // Finishers and mobility are done on each of their days (the usual ones here: Mon, Wed and Tue, Thu).
   const sunday = goTo(post, token, 7);
   assert.deepEqual(Object.keys(sunday.history).filter((d) => sunday.history[d].a.finisher === 1), ['2027-01-11', '2027-01-13']);
+  assert.deepEqual(Object.keys(sunday.history).filter((d) => sunday.history[d].a.mobility === 1), ['2027-01-12', '2027-01-14']);
   // The days that missed something aren't all the same score.
   assert.ok(new Set(Object.keys(sunday.history).map((d) => sunday.history[d].s)).size >= 3);
 });
@@ -177,7 +178,6 @@ test('what was checked off on camera stays: a finished day exactly as it was, a 
   // Day 1, finished: a No on sleep and workout, two of four meals, Yes on the rest.
   const mine = {};
   units.forEach((u) => {
-    if (u[2] === 1) return;
     if (isMeal(u[0])) {
       if (u[0] === 'nutrition:m1' || u[0] === 'nutrition:m2') mine[u[0]] = 1;
     } else mine[u[0]] = u[0] === 'sleep' || u[0] === 'workout' ? 0 : 1;
@@ -247,7 +247,7 @@ test('only a walkthrough account has tourDay, and only for 0 to 7; another setup
   assert.deepEqual([sneaky.ok, sneaky.me.program.tour, sneaky.me.person.type], [true, undefined, 'Member']);
 });
 
-test('whatever they picked, the sample week works: only a workout, everything on, a goal of 3 finishers, and at every gym', () => {
+test('whatever they picked, the sample week works: only a workout, everything on, 3 finishers a week, and at every gym', () => {
   const { post } = world();
   const everything = Object.assign({}, SETUP, { track: { nutrition: true, workout: true, sleep: true, protein: true, hydration: true, finishers: true, skill: true, mobility: true, recovery: true, other: true }, proteinG: 150, skill: 'Double-unders', finishersPerWeek: 3, other: ['Read', 'Walk', 'No phone in bed'] });
   const setups = [{ goal: 'health', track: { workout: true }, coaches: [] }, { goal: 'health', track: {}, coaches: [] }, everything];
