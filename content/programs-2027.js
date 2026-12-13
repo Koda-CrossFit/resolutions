@@ -232,209 +232,254 @@ const tracks = {
 };
 
 // ---------- Mobility ----------
+// Every session goes in three steps (Kevin, 12/13/2026: "make each day of mobility follow this framework: soft tissue
+// work to mobilize the tissue first, then stretches to get into a new position, then using the new position under
+// load"). Each drill's `part` says which: 'soft' (one drill, first), 'stretch' (one or two) and 'load' (one, last).
+// No drill says who should skip it (Kevin, 12/13: "remove all of these types of comments: Skip this one if your
+// shoulder has ever popped out of place or you’ve had shoulder surgery"): the pain line at the top covers everyone.
 const MV = {
-  barRoll: ['Barbell roll-out', 'nGhc_HOVRqw'],
+  // A weeks
   tRoll: ['Upper back roll', 'RNgZ0XNzD0k'],
   tExt: ['Backbends over the roller', 'uzWOECAhsAM'],
   sideRot: ['Side-lying rotation', 'ItnKYGGUWNU'],
+  powell: ['Powell raise', 'BxK60HYw760'],
   lats: ['Lat roll', 'ht2_L4wGH4w'],
   wing: ['Chicken wing', '378W8yC9mnQ'],
   bandIR: ['Banded shoulder stretch', '7k5iLE1x7SU'],
+  dbER: ['Dumbbell external rotation', 'g8_WmUr_ybM'],
   ballPec: ['Ball on the chest', 'dHwBlD-uABo'],
   ballTrap: ['Ball by the shoulder blade', '4-BijFQb4_I'],
   bretzel: ['Bretzel', 'uPLkECewRUs'],
-  circles: ['Side-lying arm circle', 'QvYBdXSndPU'],
+  waiter: ['Waiter’s walk', 'wzEPS0-uU8Q'],
+  quadRoll: ['Quad roll', 'cv57kA6rktc'],
   itRoll: ['Outer thigh roll', 'w4GnEJaUQX8'],
-  addRoll: ['Inner thigh roll', 'swGbSruHmL0'],
-  gluteRoll: ['Glute roll', 'hte5i_qa6UY'],
   openers: ['3 hip openers', 'O7uXc-2Bpuk'],
+  splitSquat: V.splitSquat,
   psoas: ['Ball on the hip flexor', 'nIJWMCQGeAs'],
   bandHip: ['Banded hip stretches', '2cwCzPIXK20'],
-  hipIR: ['Seated hip switch', 'vfk-srdrPxw'],
+  slBridge: V.slBridge,
+  ballGlute: ['Ball under the glute', 'FbNdwhWJTlk'],
   pigeon: ['Elevated pigeon', 'Ah1NGD5meGQ'],
   bandHipIR: ['Banded hip rotation', 'rGmWggiav6g'],
+  clams: ['Seated banded clamshell', 'QjKyGqrAaP4'],
+  hamRoll: ['Hamstring roll', 'UtGRLosmUug'],
   elephant: ['Elephant walk', 'cxGfrD9_Uzs'],
   lyingHam: ['Lying hamstring stretch', 'PaqH3eV3xkk'],
   jeff: ['Jefferson curl', 'kto7wVtmXac'],
-  hamRoll: ['Hamstring roll', 'UtGRLosmUug'],
+  hamBar: ['Barbell hamstring smash', 'NkNRP9gMrOc'],
+  seatedHam: ['Seated hamstring stretch', 'I-nhmnzTJn0'],
   door: ['Doorway stretch', 'YJ9MjdWC2aE'],
+  dbRdl: ['Dumbbell Romanian deadlift', 'mpg_qmBdmxc'],
   calf: ['Calf smash', 'ek9T-QrwMBc'],
   bandAnkle: ['Banded ankle stretch', 'D8RdaHyOAME'],
+  calfRaise: ['Calf raise on a plate', '_m1KWTxHAwE'],
+  footRoll: ['Roller under the foot', 'BZEgqilQ044'],
   ankle2: ['Two ankle stretches', '7hrTiJIqvr4'],
   bandRock: ['Banded ankle rock', '1IzC-6uDqSE'],
-  squatHold: ['Supported squat hold', 'ZYP2WraGcK0'],
-  // B weeks (12/13/2026)
+  gobletHold: ['Goblet squat hold', 'erafWsJ21Xw'],
+  // B weeks
+  barRoll: ['Barbell roll-out', 'nGhc_HOVRqw'],
   bandLat: ['Banded lat stretch', 'oInW21AHHXU'],
   prayer: ['Elevated prayer stretch', 'frGZ1Atk2vw'],
-  wallAngel: ['Wall angel', '2PSxsXqsY6o'],
+  ytw: ['Band Y, T and W', 'TGxxHEivBsk'],
+  dblBall: ['Two balls under the upper back', 'kMr8FkLldKs'],
   doorPec: ['Doorway chest stretch', 'Dmm8_S23I74'],
   needle: ['Thread the needle', 'TSHjwy0IE_g'],
-  crossBody: ['Cross-body stretch', 'XMsBC9-vSDs'],
+  pullApart: V.pullApart,
+  ballShoulder: ['Ball under the back of the shoulder', 'Hks1W_a62Kw'],
   bandRoutine: ['Banded stretch routine', 'kEc41vJdl0c'],
-  passThru: ['PVC pass-through', 'qyEM1zyqoaY'],
-  rollerSlide: ['Foam roller wall slide', 'jrr17yGoA2E'],
+  arnold: V.arnold,
+  quadSmash: ['Barbell quad smash', '7SDrsGZVI_w'],
   wgs: ['World’s greatest stretch', '-CiWQ2IvY34'],
   quadSide: ['Side-lying quad stretch', 'AP7J-foKtPw'],
-  fig4: ['Figure-4 stretch', '20oj5K0ee6k'],
+  lungePulse: V.lungePulse,
+  gluteRoll: ['Glute roll', 'hte5i_qa6UY'],
   rockBack: ['Inner thigh rock-back', 'GGBZknpG5mA'],
+  fig4: ['Figure-4 stretch', '20oj5K0ee6k'],
+  cossackFree: ['Cossack squat', 'sFnwqhbOMu0'],
   cossack: ['Assisted Cossack squat', 'P2rVFn2DfxQ'],
-  ballGlute: ['Ball under the glute', 'FbNdwhWJTlk'],
+  tfl: ['Ball on the front of the hip', 'vAjW1ipmxIE'],
   hipCARs: ['Hip circles on hands and knees', '9hmX3xwrUh0'],
   h9090: ['90/90 stretch', 'BTMYVwRihiU'],
-  lizard: ['Lizard stretch', 'BSjh9I8xMX4'],
+  kb9090: ['90/90 kettlebell flow', 'D2ThOWxGbSI'],
   hamBall: ['Ball under the hamstring', 'wnwB1D-lj1o'],
   lungeHam: ['Lunge to hamstring stretch', 'WSgCZBoPMDo'],
   pike: ['Seated pike stretch', '6JSB2y2lOKM'],
+  bandGM: ['Banded good morning', 'F3LM8_pbw1g'],
+  addRoll: ['Inner thigh roll', 'swGbSruHmL0'],
   toeSquat: ['Toe touch to squat', 'awLc73ajzF8'],
   straddle: ['Standing straddle stretch', 'vWw2ISphDP4'],
-  seatedHam: ['Seated hamstring stretch', 'I-nhmnzTJn0'],
-  footRoll: ['Roller under the foot', 'BZEgqilQ044'],
+  slRdl: V.slRdl,
+  calfRoll: ['Calf roll', 'nZZe9ai7Vvw'],
   calfWall: ['Wall calf stretch', 'y01ri_43G50'],
+  ankleCAR: ['Ankle circles', 'AMTX0Bv6l78'],
+  kotCalf: ['Bent-knee calf raise', '0F347Sbd458'],
+  tibBall: ['Ball on the shin', 'ada_m2eKpKY'],
   shin: ['Kneeling shin stretch', 'IDeiMRF2NWk'],
   toeStretch: ['Kneeling toe stretch', 'h6_fPW2G2rk'],
-  ankleCAR: ['Ankle circles', 'AMTX0Bv6l78'],
+  tibRaise: ['Toe raise', 'nn0avIe473A'],
 };
 
-// Each area has A weeks (1, 3 and 5) and B weeks (2, 4 and 6), each with its own stretches (Kevin, 12/13/2026: "have the
-// mobility work change movements every week. It can alternate between an A week and B week").
+// Each area has A weeks (1, 3 and 5) and B weeks (2, 4 and 6), each with its own moves (Kevin, 12/13/2026: "have the
+// mobility work change movements every week. It can alternate between an A week and B week"). Two areas on the same
+// day come from the same list (A or B) and can land on any pair of its sessions, so no move (by name or demo video)
+// is in two areas' A lists, or two areas' B lists.
 const mobility = {
   shoulders: {
-    label: 'Shoulders and upper back', from: 'Your Fix Shoulder Pain program, stretching only. Changed: a banded stretch replaces voodoo flossing, the ball skips the trap, the Bretzel is 4 minutes, not 6, and the rig rotation stretch is out (it had no video). B weeks: your Banded Stretch Routine video and stretches from your TrueCoach library',
+    label: 'Shoulders and upper back', from: 'Your Fix Shoulder Pain program, now with its strength moves as the load step (Powell raises, dumbbell external rotations, the waiter’s walk and band Y-T-Ws). Changed: a banded stretch replaces voodoo flossing, the Bretzel is 3 minutes, not 6, and the rig rotation stretch (it had no video), the arm circles, the band retractions and the scap pull-ups are out. B weeks: your barbell roll-out and Banded Stretch Routine videos, soft tissue and stretches from your TrueCoach library, and band pull-aparts and the Arnold press from the finishers',
     test: 'Lie on your side with your knees bent and stacked. Open your top arm to the floor behind you. How close does that shoulder get? Check both sides.',
     A: [
-      { name: 'Roll and rotate', min: 8, drills: [
-        { name: 'Barbell roll-out', dose: '1 minute each arm', how: 'Rack a bar at chest height. Rest your forearm on it, then your biceps, then your triceps, and roll slowly.', home: 'Use a foam roller or a ball on a counter.', videos: ['barRoll'], sec: 130 },
-        { name: 'Foam roll your upper back', dose: '1 minute of rolling, then 1 minute of backbends', how: 'Hands behind your head, abs tight. Bend back over the roller, not from your lower back.', home: 'A tightly rolled towel works for the backbends.', videos: ['tRoll', 'tExt'], sec: 130 },
-        { name: 'Side-lying rotations', dose: '2 sets of 10 each side', how: 'Lie on your side with your knees bent and stacked. Open your top arm to the floor behind you and follow it with your eyes.', videos: ['sideRot'], sec: 150 },
+      { name: 'Roll, rotate, raise', min: 9, drills: [
+        { part: 'soft', name: 'Foam roll your upper back', dose: '1 minute', how: 'Lie back with the roller across your upper back and your hands behind your head. Roll slowly up and down between your shoulder blades. Stay off your lower back.', home: 'Lean on a firm ball against a wall.', videos: ['tRoll'], sec: 75 },
+        { part: 'stretch', name: 'Backbends over the roller', dose: '1 minute', how: 'Roller across your upper back, hands behind your head, abs tight. Bend back over it, not from your lower back. After a few reps, move it a little higher.', home: 'A tightly rolled towel works.', videos: ['tExt'], sec: 75 },
+        { part: 'stretch', name: 'Side-lying rotations', dose: '2 sets of 10 each side', how: 'Lie on your side with your knees bent and stacked. Open your top arm to the floor behind you and follow it with your eyes.', videos: ['sideRot'], sec: 150 },
+        { part: 'load', name: 'Powell raises', dose: '2 sets of 10 each arm, light', how: 'Lie on your side, propped on your bottom forearm, with a light dumbbell on the floor in front of you. Keep your top arm straight and raise the weight until your arm points at the ceiling, then take 3 seconds to lower it.', home: 'Use a water bottle or a can of soup.', videos: ['powell'], sec: 185 },
       ] },
-      { name: 'Lats and rotation', min: 8, drills: [
-        { name: 'Foam roll your lats', dose: '1 minute each side', how: 'Lie on your side with the roller just below your armpit and your arm overhead. Roll slowly.', home: 'Use a firm ball against a wall.', videos: ['lats'], sec: 130 },
-        { name: 'Chicken wing', dose: '3 sets of 5 each side', how: 'Kneel and sit back toward your heels, one forearm on the floor and the other hand behind your head. Turn that elbow up to the ceiling, a little further each set.', videos: ['wing'], sec: 150 },
-        { name: 'Banded shoulder stretch', dose: '1 minute each arm', how: 'Loop a band on the rig at waist height, face away and hold it behind your back. Step forward until you feel a gentle stretch.', home: 'Hold a towel behind your back and pull up gently with your top hand.', videos: ['bandIR'], sec: 135 },
+      { name: 'Lats and rotation', min: 10, drills: [
+        { part: 'soft', name: 'Foam roll your lats', dose: '1 minute each side', how: 'Lie on your side with the roller just below your armpit and your arm overhead. Roll slowly.', home: 'Use a firm ball against a wall.', videos: ['lats'], sec: 130 },
+        { part: 'stretch', name: 'Chicken wing', dose: '3 sets of 5 each side', how: 'Kneel and sit back toward your heels, one forearm on the floor and the other hand behind your head. Turn that elbow up to the ceiling, a little further each set.', videos: ['wing'], sec: 150 },
+        { part: 'stretch', name: 'Banded shoulder stretch', dose: '45 seconds each arm', how: 'Loop a band on the rig at waist height, face away and hold it behind your back. Step forward until you feel a gentle stretch.', home: 'Hold a towel behind your back and pull up gently with your top hand.', videos: ['bandIR'], sec: 105 },
+        { part: 'load', name: 'Dumbbell external rotations', dose: '2 sets of 10 each arm, light', how: 'Sit on the floor with one knee up and rest that elbow on it, upper arm level with your shoulder and a light dumbbell in your hand. Keep the elbow still and turn the weight up until your forearm points straight up, then take 3 seconds to lower it.', home: 'Use a water bottle or a can of soup.', videos: ['dbER'], sec: 175 },
       ] },
-      { name: 'Loosen and open', min: 10, drills: [
-        { name: 'Lacrosse ball on the wall', dose: '45 seconds high on your chest and 45 seconds by your shoulder blade, each side', how: 'Just enough pressure that you can still relax into it. Stay off the bone.', home: 'Any firm ball works.', videos: ['ballPec', 'ballTrap'], sec: 195 },
-        { name: 'Bretzel', dose: '2 minutes each side', how: 'Lie on your side. Bring your top knee toward your chest and hold it on the floor with your bottom hand. With your top hand or a towel, hold your bottom foot behind you. Slowly turn your top shoulder back toward the floor.', videos: ['bretzel'], sec: 255 },
-        { name: 'Side-lying arm circles', dose: '2 sets of 5 each side', how: 'Draw a big, slow circle around your head with your top hand. Reach further every rep.', videos: ['circles'], sec: 110 },
+      { name: 'Ball, Bretzel, carry', min: 10, drills: [
+        { part: 'soft', name: 'Lacrosse ball on the wall', dose: '45 seconds high on your chest and 45 seconds by your shoulder blade, each side', how: 'Just enough pressure that you can still relax into it. Stay off the bone.', home: 'Any firm ball works.', videos: ['ballPec', 'ballTrap'], sec: 195 },
+        { part: 'stretch', name: 'Bretzel', dose: '90 seconds each side', how: 'Lie on your side. Bring your top knee toward your chest and hold it on the floor with your bottom hand. With your top hand or a towel, hold your bottom foot behind you. Slowly turn your top shoulder back toward the floor.', videos: ['bretzel'], sec: 200 },
+        { part: 'load', name: 'Waiter’s walk', dose: '2 walks of 30 seconds each arm', how: 'Press a light kettlebell straight overhead and lock your arm, biceps by your ear and ribs down. Walk slowly, then switch arms.', home: 'Hold a full water jug overhead.', videos: ['waiter'], sec: 150 },
       ] },
     ],
     B: [
-      { name: 'Reach overhead', min: 7, drills: [
-        { name: 'Banded lat stretch', dose: '1 minute each arm', how: 'Loop a band on the rig above your head and hold it with one hand. Step back and push your hips back until that arm is overhead and you feel it down your side.', home: 'Hold a door frame or the edge of a counter and push your hips back.', videos: ['bandLat'], sec: 135 },
-        { name: 'Elevated prayer stretch', dose: '3 holds of 30 seconds', how: 'Kneel facing a bench or box with your elbows on it and your hands together behind your head. Sit your hips back and let your chest sink toward the floor.', home: 'Use a sturdy chair (no wheels) or the edge of a couch.', caution: 'Skip this one if your shoulder has ever popped out of place or you’ve had shoulder surgery.', videos: ['prayer'], sec: 110 },
-        { name: 'Wall angels', dose: '2 sets of 10 slow reps', how: 'Stand with your feet a small step from a wall and your back, head and arms against it, elbows bent like a goalpost. Slide your arms up as high as you can while your arms and lower back stay on the wall, then back down.', videos: ['wallAngel'], sec: 120 },
+      { name: 'Reach overhead', min: 10, drills: [
+        { part: 'soft', name: 'Barbell roll-out', dose: '1 minute each arm', how: 'Rack a bar at chest height. Rest your forearm on it, then your biceps, then your triceps, and roll slowly.', home: 'Use a foam roller or a ball on a counter.', videos: ['barRoll'], sec: 130 },
+        { part: 'stretch', name: 'Banded lat stretch', dose: '1 minute each arm', how: 'Loop a band on the rig above your head and hold it with one hand. Step back and push your hips back until that arm is overhead and you feel it down your side.', home: 'Hold a door frame or the edge of a counter and push your hips back.', videos: ['bandLat'], sec: 135 },
+        { part: 'stretch', name: 'Elevated prayer stretch', dose: '3 holds of 30 seconds', how: 'Kneel facing a bench or box with your elbows on it and your hands together behind your head. Sit your hips back and let your chest sink toward the floor.', home: 'Use a sturdy chair (no wheels) or the edge of a couch.', videos: ['prayer'], sec: 110 },
+        { part: 'load', name: 'Band Y-T-Ws', dose: '2 sets of 5 of each letter', how: 'Face a light band anchored at chest height, an end in each hand and your arms straight. Raise your arms up and out into a Y, then straight out to the sides into a T, then bend your elbows and pull them down into a W. Squeeze your shoulder blades back on each one.', home: 'Lie face down and lift your arms into each letter, thumbs up.', videos: ['ytw'], sec: 150 },
       ] },
-      { name: 'Open the chest', min: 8, drills: [
-        { name: 'Doorway chest stretch', dose: '1 minute each side', how: 'Put your hand up high on a rig post or door frame. Step through and turn your chest away until you feel it across your chest. Halfway through, move your hand down to shoulder height, arm straight.', caution: 'Skip this one if your shoulder has ever popped out of place or you’ve had shoulder surgery.', videos: ['doorPec'], sec: 135 },
-        { name: 'Thread the needle', dose: '2 sets of 8 each side', how: 'On hands and knees, slide one arm under your body, palm up, until that shoulder rests on the floor. Pause, then come back up.', videos: ['needle'], sec: 150 },
-        { name: 'Cross-body stretch', dose: '2 holds of 30 seconds each arm', how: 'Bring one arm across your chest and hold it above the elbow with your other hand. Pull it in gently and keep that shoulder down, away from your ear.', videos: ['crossBody'], sec: 140 },
+      { name: 'Open the chest', min: 9, drills: [
+        { part: 'soft', name: 'Two balls under your upper back', dose: '1 minute', how: 'Put two tennis or lacrosse balls in a sock, or tape them together. Lie on your back with your knees bent and the balls at the top of your upper back, one on each side of your spine. Cross your arms over your chest and do small, slow crunches.', videos: ['dblBall'], sec: 90 },
+        { part: 'stretch', name: 'Doorway chest stretch', dose: '1 minute each side', how: 'Put your hand up high on a rig post or door frame. Step through and turn your chest away until you feel it across your chest. Halfway through, move your hand down to shoulder height, arm straight.', videos: ['doorPec'], sec: 135 },
+        { part: 'stretch', name: 'Thread the needle', dose: '2 sets of 8 each side', how: 'On hands and knees, slide one arm under your body, palm up, until that shoulder rests on the floor. Pause, then come back up.', videos: ['needle'], sec: 150 },
+        { part: 'load', name: 'Band pull-aparts', dose: '2 sets of 15', how: 'Hold a light band in front of your chest with straight arms, hands about shoulder-width apart. Pull it apart until it touches your chest, squeezing your shoulder blades together, then let it back slowly.', home: 'No band? Lie face down and lift your arms out to the sides, thumbs up.', videos: ['pullApart'], sec: 100 },
       ] },
-      { name: 'Band and wall', min: 8, drills: [
-        { name: 'Banded stretch routine', dose: 'Follow the video once (about 3½ minutes)', how: 'Loop a band on the rig and follow along: hold the band with your arm overhead or out in front, then step, lunge or push your hips away until you feel the pull. Breathe in each position.', home: 'No band? Hold a door frame and lean away the same way.', caution: 'Skip any position with a hand or elbow behind your head if your shoulder has ever popped out of place or you’ve had shoulder surgery.', videos: ['bandRoutine'], sec: 220 },
-        { name: 'PVC pass-throughs', dose: '2 sets of 10', how: 'Hold a PVC pipe with a wide grip and straight arms. Slowly lift it over your head and behind you, then back. Too tight? Grip wider.', home: 'Use a broomstick, a long towel or a strap.', caution: 'Skip this one if your shoulder has ever popped out of place or you’ve had shoulder surgery.', videos: ['passThru'], sec: 100 },
-        { name: 'Foam roller wall slides', dose: '2 sets of 8', how: 'Face a wall with a foam roller under your forearms. Lean in a little and roll it up the wall as your arms reach overhead, then slowly back down.', home: 'Slide your forearms up the wall without the roller.', videos: ['rollerSlide'], sec: 100 },
+      { name: 'Ball, band, press', min: 9, drills: [
+        { part: 'soft', name: 'Ball under the back of your shoulder', dose: '1 minute each side', how: 'Lie on your back, knees bent, with a lacrosse ball under the back of one shoulder. Put that arm out to the side with the elbow bent, and slowly turn your hand down toward your hips and back up toward your head.', home: 'Any firm ball works.', videos: ['ballShoulder'], sec: 130 },
+        { part: 'stretch', name: 'Banded stretch routine', dose: 'Follow the video once (about 3½ minutes)', how: 'Loop a band on the rig and follow along: hold the band with your arm overhead or out in front, then step, lunge or push your hips away until you feel the pull. Breathe in each position.', home: 'No band? Hold a door frame and lean away the same way.', videos: ['bandRoutine'], sec: 220 },
+        { part: 'load', name: 'Seated Arnold press', dose: '2 sets of 10, light', how: 'Sit tall with a light dumbbell in each hand at your shoulders, palms facing you. Press up as you turn your palms forward, finish with your arms by your ears, then lower slowly the same way.', home: 'Use water bottles or cans of soup.', videos: ['arnold'], sec: 120 },
       ] },
     ],
   },
   hips: {
-    label: 'Hips and quads', from: 'Your Fix Knee Pain program, stretching only. Changed: no voodoo flossing or hip airplanes, the hip flexor ball is 3 minutes, not 6, and Jefferson curls moved to Hamstrings. B weeks: stretches from your TrueCoach library',
+    label: 'Hips and quads', from: 'Your Fix Knee Pain program, now with a load step: its clam shells, and split squats and single-leg glute bridges from the finishers. Changed: no voodoo flossing or hip airplanes, the hip flexor ball is 2 minutes, not 6, the hip openers and banded stretches are 45 seconds a position, the seated hip switches are out, and Jefferson curls, DB RDLs, banded good mornings and single-leg RDLs moved to Hamstrings. B weeks: soft tissue, stretches and a kettlebell 90/90 flow from your TrueCoach library, and goblet lunge pulses from the finishers',
     test: 'Kneel on a pad with one shin up a wall and your other foot flat in front. How tall can you get your chest? Check both sides.',
     A: [
-      { name: 'Roll and open', min: 10, drills: [
-        { name: 'Foam roll your legs', dose: '90 seconds each leg', how: 'Front and outside of the thigh, then the inside, then your glutes.', home: 'Use a rolling pin on your thighs and a firm ball under your glutes.', videos: ['itRoll', 'addRoll', 'gluteRoll'], sec: 190 },
-        { name: '3 hip openers', dose: '1 minute each side in each position', how: 'Position 1: split stance with a straight back leg. Position 2: bottom of a lunge, back knee on a pad. Position 3: couch stretch, knee on the pad, back foot up on a couch or box. Squeeze the back glute in all three.', videos: ['openers'], sec: 390 },
+      { name: 'Roll, open, split squat', min: 10, drills: [
+        { part: 'soft', name: 'Foam roll the front and outside of your thighs', dose: '1 minute each leg', how: 'Lie face down with the roller under your thighs and roll slowly from your hips to just above your knees. Then turn a little onto your side to roll the outside.', home: 'Use a rolling pin.', videos: ['quadRoll', 'itRoll'], sec: 130 },
+        { part: 'stretch', name: '3 hip openers', dose: '45 seconds each side in each position', how: 'Position 1: split stance with a straight back leg. Position 2: bottom of a lunge, back knee on a pad. Position 3: couch stretch, knee on the pad, back foot up on a couch or box. Squeeze the back glute in all three.', videos: ['openers'], sec: 300 },
+        { part: 'load', name: 'Split squats, back foot up', dose: '2 sets of 5 each leg, slow', how: 'Back foot on a bench or box behind you. Hold the rig or a wall with one hand if you need it. Take 3 seconds to lower until your back knee is just above a pad, chest tall, and squeeze your back glute before you stand. Bodyweight, or light dumbbells once it’s easy.', home: 'Put your back foot on a couch, or a sturdy chair against a wall, and hold a counter.', videos: ['splitSquat'], sec: 140 },
       ] },
-      { name: 'Hip flexors and bands', min: 10, drills: [
-        { name: 'Ball on the hip flexor', dose: '90 seconds each side', how: 'Lie face down with a slam ball just inside the front of your hip bone. Breathe and let your weight sink in. A softball is more intense.', home: 'Use a rolled towel or a firm pillow.', caution: 'Skip this one if you’re pregnant, have a hernia, or had a baby or belly surgery in the last year. Stop if you feel tingling or a pulse.', videos: ['psoas'], sec: 195 },
-        { name: 'Banded hip stretches', dose: '1 minute each side in each position', how: 'Follow the video, band high on your thigh. Position 1: hands on the floor, bend and straighten that knee. Position 2: low pigeon. Position 3: one knee down, one arm overhead.', home: 'Same three positions without the band.', videos: ['bandHip'], sec: 395 },
+      { name: 'Hip flexors and bands', min: 11, drills: [
+        { part: 'soft', name: 'Ball on the hip flexor', dose: '1 minute each side', how: 'Lie face down with a slam ball just inside the front of your hip bone. Breathe and let your weight sink in. A softball is more intense. Feel a pulse? Move the ball a little out, toward your hip bone. Tingling? Ease off.', home: 'Use a rolled towel or a firm pillow.', videos: ['psoas'], sec: 135 },
+        { part: 'stretch', name: 'Banded hip stretches', dose: '45 seconds each side in each position', how: 'Follow the video, band high on your thigh. Position 1: hands on the floor, bend and straighten that knee. Position 2: low pigeon. Position 3: one knee down, one arm overhead.', home: 'Same three positions without the band.', videos: ['bandHip'], sec: 300 },
+        { part: 'load', name: 'Single-leg glute bridges', dose: '2 sets of 8 each leg', how: 'Lie on your back with one knee bent, foot flat near your glutes, and your other foot off the floor. Push through that heel to lift your hips, squeeze for 2 seconds at the top, and lower slowly.', videos: ['slBridge'], sec: 180 },
       ] },
       { name: 'Hip rotation', min: 9, drills: [
-        { name: 'Seated hip switches', dose: '2 sets of 45 seconds', how: 'Sit with your feet wide and your hands behind you, and drop both knees from side to side. Too easy? Take your hands off the floor.', caution: 'Skip this one if you’ve had a hip replacement.', videos: ['hipIR'], sec: 120 },
-        { name: 'Elevated pigeon', dose: '2 sets of 30 seconds each side', how: 'Rest one shin across a bench or box in front of you, get your chest tall, then lean forward from your hips.', home: 'Use a couch or the edge of a bed.', videos: ['pigeon'], sec: 160 },
-        { name: 'Banded hip rotation stretch', dose: '1 minute each side', how: 'Follow the video: on hands and knees with the band high on one thigh, brace that foot out to the side against the rig and lean your hips toward it.', home: 'Same position without the band, foot against a wall.', caution: 'Skip this one if you’ve had a hip replacement.', videos: ['bandHipIR'], sec: 160 },
+        { part: 'soft', name: 'Ball under your glute', dose: '1 minute each side', how: 'Sit with a lacrosse ball under one glute and cross that ankle over your other knee. Lean into that side and roll slowly, stopping on the tight spots.', home: 'Any firm ball works.', videos: ['ballGlute'], sec: 130 },
+        { part: 'stretch', name: 'Elevated pigeon', dose: '2 sets of 30 seconds each side', how: 'Rest one shin across a bench or box in front of you, get your chest tall, then lean forward from your hips.', home: 'Use a couch or the edge of a bed.', videos: ['pigeon'], sec: 160 },
+        { part: 'stretch', name: 'Banded hip rotation stretch', dose: '45 seconds each side', how: 'Follow the video: on hands and knees with the band high on one thigh, brace that foot out to the side against the rig and lean your hips toward it.', home: 'Same position without the band, foot against a wall.', videos: ['bandHipIR'], sec: 115 },
+        { part: 'load', name: 'Seated banded clamshells', dose: '2 sets of 15', how: 'Sit on the floor with your knees bent, feet together and a mini band just above your knees. Push your knees apart against the band, pause, then let them come back slowly.', home: 'No band? Push your knees out against your hands for 5 seconds at a time.', videos: ['clams'], sec: 100 },
       ] },
     ],
     B: [
-      { name: 'Lunge and quads', min: 8, drills: [
-        { name: 'World’s greatest stretch', dose: '5 slow reps each side', how: 'Step into a long lunge with both hands on the floor inside your front foot. Sink your hips, then turn toward your front knee and reach the arm on that side up to the ceiling, eyes on your hand. Hand back down and repeat. Floor too far? Put your back knee down, or your hands on a box.', videos: ['wgs'], sec: 150 },
-        { name: 'Side-lying quad stretch', dose: '1 minute each side', how: 'Lie on your side and hold your top ankle. Pull that heel toward your glute with your knees together, then squeeze your glute to feel it in the front of your hip.', home: 'Can’t reach your ankle? Loop a towel or strap around it.', videos: ['quadSide'], sec: 135 },
-        { name: 'Figure-4 stretch', dose: '1 minute each side', how: 'Lie on your back and cross one ankle over your other knee. Hold behind that other thigh and pull it toward your chest.', videos: ['fig4'], sec: 135 },
+      { name: 'Lunge and quads', min: 9, drills: [
+        { part: 'soft', name: 'Barbell quad smash', dose: '1 minute each leg', how: 'Sit on the floor with your legs straight and slowly roll an empty barbell up and down the front of one thigh, pressing down with your hands. Pause on the tight spots.', home: 'Use a rolling pin.', videos: ['quadSmash'], sec: 130 },
+        { part: 'stretch', name: 'World’s greatest stretch', dose: '4 slow reps each side', how: 'Step into a long lunge with both hands on the floor inside your front foot. Sink your hips, then turn toward your front knee and reach the arm on that side up to the ceiling, eyes on your hand. Hand back down and repeat. Floor too far? Put your back knee down, or your hands on a box.', videos: ['wgs'], sec: 120 },
+        { part: 'stretch', name: 'Side-lying quad stretch', dose: '45 seconds each side', how: 'Lie on your side and hold your top ankle. Pull that heel toward your glute with your knees together, then squeeze your glute to feel it in the front of your hip.', home: 'Can’t reach your ankle? Loop a towel or strap around it.', videos: ['quadSide'], sec: 105 },
+        { part: 'load', name: 'Goblet lunge pulses', dose: '2 sets of 10 each leg', how: 'Hold a light dumbbell or kettlebell at your chest. Step into a long lunge, lower until your back knee is just above the floor, and pulse up and down a few inches. Chest tall, back glute squeezed.', home: 'Hold a loaded backpack, or no weight.', videos: ['lungePulse'], sec: 150 },
       ] },
-      { name: 'Groin and glutes', min: 8, drills: [
-        { name: 'Inner thigh rock-backs', dose: '2 sets of 10 each side', how: 'On hands and knees, straighten one leg out to the side with that foot flat. Rock your hips back toward your heels, then forward again, a little further each rep.', videos: ['rockBack'], sec: 150 },
-        { name: 'Assisted Cossack squats', dose: '2 sets of 5 each side', how: 'Hold the rig with your feet wide. Sit down toward one heel, keeping it flat, while your other leg stays straight with its toes up. Push back to the middle and switch.', home: 'Hold a counter or a door frame.', videos: ['cossack'], sec: 150 },
-        { name: 'Ball under your glute', dose: '1 minute each side', how: 'Sit with a lacrosse ball under one glute and cross that ankle over your other knee. Lean into that side and roll slowly, stopping on the tight spots.', home: 'Any firm ball works.', videos: ['ballGlute'], sec: 130 },
+      { name: 'Glutes and groin', min: 9, drills: [
+        { part: 'soft', name: 'Foam roll your glutes', dose: '1 minute each side', how: 'Sit on the roller and lean onto one glute. Roll slowly and stop on the tight spots. For more, cross that ankle over your other knee.', home: 'Use a firm ball.', videos: ['gluteRoll'], sec: 130 },
+        { part: 'stretch', name: 'Inner thigh rock-backs', dose: '2 sets of 8 each side', how: 'On hands and knees, straighten one leg out to the side with that foot flat. Rock your hips back toward your heels, then forward again, a little further each rep.', videos: ['rockBack'], sec: 120 },
+        { part: 'stretch', name: 'Figure-4 stretch', dose: '45 seconds each side', how: 'Lie on your back and cross one ankle over your other knee. Hold behind that other thigh and pull it toward your chest.', videos: ['fig4'], sec: 105 },
+        { part: 'load', name: 'Cossack squats', dose: '2 sets of 5 each side', how: 'Feet wide, toes turned out a little. Sit down toward one heel, keeping it flat, while your other leg stays straight with its toes up. Push back to the middle and switch. Hold the rig if you need help, or a light kettlebell at your chest once it’s easy.', home: 'Hold a counter or a door frame, or a loaded backpack at your chest.', videos: ['cossackFree', 'cossack'], sec: 150 },
       ] },
-      { name: 'Circles and holds', min: 8, drills: [
-        { name: 'Hip circles on hands and knees', dose: '5 slow circles each way, each side', how: 'On hands and knees, lift one knee and draw the biggest, slowest circle you can with it. Keep your back and the rest of your body still, then go the other way.', caution: 'Skip this one if you’ve had a hip replacement.', videos: ['hipCARs'], sec: 150 },
-        { name: '90/90 stretch', dose: '1 minute each side', how: 'Sit with your front leg bent at 90 degrees in front of you and your back leg bent at 90 degrees behind you. Sit tall, then lean your chest forward over your front shin.', caution: 'Skip this one if you’ve had a hip replacement.', videos: ['h9090'], sec: 135 },
-        { name: 'Lizard stretch', dose: '1 minute each side', how: 'From a lunge, put both hands on the floor inside your front foot, back knee down on a pad. Let your hips sink and breathe. Floor too far? Put your hands on a box.', videos: ['lizard'], sec: 135 },
+      { name: 'Circles and 90/90', min: 9, drills: [
+        { part: 'soft', name: 'Ball on the front of your hip', dose: '1 minute each side', how: 'Lean on a wall with a lacrosse ball between the wall and the front corner of your hip, just below the bony point. Make small circles and stop on the tight spots.', home: 'Any firm ball works.', videos: ['tfl'], sec: 130 },
+        { part: 'stretch', name: 'Hip circles on hands and knees', dose: '3 slow circles each way, each side', how: 'On hands and knees, lift one knee and draw the biggest, slowest circle you can with it. Keep your back and the rest of your body still, then go the other way.', videos: ['hipCARs'], sec: 100 },
+        { part: 'stretch', name: '90/90 stretch', dose: '45 seconds each side', how: 'Sit with your front leg bent at 90 degrees in front of you and your back leg bent at 90 degrees behind you. Sit tall, then lean your chest forward over your front shin.', videos: ['h9090'], sec: 105 },
+        { part: 'load', name: '90/90 kettlebell flow', dose: '2 sets of 6 switches', how: 'Sit in the 90/90 position, chest tall, holding a light kettlebell at your chest. Turn both knees to the other side to switch, then lift your hips up toward kneeling and sit back down. Follow the video, slow and smooth.', home: 'Hold a loaded backpack or a full water jug.', videos: ['kb9090'], sec: 150 },
       ] },
     ],
   },
   hamstrings: {
-    label: 'Hamstrings', from: 'New: built from stretches in your TrueCoach library and your own banded hip video. B weeks: other stretches from the same library',
+    label: 'Hamstrings', from: 'New: soft tissue and stretches from your TrueCoach library, with load moves from your Fix Knee Pain program (Jefferson curls, DB RDLs, banded good mornings and single-leg RDLs). Your banded hip video stays in Hips, so a hips + hamstrings day doesn’t do the same floss twice. B weeks: other moves from the same library',
     test: 'Lie on your back and lift one leg with the knee straight. How close to straight up does it get? Check both sides.',
     A: [
-      { name: 'Walk, stretch, curl', min: 9, drills: [
-        { name: 'Elephant walks', dose: '2 sets of 20 steps', how: 'Hands on the floor or a low box. Straighten one knee, then the other.', videos: ['elephant'], sec: 110 },
-        { name: 'Lying hamstring stretch', dose: '2 minutes each leg', how: 'Lie on your back with a band or strap around one foot. Pull that leg up and slowly straighten the knee.', home: 'A belt or towel works.', videos: ['lyingHam'], sec: 255 },
-        { name: 'Jefferson curls', dose: '2 sets of 6 to 8 slow reps', how: 'Stand on the floor with straight knees and little or no weight. Roll down for 3 seconds, one bone at a time, then take 3 seconds to roll back up.', caution: 'Skip this one if you have back pain, a past disc injury or osteoporosis.', videos: ['jeff'], sec: 150 },
+      { name: 'Roll, stretch, curl', min: 10, drills: [
+        { part: 'soft', name: 'Foam roll your hamstrings', dose: '1 minute each leg', how: 'Sit on the roller and roll slowly from your glutes to just above the knee.', home: 'Use a rolling pin, or a firm ball on a hard chair.', videos: ['hamRoll'], sec: 125 },
+        { part: 'stretch', name: 'Elephant walks', dose: '2 sets of 20 steps', how: 'Hands on the floor or a low box. Straighten one knee, then the other.', videos: ['elephant'], sec: 110 },
+        { part: 'stretch', name: 'Lying hamstring stretch', dose: '1 minute each leg', how: 'Lie on your back with a band or strap around one foot. Pull that leg up and slowly straighten the knee.', home: 'A belt or towel works.', videos: ['lyingHam'], sec: 135 },
+        { part: 'load', name: 'Jefferson curls', dose: '2 sets of 6 to 8 slow reps, light', how: 'Stand on the floor, not on a box, with straight knees, holding nothing or a 5 or 10 lb plate. Roll down for 3 seconds, one bone at a time, then take 3 seconds to roll back up. Range over weight: go only as low as you can control. Feels easy? Go a little lower or slower, and keep it to 10 lb or less.', home: 'Hold a heavy book, or nothing.', videos: ['jeff'], sec: 150 },
       ] },
-      { name: 'Roll, floss, hold', min: 9, drills: [
-        { name: 'Foam roll your hamstrings', dose: '1 minute each leg', how: 'Sit on the roller and roll slowly from your glutes to just above the knee.', home: 'Use a rolling pin, or a firm ball on a hard chair.', videos: ['hamRoll'], sec: 125 },
-        { name: 'Banded hamstring floss', dose: '1 minute each leg', how: 'Band high on your thigh, pulling behind you. Fold forward with your hands on the floor or a box, then slowly bend and straighten that knee.', home: 'Do it without the band, hands on a counter.', videos: ['bandHip'], sec: 145 },
-        { name: 'Doorway stretch', dose: '2 minutes each leg', how: 'Lie beside a post or door frame with one heel up on it and the other leg flat. Scoot closer as it eases.', videos: ['door'], sec: 260 },
+      { name: 'Smash, stretch, hinge', min: 10, drills: [
+        { part: 'soft', name: 'Barbell hamstring smash', dose: '1 minute each leg', how: 'Rack a bar at about hip height. Stand between the uprights and sit the back of one thigh on the bar, never out past the hooks, hands on the bar. Slowly bend and straighten that knee, then shift to a new spot.', home: 'Sit on a hard chair with a firm ball under your hamstring.', videos: ['hamBar'], sec: 130 },
+        { part: 'stretch', name: 'Seated hamstring stretch', dose: '1 minute each leg', how: 'Sit on the edge of a box with one leg straight out in front, heel down and toes up. Sit tall and lean forward from your hips until you feel it.', home: 'Sit on the edge of a chair.', videos: ['seatedHam'], sec: 135 },
+        { part: 'stretch', name: 'Doorway stretch', dose: '1 minute each leg', how: 'Lie beside a post or door frame with one heel up on it and the other leg flat. Scoot closer as it eases.', videos: ['door'], sec: 135 },
+        { part: 'load', name: 'Dumbbell Romanian deadlifts', dose: '2 sets of 10, slow', how: 'Hold light dumbbells in front of your thighs. Soften your knees and push your hips back, sliding the weights down your legs with a flat back until you feel your hamstrings, then stand tall. Take 3 seconds on the way down.', home: 'Hold a loaded backpack or water jugs.', videos: ['dbRdl'], sec: 120 },
       ] },
     ],
     B: [
-      { name: 'Ball, lunge, pike', min: 7, drills: [
-        { name: 'Ball under your hamstring', dose: '1 minute each leg', how: 'Sit on a box with a lacrosse ball under one hamstring. Slowly straighten and bend that knee, then move the ball and repeat. Keep it above the back of your knee.', home: 'Sit on a hard chair.', videos: ['hamBall'], sec: 130 },
-        { name: 'Lunge to hamstring stretch', dose: '2 sets of 6 each side', how: 'Step into a lunge with your hands on the floor. Shift your hips back and straighten your front leg until you feel your hamstring, then bend back into the lunge. Floor too far? Put your back knee down on a pad, or your hands on a box.', videos: ['lungeHam'], sec: 150 },
-        { name: 'Seated pike stretch', dose: '2 holds of 45 seconds', how: 'Sit with your legs straight out together, toes up. Sit tall, then lean forward from your hips and reach toward your toes.', videos: ['pike'], sec: 110 },
+      { name: 'Ball, lunge, good morning', min: 9, drills: [
+        { part: 'soft', name: 'Ball under your hamstring', dose: '1 minute each leg', how: 'Sit on a box with a lacrosse ball under one hamstring. Slowly straighten and bend that knee, then move the ball and repeat. Keep it above the back of your knee.', home: 'Sit on a hard chair.', videos: ['hamBall'], sec: 130 },
+        { part: 'stretch', name: 'Lunge to hamstring stretch', dose: '2 sets of 6 each side', how: 'Step into a lunge with your hands on the floor. Shift your hips back and straighten your front leg until you feel your hamstring, then bend back into the lunge. Floor too far? Put your back knee down on a pad, or your hands on a box.', videos: ['lungeHam'], sec: 150 },
+        { part: 'stretch', name: 'Seated pike stretch', dose: '2 holds of 45 seconds', how: 'Sit with your legs straight out together, toes up. Sit tall, then lean forward from your hips and reach toward your toes.', videos: ['pike'], sec: 110 },
+        { part: 'load', name: 'Banded good mornings', dose: '2 sets of 12', how: 'Stand on a band with your feet hip-width and loop the other end behind your neck, across your upper back. Soften your knees and push your hips back with a flat back until you feel your hamstrings, then drive your hips forward to stand tall.', home: 'No band? Hands behind your head, same move.', videos: ['bandGM'], sec: 110 },
       ] },
-      { name: 'Fold and straddle', min: 7, drills: [
-        { name: 'Toe touch to squat', dose: '2 sets of 8', how: 'Stand with your feet hip-width and hold your toes, bending your knees as much as you need. Drop into a squat, then lift your hips and straighten your legs as far as you can while you still hold on.', caution: 'Skip this one if you have back pain, a past disc injury or osteoporosis.', videos: ['toeSquat'], sec: 110 },
-        { name: 'Standing straddle stretch', dose: '2 holds of 45 seconds', how: 'Stand with your feet wide and your toes forward. Push your hips back, lean forward with a long back and reach your hands toward the floor. Breathe, and come up slowly.', videos: ['straddle'], sec: 120 },
-        { name: 'Seated hamstring stretch', dose: '1 minute each leg', how: 'Sit on the edge of a box with one leg straight out in front, heel down and toes up. Sit tall and lean forward from your hips until you feel it.', home: 'Sit on the edge of a chair.', videos: ['seatedHam'], sec: 135 },
+      { name: 'Roll, fold, straddle', min: 10, drills: [
+        { part: 'soft', name: 'Foam roll your inner thighs', dose: '1 minute each leg', how: 'Lie face down and bring one knee out to the side with the inside of that thigh on the roller. Roll slowly from above your knee toward your groin.', home: 'Use a rolling pin.', videos: ['addRoll'], sec: 130 },
+        { part: 'stretch', name: 'Toe touch to squat', dose: '2 sets of 8', how: 'Stand with your feet hip-width and hold your toes, bending your knees as much as you need. Drop into a squat, then lift your hips and straighten your legs as far as you can while you still hold on.', videos: ['toeSquat'], sec: 110 },
+        { part: 'stretch', name: 'Standing straddle stretch', dose: '2 holds of 45 seconds', how: 'Stand with your feet wide and your toes forward. Push your hips back, lean forward with a long back and reach your hands toward the floor. Breathe, and come up slowly.', videos: ['straddle'], sec: 120 },
+        { part: 'load', name: 'Single-leg Romanian deadlifts', dose: '2 sets of 6 each leg, slow', how: 'Hold a light dumbbell in the hand opposite your standing leg. Soften that knee and reach the weight toward the floor as your other leg goes straight back, hips square, until you feel your hamstring. Stand back up slowly. Hold the rig with your free hand if you need it.', home: 'One hand on a wall, holding a water jug or nothing.', videos: ['slRdl'], sec: 150 },
       ] },
     ],
   },
   ankles: {
-    label: 'Ankles and calves', from: 'New: built from your own banded ankle video and your TrueCoach library. B weeks: other stretches from your TrueCoach library',
+    label: 'Ankles and calves', from: 'New: your own banded ankle video and moves from your TrueCoach library, with calf raises, a goblet squat hold and toe raises as the load step. B weeks: other moves from your TrueCoach library',
     test: 'Face a wall and touch one knee to it with that heel down. How far from the wall can your toes be? Check both sides.',
     A: [
-      { name: 'Smash and stretch', min: 8, drills: [
-        { name: 'Calf smash', dose: '1 minute each leg', how: 'Sit with a lacrosse ball under your calf. Roll slowly and stop on the tight spots.', home: 'A foam roller or any firm ball works.', videos: ['calf'], sec: 130 },
-        { name: 'Banded ankle stretch', dose: '90 seconds each side', how: 'Put a low band around the front of your ankle and step away from the rig. Squat, or kneel on your other knee, and push the knee of the banded leg over your toes, heel down.', home: 'Do it without the band.', videos: ['bandAnkle'], sec: 215 },
-        { name: 'Weighted ankle stretch', dose: '1 minute each side', how: 'In a deep squat, rest a light plate on one knee and lean it forward, heel down. Can’t squat that low? Kneel on your other knee.', home: 'Use a loaded backpack, or lean on your knee with your elbows.', videos: ['ankle2'], sec: 135 },
+      { name: 'Smash, stretch, raise', min: 9, drills: [
+        { part: 'soft', name: 'Calf smash', dose: '1 minute each leg', how: 'Sit with a lacrosse ball under your calf. Roll slowly and stop on the tight spots.', home: 'A foam roller or any firm ball works.', videos: ['calf'], sec: 130 },
+        { part: 'stretch', name: 'Banded ankle stretch', dose: '90 seconds each side', how: 'Put a low band around the front of your ankle and step away from the rig. Squat, or kneel on your other knee, and push the knee of the banded leg over your toes, heel down.', home: 'Do it without the band.', videos: ['bandAnkle'], sec: 215 },
+        { part: 'load', name: 'Calf raises on a plate', dose: '2 sets of 12, slow', how: 'Stand with the balls of your feet on a plate and your heels hanging off, holding the rig for balance. Rise all the way onto your toes, then take 3 seconds to lower your heels as far as they go.', home: 'Use the edge of a stair, holding the rail.', videos: ['calfRaise'], sec: 130 },
       ] },
-      { name: 'Rock and sit', min: 8, drills: [
-        { name: 'Toes-up ankle stretch', dose: '1 minute each side', how: 'Kneel on one knee with your front toes up on a small plate. Push that front knee over your toes for 30 seconds. Then stand, toes still up and heel down, and lean forward with that leg straight for 30.', home: 'Use a thick book.', videos: ['ankle2'], sec: 135 },
-        { name: 'Banded ankle rocks', dose: '1 minute each side', how: 'Same kneeling position, now with your front foot flat and a low band around the front of that ankle, pulling back. Rock your knee forward and back, heel down.', home: 'Do it without the band.', videos: ['bandRock'], sec: 155 },
-        { name: 'Supported squat hold', dose: '2 holds of 1 minute', how: 'Hold the rig, sit into your deepest squat with your heels down, and shift gently side to side.', home: 'Hold a door frame or a counter.', videos: ['squatHold'], sec: 150 },
+      { name: 'Foot, rock, squat', min: 9, drills: [
+        { part: 'soft', name: 'Roll the bottom of your foot', dose: '1 minute each foot', how: 'Stand and roll one foot slowly over a foam roller or lacrosse ball, heel to toes. Hold the rig for balance and press down as much as feels good.', home: 'A tennis ball or a water bottle works. Hold a counter, or sit.', videos: ['footRoll'], sec: 130 },
+        { part: 'stretch', name: 'Toes-up ankle stretch', dose: '1 minute each side', how: 'Kneel on one knee with your front toes up on a small plate. Push that front knee over your toes for 30 seconds. Then stand, toes still up and heel down, and lean forward with that leg straight for 30.', home: 'Use a thick book.', videos: ['ankle2'], sec: 135 },
+        { part: 'stretch', name: 'Banded ankle rocks', dose: '45 seconds each side', how: 'Same kneeling position, now with your front foot flat and a low band around the front of that ankle, pulling back. Rock your knee forward and back, heel down.', home: 'Do it without the band.', videos: ['bandRock'], sec: 115 },
+        { part: 'load', name: 'Goblet squat hold', dose: '2 holds of 45 seconds', how: 'Hold a light kettlebell at your chest and sit into your deepest squat, heels down. Use your elbows to nudge your knees out over your toes, and shift slowly side to side.', home: 'Hold a loaded backpack or a full water jug.', videos: ['gobletHold'], sec: 120 },
       ] },
     ],
     B: [
-      { name: 'Foot and calf', min: 7, drills: [
-        { name: 'Roll the bottom of your foot', dose: '1 minute each foot', how: 'Stand and roll one foot slowly over a foam roller or lacrosse ball, heel to toes. Hold the rig for balance and press down as much as feels good.', home: 'A tennis ball or a water bottle works. Hold a counter, or sit.', videos: ['footRoll'], sec: 130 },
-        { name: 'Wall calf stretch', dose: '2 rounds each side: 30 seconds knee straight, then 30 seconds knee bent', how: 'Hands on a wall, one foot back with that heel down and toes forward. Keep the back knee straight and lean in. Then bend that knee a little, heel still down, to feel it lower in the calf.', videos: ['calfWall'], sec: 260 },
+      { name: 'Calf and circles', min: 10, drills: [
+        { part: 'soft', name: 'Foam roll your calves', dose: '1 minute each leg', how: 'Sit with the roller under one calf and your other foot on the floor. Roll slowly from your ankle to just below your knee, turning your leg in and out. For more pressure, stack your other leg on top.', home: 'Use a rolling pin.', videos: ['calfRoll'], sec: 130 },
+        { part: 'stretch', name: 'Wall calf stretch', dose: '30 seconds knee straight, then 30 seconds knee bent, each side', how: 'Hands on a wall, one foot back with that heel down and toes forward. Keep the back knee straight and lean in. Then bend that knee a little, heel still down, to feel it lower in the calf.', videos: ['calfWall'], sec: 140 },
+        { part: 'stretch', name: 'Ankle circles', dose: '5 slow circles each way, each foot', how: 'Sit and hold your shin still. Draw the biggest, slowest circle you can with your toes, then go the other way.', videos: ['ankleCAR'], sec: 110 },
+        { part: 'load', name: 'Bent-knee calf raises', dose: '2 sets of 10 each leg', how: 'Stand on one foot, holding the rig, and bend that knee so it’s forward over your toes. Keep it bent as you rise onto your toes, then take 3 seconds to lower.', home: 'Hold a counter or a wall.', videos: ['kotCalf'], sec: 175 },
       ] },
-      { name: 'Shins and toes', min: 6, drills: [
-        { name: 'Kneeling shin stretch', dose: '3 holds of 30 seconds', how: 'Kneel with the tops of your feet flat on the floor and sit back on your heels. Lean back on your hands to feel more down the front of your shins.', caution: 'Kneeling hurts your knees? Stand instead, holding the rig or a wall: put the tops of your toes on the floor behind you, foot pointed, and gently press that ankle toward the floor. Then the other foot.', videos: ['shin'], sec: 110 },
-        { name: 'Kneeling toe stretch', dose: '3 holds of 30 seconds', how: 'Kneel with your toes tucked under and sit back toward your heels. Too much? Take some weight in your hands.', caution: 'Kneeling hurts your knees? Stand instead: step one foot back onto the ball of your foot, toes bent back and heel up, and gently bend that knee toward the floor. Then the other foot.', videos: ['toeStretch'], sec: 110 },
-        { name: 'Ankle circles', dose: '5 slow circles each way, each foot', how: 'Sit and hold your shin still. Draw the biggest, slowest circle you can with your toes, then go the other way.', videos: ['ankleCAR'], sec: 110 },
+      { name: 'Shins and toes', min: 9, drills: [
+        { part: 'soft', name: 'Ball on your shin', dose: '1 minute each leg', how: 'On hands and knees, put a lacrosse ball under one shin, just to the outside of the bone. Shift some weight onto it and roll slowly from below your knee toward your ankle. Or sit on a box, cross that ankle over your other knee and roll the ball down the outside of your shin with your hand.', home: 'Any firm ball works.', videos: ['tibBall'], sec: 130 },
+        { part: 'stretch', name: 'Kneeling shin stretch', dose: '3 holds of 30 seconds', how: 'Kneel with the tops of your feet flat on the floor and sit back on your heels. Lean back on your hands to feel more down the front of your shins. Kneeling hurts your knees? Stand instead, holding the rig or a wall: put the tops of your toes on the floor behind you, foot pointed, and gently press that ankle toward the floor for 45 seconds. Then the other foot.', videos: ['shin'], sec: 110 },
+        { part: 'stretch', name: 'Kneeling toe stretch', dose: '3 holds of 30 seconds', how: 'Kneel with your toes tucked under and sit back toward your heels. Too much? Take some weight in your hands. Kneeling hurts your knees? Stand instead, holding the rig or a wall: step one foot back onto the ball of your foot, toes bent back and heel up, and gently bend that knee toward the floor for 45 seconds. Then the other foot.', videos: ['toeStretch'], sec: 110 },
+        { part: 'load', name: 'Toe raises', dose: '2 sets of 15', how: 'Stand tall, or lean your back on a wall with your heels a foot out. Keep your heels down and lift your toes as high as you can, then lower them slowly.', videos: ['tibRaise'], sec: 100 },
       ] },
     ],
   },
 };
 
-// One line that changes every two weeks (an A week, then a B week), so the stretches keep moving forward.
+// One line that changes every two weeks (an A week, then a B week), so the work keeps moving forward.
 const focus = {
-  1: 'Learn the positions. Stretch to about 5 out of 10 and breathe slowly.',
-  2: 'Learn the positions. Stretch to about 5 out of 10 and breathe slowly.',
-  3: 'On any stretch you hold, gently tense the muscle you’re stretching for 5 seconds, relax, then ease a little deeper. Do that 2 or 3 times.',
-  4: 'On any stretch you hold, gently tense the muscle you’re stretching for 5 seconds, relax, then ease a little deeper. Do that 2 or 3 times.',
+  1: 'Three steps each time: loosen the tissue, stretch into a new position, then use that position under a light load. Stretch to about 5 out of 10 and breathe slowly.',
+  2: 'Three steps each time: loosen the tissue, stretch into a new position, then use that position under a light load. Stretch to about 5 out of 10 and breathe slowly.',
+  3: 'On any stretch you hold, gently tense the muscle you’re stretching for 5 seconds, relax, then ease a little deeper. Do that 2 or 3 times. Load step feels easy? Add a little weight, use a stronger band or go slower.',
+  4: 'On any stretch you hold, gently tense the muscle you’re stretching for 5 seconds, relax, then ease a little deeper. Do that 2 or 3 times. Load step feels easy? Add a little weight, use a stronger band or go slower.',
   5: 'On any stretch you hold, spend the last 15 seconds moving slowly in and out of your deepest comfortable position.',
   6: 'On any stretch you hold, spend the last 15 seconds moving slowly in and out of your deepest comfortable position.',
 };

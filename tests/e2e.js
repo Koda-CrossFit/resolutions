@@ -221,7 +221,7 @@ const stayLocal = (route) => {
   // (1.9.0) Finishers and mobility say how many days a week, and the last row is up to three habits of their own.
   check('habits page wording: Koda Workout first, Skill work, finisher and mobility days, your own habits',
     /Koda Workout, Run, Bike/.test(trackText) && /Skill work/.test(trackText) && !/CF skill/i.test(trackText) && /Quick 10 to 15 minute workouts, 1 to 3 days a week/.test(trackText) &&
-    /About 10 minutes of stretching, 2 or 3 days a week/.test(trackText) && /Your own habits/.test(trackText) && /Anything else you want to track\. Add up to 3\./.test(trackText) &&
+    /Soft tissue, stretch, then load: about 10 minutes, 2 or 3 days a week/.test(trackText) && /Your own habits/.test(trackText) && /Anything else you want to track\. Add up to 3\./.test(trackText) &&
     !/Focused improvement in one area/.test(trackText) && /Daily protein minimum/.test(trackText) && /Cold plunge, sauna/.test(trackText), trackText.replace(/\s+/g, ' ').slice(0, 300));
   const fatLoss = await habitsOn(page);
   check('Fat Loss starts on its recommended habits: nutrition, workout, sleep, protein and Other "8,000+ steps", each marked Recommended',
@@ -3582,7 +3582,7 @@ const stayLocal = (route) => {
     const shown = (e) => !!e.offsetParent;
     const buttons = Array.from(document.querySelectorAll('.pick-btn, .own-x, .own-add, .idea-chips .chip, .wo-btn, .wo-place button, .wo-videos a, .pick-days .btn')).filter(shown)
       .filter((b) => b.getBoundingClientRect().height < 44).map((b) => b.className + ' ' + Math.round(b.getBoundingClientRect().height) + 'px');
-    const words = Array.from(document.querySelectorAll('.pick-label, .pick-btn, .pick-line, .health-line, .own-same, .pick-days p, .save-state.is-changed, .wo-note, .wo-format, .wo-small, .wo-moves li, .wo-line, .wo-session, .wo-dose, .wo-videos a, .wo-area h4, .wo-drill h5')).filter(shown)
+    const words = Array.from(document.querySelectorAll('.pick-label, .pick-btn, .pick-line, .health-line, .own-same, .pick-days p, .save-state.is-changed, .wo-note, .wo-format, .wo-small, .wo-moves li, .wo-line, .wo-session, .wo-dose, .wo-videos a, .wo-area h4, .wo-drill h5, .wo-part')).filter(shown)
       .filter((e) => parseFloat(getComputedStyle(e).fontSize) < 13).map((e) => e.className + ' ' + getComputedStyle(e).fontSize);
     return buttons.concat(words);
   });
@@ -3603,7 +3603,7 @@ const stayLocal = (route) => {
       button: open ? open.textContent.trim() : load ? load.textContent.trim() : '', expanded: open ? open.getAttribute('aria-expanded') : null,
       buttonH: open ? Math.round(open.getBoundingClientRect().height) : 0, open: !!wo, place: place ? place.textContent : '',
       notes: all('.wo-note'), small: all('.wo-small'), format: all('.wo-format').join(''), moves: all('.wo-moves li'), rest: all('.wo-moves li.is-rest'),
-      lines: all('.wo-line'), areas: all('.wo-area h4'), sessions: all('.wo-session'), drills: all('.wo-drill h5'),
+      lines: all('.wo-line'), areas: all('.wo-area h4'), sessions: all('.wo-session'), drills: all('.wo-drill h5'), parts: all('.wo-part'),
       videos: wo ? Array.from(wo.querySelectorAll('.wo-videos a')).map((a) => [a.textContent.replace(/^Video: /, ''), a.getAttribute('href'), a.getAttribute('target')]) : [],
       order: wo ? Array.from(wo.children).map((e) => e.classList[0] || e.tagName.toLowerCase()) : [],
     };
@@ -3638,7 +3638,7 @@ const stayLocal = (route) => {
     '<p class="wo-note" data-ink="note">Do your tester first.</p><p class="wo-format" data-ink="format">Every 3:00 for 5 rounds</p><p class="wo-small" data-ink="small line">Warm up first.</p>' +
     '<ul class="wo-moves"><li data-ink="move">8–10 heavy dumbbell bench presses</li><li class="is-rest" data-ink="rest">Rest until the next round</li></ul>' +
     '<p class="wo-line" data-ink="how line"><b>How:</b> Pick weights.</p><div class="wo-videos"><a href="#" data-ink="video link">Bench press</a></div>' +
-    '<section class="wo-area"><h4 data-ink="area name">Hips and quads</h4><p class="wo-session" data-ink="session">Roll and open · 10 min</p><div class="wo-drill"><h5 data-ink="drill">Foam roll</h5>' +
+    '<section class="wo-area"><h4 data-ink="area name">Hips and quads</h4><p class="wo-session" data-ink="session">Roll and open · 10 min</p><div class="wo-drill"><p class="wo-part" data-ink="step">1 · Soft tissue</p><h5 data-ink="drill">Foam roll</h5>' +
     '<p class="wo-dose" data-ink="dose">90 seconds each leg</p><p class="wo-line wo-caution"><span data-ink="caution">Ease off if it pinches.</span></p></div></section></div></div></li></ul></section>';
   for (const scheme of ['light', 'dark']) {
     const cc = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: scheme });
@@ -3903,10 +3903,10 @@ const stayLocal = (route) => {
     cards[who] = await cardOn(p42);
   }
   await p42.screenshot({ path: path.join(OUT, 'picks-06-pick-your-days.png') });
-  // (Review 12/11/2026: "stretches" for mobility, and two areas read "A + B".)
+  // (Review 12/11/2026: two areas read "A + B". 12/13/2026: mobility is soft tissue, stretch and load, so not just "stretches".)
   check('"Pick your days" on Today, above the list, with no X: the days we put them on, only the parts that apply to each',
-    cards.kim.title === 'Pick your days' && cards.kim.text === 'Finishers and mobility now have their own days, with the workouts and stretches in the app. We put your finishers on Mon and Wed and your mobility (hips and quads) on Tue and Thu.' &&
-    cards.mia.text === 'Mobility now has its own days, with the stretches in the app. We put your mobility (shoulders and upper back\u00a0+ ankles and calves) on Tue and Thu.' &&
+    cards.kim.title === 'Pick your days' && cards.kim.text === 'Finishers and mobility now have their own days, with the workouts in the app. We put your finishers on Mon and Wed and your mobility (hips and quads) on Tue and Thu.' &&
+    cards.mia.text === 'Mobility now has its own days, with each session in the app. We put your mobility (shoulders and upper back\u00a0+ ankles and calves) on Tue and Thu.' &&
     cards.cole.text === 'Finishers now have their own days, with the workouts in the app. We put your finishers on Mon, Wed and Fri.' &&
     Object.values(cards).every((c) => c.above && !c.closer && c.buttons.map((b) => b.split(':')[0]).join('|') === 'Choose my days|Keep these' && c.buttons.every((b) => Number(b.split(':')[1]) >= 44)), JSON.stringify(cards));
   // Cole: a new goal saved on the Profile leaves the card; "Choose my days" opens just the finisher card.
@@ -5380,12 +5380,16 @@ const stayLocal = (route) => {
   const mob2 = await rowOf(p40, 'mobility');
   const drillLines = M2.reduce((n, m) => n + m.drills.reduce((k, d) => k + 1 + (d.home ? 1 : 0) + (d.caution ? 1 : 0), 0), 0);
   check('Day 2: "Mobility: Hips and quads + Shoulders and upper back" with the minutes of both; opened, the week’s note and the pain line once at the top, then each area with its session and drills (how, at home, caution)',
-    mob1.label === 'Mobility: Hips and quads\u00a0+ Shoulders and upper back' && mob1.sub === (M2[0].min + M2[1].min) + ' min' && /^See the stretches/.test(mob1.button) && noFin2 === null &&
+    mob1.label === 'Mobility: Hips and quads\u00a0+ Shoulders and upper back' && mob1.sub === (M2[0].min + M2[1].min) + ' min' && mob1.button === 'See the sessions' && noFin2 === null &&
     mob2.notes.join('|') === P.focus[1] && mob2.small.join('|') === P.painLine && mob2.areas.join('|') === 'Hips and quads|Shoulders and upper back' &&
     mob2.sessions.join('|') === M2.map((m) => m.name + ' · ' + m.min + ' min').join('|') && mob2.drills.join('|') === M2.map((m) => m.drills.map((d) => d.name).join('|')).join('|') && mob2.lines.length === drillLines &&
     mob2.order.join(',') === 'wo-note,wo-small,wo-area,wo-area,btn', JSON.stringify(mob2).slice(0, 700));
-  // (12/13/2026) Mobility has A weeks (1, 3, 5) and B weeks (2, 4, 6), each with its own stretches: week 1 is from the A lists.
+  // (12/13/2026) Mobility has A weeks (1, 3, 5) and B weeks (2, 4, 6), each with its own moves: week 1 is from the A lists.
   check('Day 2 (week 1): each area’s session is one of its A-week sessions', mob2.sessions.length === 2 && ['hips', 'shoulders'].every((a, i) => P.mobility[a].A.some((m) => mob2.sessions[i] === m.name + ' · ' + m.min + ' min')), JSON.stringify(mob2.sessions));
+  // (Kevin, 12/13/2026) Each move says its step: soft tissue first, then the stretches, then the load. No move says who should skip it.
+  const STEP = { soft: '1 · Soft tissue', stretch: '2 · Stretch', load: '3 · Load' };
+  check('Day 2: every move shows its step, in order (1 · Soft tissue, 2 · Stretch, 3 · Load), and none says to skip it',
+    mob2.parts.length === mob2.drills.length && mob2.parts.join('|') === M2.map((m) => m.drills.map((d) => STEP[d.part]).join('|')).join('|') && !mob2.lines.some((l) => /\bskip\b/i.test(l)), JSON.stringify([mob2.parts, mob2.lines.filter((l) => /skip/i.test(l))]));
   await p40.screenshot({ path: path.join(OUT, 'picks-09-day2-mobility.png'), fullPage: true });
   await p40.click('[data-act="answer"][data-key="video"][data-val="1"]');
   await wait(300);
@@ -5434,7 +5438,7 @@ const stayLocal = (route) => {
   // (The focus goes on to the button that opens it, not back to the top of the page: review 12/11/2026.)
   const badFocus = await p44.evaluate(() => { const a = document.activeElement; return [a.getAttribute('data-act'), a.getAttribute('data-key'), a.getAttribute('data-val')].join('|'); });
   check('the workouts file doesn’t load: the row still says Mobility with its areas, its Yes saves, and "We couldn’t load the workout. Tap to try again." does, with the focus on the button that opens it',
-    bad1.label === 'Mobility: Hips and quads\u00a0+ Shoulders and upper back' && bad1.button === 'We couldn’t load the workout. Tap to try again.' && bad2.done && /^See the stretches/.test(bad3.button) && bad3.sub === mob1.sub && badFocus === 'wo-open|mobility|', JSON.stringify([bad1, bad2.done, bad3.button, badFocus]));
+    bad1.label === 'Mobility: Hips and quads\u00a0+ Shoulders and upper back' && bad1.button === 'We couldn’t load the workout. Tap to try again.' && bad2.done && bad3.button === 'See the sessions' && bad3.sub === mob1.sub && badFocus === 'wo-open|mobility|', JSON.stringify([bad1, bad2.done, bad3.button, badFocus]));
   await c44.close();
 
   // (8) Day 6 (Sat Jan 16): the bonus task asks for a mobility test, so it shows theirs, one line for each area.
@@ -5450,7 +5454,7 @@ const stayLocal = (route) => {
   await p45.click('[data-act="wo-open"][data-key="mobility"]');
   const tinyDay = [await sideways(p45), await tooSmall(p45)];
   await p45.screenshot({ path: path.join(OUT, 'picks-10-day6-320-dark.png'), fullPage: true });
-  check('…on a 320px phone (dark), with the stretches open: no sideways scroll, nothing too small', tinyDay[0] <= 0 && tinyDay[1].length === 0, JSON.stringify(tinyDay));
+  check('…on a 320px phone (dark), with the session open: no sideways scroll, nothing too small', tinyDay[0] <= 0 && tinyDay[1].length === 0, JSON.stringify(tinyDay));
   await c45.close();
 
   // (9) Week 5 (Day 29, Mon Feb 8): a finisher of its own with no line at the top (since 12/13 week 6 repeats week 1). Oona at OKC on 360px, light and dark.
@@ -5482,14 +5486,16 @@ const stayLocal = (route) => {
     await dayOn(po, '2027-02-08');
     await loaded(po, 'finisher');
     await po.click('[data-act="wo-open"][data-key="finisher"]');
+    // One area: one session, so the button is singular (two areas say "See the sessions").
+    const okcMobBtn = await po.evaluate(() => document.querySelector('[data-act="wo-open"][data-key="mobility"]').textContent.trim());
     await po.click('[data-act="wo-open"][data-key="mobility"]');
     const okcFin = await rowOf(po, 'finisher'), okcMob = await rowOf(po, 'mobility');
     const okcLook = [await sideways(po), await tooSmall(po), await po.evaluate(() => document.documentElement.dataset.gym), !!(await rowOf(po, 'other1'))];
     await po.screenshot({ path: path.join(OUT, 'picks-11-okc-week5-360-' + scheme + '.png'), fullPage: true });
     check('OKC on 360px (' + scheme + '), week 5: week 5’s lean finisher with no line at the top, hamstrings, and a long habit of her own, all fitting with nothing too small',
-      okcFin.label === 'Finisher: ' + FO.name && !FO.repeat && okcFin.notes.length === 0 && okcMob.label === 'Mobility: Hamstrings' && okcMob.sub === MO.min + ' min' && okcMob.areas.join() === 'Hamstrings' &&
+      okcFin.label === 'Finisher: ' + FO.name && !FO.repeat && okcFin.notes.length === 0 && okcMob.label === 'Mobility: Hamstrings' && okcMob.sub === MO.min + ' min' && okcMobBtn === 'See the session' && okcMob.areas.join() === 'Hamstrings' &&
       okcMob.sessions.join() === MO.name + ' · ' + MO.min + ' min' && P.mobility.hamstrings.A.some((m) => m.name === MO.name) &&
-      okcLook[0] <= 0 && okcLook[1].length === 0 && okcLook[2] === 'okc' && okcLook[3], JSON.stringify([okcFin.label, okcFin.notes, okcMob.label, okcMob.sub, okcLook]));
+      okcLook[0] <= 0 && okcLook[1].length === 0 && okcLook[2] === 'okc' && okcLook[3], JSON.stringify([okcFin.label, okcFin.notes, okcMob.label, okcMob.sub, okcMobBtn, okcLook]));
     await co.close();
   }
 

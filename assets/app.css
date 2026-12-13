@@ -1235,6 +1235,8 @@ button.side-progress { display: block; width: calc(100% - 12px); border: 0; text
 .wo-area > .wo-drill { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
 .wo-drill > :not(:first-child) { margin-top: 6px; }
 .wo-drill h5 { font-size: 17px; font-weight: 700; line-height: 1.3; }
+.wo-part { font-size: 13px; font-weight: 700; line-height: 1.3; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.wo-drill > .wo-part + h5 { margin-top: 2px; }
 .wo-dose { font-size: 15px; font-weight: 700; color: var(--brand-2); }
 .wo-caution { display: flex; gap: 8px; color: var(--warn); font-weight: 600; }
 .wo-caution .ico-sm { margin-top: 3px; }

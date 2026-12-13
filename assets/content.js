@@ -167,7 +167,7 @@ window.RES27_CONTENT = {
     { id: 'hydration', label: 'Hydration', sub: 'Drink your daily water goal', icon: 'drop' },
     { id: 'finishers', label: 'Finisher workouts', sub: 'Quick 10 to 15 minute workouts, 1 to 3 days a week', icon: 'bolt' },
     { id: 'skill', label: 'Skill work', sub: 'Practice one skill, like double-unders or pull-ups', icon: 'target' },
-    { id: 'mobility', label: 'Mobility', sub: 'About 10 minutes of stretching, 2 or 3 days a week', icon: 'stretch' },
+    { id: 'mobility', label: 'Mobility', sub: 'Soft tissue, stretch, then load: about 10 minutes, 2 or 3 days a week', icon: 'stretch' },
     { id: 'recovery', label: 'Recovery', sub: 'Cold plunge, sauna, massage or another recovery session', icon: 'recovery' },
     { id: 'other', label: 'Your own habits', sub: 'Anything else you want to track. Add up to 3.', icon: 'star' },
   ],

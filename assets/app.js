@@ -6,7 +6,7 @@
   var C = window.RES27_CONTENT;
   var PROD_API_URL = 'https://script.google.com/macros/s/AKfycbwWjHrhE6k3vVPDXD4qi3VLxZVAXMykAFIKocoUiq0BtXdv2XLy7Oo0GRfrP48fHytnyw/exec';
   var API_URL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '/api' : PROD_API_URL;
-  var APP_VERSION = '1.9.0';
+  var APP_VERSION = '1.9.1';
 
   /* ============================================================ small helpers */
 
@@ -2554,7 +2554,7 @@
     if (fin) ours.push('your finishers' + on(s.finisherDays));
     if (mob) ours.push('your mobility' + (areas ? ' (' + areas + ')' : '') + on(s.mobilityDays));
     return '<section class="card card-pad pick-days" style="margin-top:16px"><h3>Pick your days</h3>' +
-      '<p>' + (fin && mob ? 'Finishers and mobility now have their own days, with the workouts and stretches in the app' : fin ? 'Finishers now have their own days, with the workouts in the app' : 'Mobility now has its own days, with the stretches in the app') + '. We put ' + esc(ours.join(' and ')) + '.</p>' +
+      '<p>' + (fin && mob ? 'Finishers and mobility now have their own days, with the workouts in the app' : fin ? 'Finishers now have their own days, with the workouts in the app' : 'Mobility now has its own days, with each session in the app') + '. We put ' + esc(ours.join(' and ')) + '.</p>' +
       '<div class="pick-days-btns"><a class="btn btn-primary" href="#/edit/days">Choose my days</a><button class="btn btn-secondary" data-act="keep-days"' + (S.keepBusy || S.saving ? ' aria-disabled="true"' : '') + '>' + (S.keepBusy ? '<span class="spinner"></span>Saving…' : 'Keep these') + '</button></div></section>';
   }
   /** "Keep these": the days and areas we put them on are their own pick from now on, so the card is done. */
@@ -2699,7 +2699,7 @@
 
   /**
    * Under the row's Yes and No: the button that opens its workout, and the workout while it's open
-   * (S.woOpen). Stretches run to a couple of phone screens, so they end with a Hide too, which goes back
+   * (S.woOpen). Mobility runs to a couple of phone screens, so it ends with a Hide too, which goes back
    * up to the row and its Yes.
    */
   function workoutHtml(date, wo, can) {
@@ -2708,7 +2708,7 @@
       return '<button class="btn btn-secondary btn-block wo-btn" data-act="' + act + '" data-date="' + date + '" data-key="' + wo.id + '"' + (more || '') + '>' + text + '</button>';
     };
     if (!loaded) return '<div class="ci-wide">' + (S.programsError ? btn('wo-load', 'We couldn’t load the workout. Tap to try again.') : btn('wo-load', 'Loading the workout…', ' aria-disabled="true"')) + '</div>';
-    return '<div class="ci-wide">' + btn('wo-open', (open ? 'Hide' : wo.fin ? 'See the workout' : 'See the stretches') + icon('chevD', 'ico-sm'), ' aria-expanded="' + open + '"') +
+    return '<div class="ci-wide">' + btn('wo-open', (open ? 'Hide' : wo.fin ? 'See the workout' : wo.mob.length > 1 ? 'See the sessions' : 'See the session') + icon('chevD', 'ico-sm'), ' aria-expanded="' + open + '"') +
       (!open ? '' : '<div class="wo">' + (wo.fin ? finisherHtml(date, wo, can) : mobilityHtml(wo) + btn('wo-open', 'Hide', ' data-val="end"')) + '</div>') + '</div>';
   }
 
@@ -2728,13 +2728,16 @@
       woVideos(S.programs.V, f.videos) +
       (can ? woSmall('Doing it on another day? Come back to this day and tap Yes.') : '');
   }
-  /** Open mobility: the week's note once, then each area's stretches. */
+  /**
+   * Open mobility: the week's note once, then each area's session. Each move says which of the three steps it is
+   * (Kevin, 12/13/2026: soft tissue first, then stretches into a new position, then that position under load).
+   */
   function mobilityHtml(wo) {
-    var P = S.programs, note = P.focus[wo.pick.w];
+    var P = S.programs, note = P.focus[wo.pick.w], STEPS = { soft: '1 · Soft tissue', stretch: '2 · Stretch', load: '3 · Load' };
     return (note ? woNote(note) : '') + woSmall(P.painLine) + wo.mob.map(function (x) {
       return '<section class="wo-area"><h4>' + esc(areaLabel(x.area)) + '</h4><p class="wo-session">' + esc(x.m.name) + ' · ' + x.m.min + ' min</p>' +
         x.m.drills.map(function (drill) {
-          return '<div class="wo-drill"><h5>' + esc(drill.name) + '</h5><p class="wo-dose">' + esc(drill.dose) + '</p><p class="wo-line">' + esc(drill.how) + '</p>' +
+          return '<div class="wo-drill">' + (STEPS[drill.part] ? '<p class="wo-part">' + STEPS[drill.part] + '</p>' : '') + '<h5>' + esc(drill.name) + '</h5><p class="wo-dose">' + esc(drill.dose) + '</p><p class="wo-line">' + esc(drill.how) + '</p>' +
             (drill.home ? woLine('At home:', drill.home) : '') +
             (drill.caution ? '<p class="wo-line wo-caution">' + icon('info', 'ico-sm') + '<span>' + esc(drill.caution) + '</span></p>' : '') + woVideos(P.MV, drill.videos) + '</div>';
         }).join('') + '</section>';

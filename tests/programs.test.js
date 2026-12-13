@@ -19,6 +19,8 @@ const { spawnSync } = require('node:child_process');
 const ROOT = path.join(__dirname, '..');
 const P = (() => { const window = {}; vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'assets', 'programs.js'), 'utf8'), { window }); return window.RES27_PROGRAMS; })();
 const TRACKS = Object.keys(P.tracks);
+// A drill's demo videos as YouTube ids: two MV keys can point at one video (MV.splitSquat = V.splitSquat), and a drill may have none.
+const ytIds = (d) => (d.videos || []).map((v) => (P.MV[v] || [])[1] || v);
 /** linesFor's answer as an array of this context (the file runs in its own, so deepEqual would see another Array). */
 const linesFor = (...a) => Array.from(P.linesFor(...a));
 const WEEKS = [1, 2, 3, 4, 5, 6];
@@ -91,11 +93,11 @@ test('mobility: weeks 1, 3 and 5 come from each area\'s A list, weeks 2, 4 and 6
   }
 });
 
-test('mobility: an area\'s A and B weeks share no stretch and no video, and every video is in the list', () => {
+test('mobility: an area\'s A and B weeks share no move and no video, and every video is in the list', () => {
   for (const a of Object.keys(P.mobility)) {
     const drills = (L) => P.mobility[a][L].flatMap((s) => s.drills);
     const names = (L) => new Set(drills(L).map((d) => d.name));
-    const vids = (L) => new Set(drills(L).flatMap((d) => d.videos || []));
+    const vids = (L) => new Set(drills(L).flatMap(ytIds));
     for (const n of names('A')) assert.ok(!names('B').has(n), a + ': ' + n + ' in both');
     for (const v of vids('A')) assert.ok(!vids('B').has(v), a + ': video ' + v + ' in both');
     for (const d of drills('A').concat(drills('B'))) {
@@ -106,5 +108,50 @@ test('mobility: an area\'s A and B weeks share no stretch and no video, and ever
   for (const t of Object.keys(P.finishers)) for (const w of Object.keys(P.finishers[t])) {
     const wk = P.finishers[t][w];
     for (const f of t === 'core' ? [wk] : Object.values(wk)) for (const v of f.videos || []) assert.ok(P.V[v], t + ' week ' + w + ' ' + f.name + ' video ' + v);
+  }
+});
+
+// Kevin, 12/13/2026: "make each day of mobility follow this framework: soft tissue work to mobilize the tissue first,
+// then stretches to get into a new position, then using the new position under load".
+test('mobility: every session is soft tissue first, then 1 or 2 stretches, then one load move last', () => {
+  for (const a of Object.keys(P.mobility)) for (const L of ['A', 'B']) P.mobility[a][L].forEach((s, i) => {
+    const parts = s.drills.map((d) => d.part), at = a + ' ' + L + (i + 1) + ' ' + s.name + ': ' + parts.join(' ');
+    assert.ok(parts.length === 3 || parts.length === 4, at);
+    assert.equal(parts[0], 'soft', at);
+    assert.equal(parts[parts.length - 1], 'load', at);
+    assert.ok(parts.slice(1, -1).every((p) => p === 'stretch'), at);
+  });
+});
+
+// Kevin, 12/13/2026: "remove all of these types of comments: Skip this one if your shoulder has ever popped out of
+// place or you’ve had shoulder surgery". The pain line at the top is for everyone.
+test('mobility: no drill tells anyone to skip it (no caution lines), and the pain line is still there', () => {
+  for (const a of Object.keys(P.mobility)) for (const L of ['A', 'B']) for (const s of P.mobility[a][L]) for (const d of s.drills) {
+    assert.equal(d.caution, undefined, a + ' ' + d.name);
+    for (const t of [d.name, d.dose, d.how, d.home || '']) assert.doesNotMatch(t, /\bskip\b/i, a + ' ' + d.name);
+  }
+  assert.match(P.painLine, /hurts, pinches or tingles/);
+});
+
+test('mobility: two areas on the same day never share a move or a video', () => {
+  const areas = Object.keys(P.mobility);
+  for (let i = 0; i < areas.length; i++) for (let j = i + 1; j < areas.length; j++) for (const per of [2, 3]) for (const w of WEEKS) for (let nth = 0; nth < per; nth++) {
+    const x = P.mobilityFor(areas[i], w, nth, per), y = P.mobilityFor(areas[j], w, nth, per), at = areas[i] + ' + ' + areas[j] + ' week ' + w + ' day ' + (nth + 1) + ' of ' + per;
+    const names = new Set(x.drills.map((d) => d.name));
+    for (const d of y.drills) assert.ok(!names.has(d.name), at + ': ' + d.name);
+    const vids = (s) => s.drills.flatMap(ytIds);
+    for (const v of vids(y)) assert.ok(!vids(x).includes(v), at + ': video ' + v);
+  }
+});
+
+// Stricter than the same-day test above: it holds for any pair of sessions, so a list can be reordered or grow without
+// two areas ever meeting on one move.
+test('mobility: no move or video is in two areas’ A lists, or two areas’ B lists', () => {
+  for (const L of ['A', 'B']) {
+    const seen = {};
+    for (const [k, a] of Object.entries(P.mobility)) for (const s of a[L]) for (const d of s.drills) for (const x of [d.name].concat(ytIds(d))) {
+      assert.ok(!seen[x] || seen[x] === k, L + ' weeks: ' + x + ' is in ' + seen[x] + ' and ' + k);
+      seen[x] = k;
+    }
   }
 });

@@ -848,8 +848,18 @@ mobility 1 or 2 areas and 2 or 3 days; and up to three habits of their own.
   what they wrote down (Kevin, 12/13/2026: "put the retests in week 6 and still have them try to beat
   their scores"); someone doing one a week gets A in weeks 1 and 3 and B in weeks 2, 4 and 5 (3 of
   each), and in week 6 week 1's A again, the one they did. Mobility has A weeks (1, 3, 5) and B weeks
-  (2, 4, 6), each with its own stretches in every area (Kevin, 12/13: "at least have 2 different weeks
+  (2, 4, 6), each with its own moves in every area (Kevin, 12/13: "at least have 2 different weeks
   of mobility work").
+- **Every mobility session has three steps** (app 1.9.1, Kevin, 12/13/2026: "soft tissue work to
+  mobilize the tissue first, then stretches to get into a new position, then using the new position under
+  load"): one soft-tissue move, one or two stretches, then one load move. Each drill's `part` (soft, stretch,
+  load) shows above its name as 1 · Soft tissue, 2 · Stretch or 3 · Load. The A weeks' load moves come from
+  the strength parts of his Fix Shoulder Pain and Fix Knee Pain programs where they fit; the rest are
+  from his TrueCoach library and the finishers. No drill says who should skip it (Kevin, 12/13: "remove all
+  of these types of comments: Skip this one if ..."): the pain line at the top is for everyone. Two areas
+  on one day come from the same list (A or B), so no move or demo video is in two areas' A lists (the same
+  for B); `tests/programs.test.js` checks all of it. A row with two areas opens with See the sessions, one
+  area with See the session.
 - **A change counts from the day it's made.** Anything that changes the list (habits, days, areas, the
   sleep hours) leaves the days before it alone, also the blank ones: filled in later, they get the
   list they had that day. The same goes for last week on the Monday it's still open.
@@ -890,8 +900,8 @@ mobility 1 or 2 areas and 2 or 3 days; and up to three habits of their own.
 
 ```
 node dev/server.js            # http://localhost:8790, real backend on an in-memory fake sheet
-node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up + T-Shirts only + walkthrough + finisher and mobility days + six weeks of workouts tests (292)
-node tests/e2e.js             # browser walkthrough (418 checks) + screenshots (needs the dev server;
+node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up + T-Shirts only + walkthrough + finisher and mobility days + six weeks of workouts tests (296)
+node tests/e2e.js             # browser walkthrough (419 checks) + screenshots (needs the dev server;
                               #   E2E_BASE=http://localhost:<port> for another port)
 node tests/endbeta-cli.js     # live.js end-beta / purge-tests / beta against the dev server (resets it; 45 checks)
 node tests/email-cli.js       # live.js gyms / gym-set / email-* / addons-* / welcome-resend commands against the dev server (94 checks)
