@@ -802,8 +802,8 @@ compete fairly. Each habit has a weight:
 |---|---|
 | Nutrition: Breakfast, Lunch, Dinner, Snacks (or none), each | 1 (4 in all) |
 | Daily workout · Sleep | 2 each (half of nutrition) |
-| Video · Protein minimum · Water · Skill work · Recovery · each habit of their own | 1 each (a quarter of nutrition) |
-| Finisher · Mobility | 1 each, only on the days picked for them (1.14.0) |
+| Video · Protein minimum · Water · Recovery · each habit of their own | 1 each (a quarter of nutrition) |
+| Finisher · Skill work · Mobility | 1 each, only on the days picked for them (1.14.0; skill work 1.15.0) |
 
 The day's score is 10 × (weight answered Yes) ÷ (weight on that day's list), to one decimal. A
 bonus task adds its `Bonus Points` (default 1) **on top** of the 10. A day's points are its
@@ -828,8 +828,8 @@ in `assets/content.js`, Kevin 12/9/2026): 1–1.3 g per pound of bodyweight for 
 Muscle Gain, and 0.7–1 g per pound of goal bodyweight for the other two; the app takes 30 to 500 g.
 Through the first week it also says we'll cover these numbers at the beginning of the challenge, and
 anyone who picks Macros is told we'll give them a macro calculator that week (**so there has to be
-one by then**; `firstWeekOpen` in `app.js` takes both lines down after Day 7). The finisher and
-mobility days are picked there too, and habits of their own on the habits page (next section).
+one by then**; `firstWeekOpen` in `app.js` takes both lines down after Day 7). The finisher, skill
+work and mobility days are picked there too, and habits of their own on the habits page (next sections).
 
 ### Finisher days, mobility days and their own habits
 
@@ -882,6 +882,43 @@ mobility 1 or 2 areas and 2 or 3 days; and up to three habits of their own.
   made before the update: its sample days, and its "Pick your days" card, follow the old rules. To
   film, delete it and sign up a new take (+tour2) after the update.
 
+### Skill work days (1.15.0, app 1.10.0)
+
+Kevin, 12/14/2026: "let's build the skill work and give people a choice between 1-2 days of skills and
+pick which day they want it to be on". People name a skill and pick 1 or 2 days for it. On those days
+the Skill work row ("Skill work: Double-unders", "10 min · Rhythm and wrists") opens a session of
+about 10 minutes for that skill, right in the row, and counts like the finisher; on other days it isn't
+on the list. Everything in the section above holds for it too: a change counts from the day it's made,
+a Yes on another day stays, a locked day shows the plain row.
+
+- **The plans** live in `content/programs-2027.js` (`skills`, built into `assets/programs.js`): double-unders,
+  pull-ups, toes-to-bar, handstand push-ups, bar muscle-ups, snatch technique, handstand walk, rope climbs,
+  push-ups and compromised running (the last two because members typed them; its heading says "Running on
+  tired legs (HYROX)"), and a general plan for anything else. The app finds the plan in the words they
+  typed (`skillOf`: the skill named first wins, "HSPU", "dubs", "T2Bs", "C2B", "jump-rope", "HS
+  push-ups" and the like included); the sign-up's idea chips each have one. A different skill the plan has
+  no sessions for gets the general plan with their own words as its name: ring muscle-ups, legless climbs,
+  dumbbell or kettlebell snatches, battle ropes, wall walks, overhead squats, rowing, ski, bike or HYROX
+  stations, and plain running (the running plan is for HYROX or compromised running). The general plan
+  gives running, rowing, ski, bike and sled a dose of their own. The backend only passes the words on, in
+  the day's pick.
+- **Three sessions a skill,** one for weeks 1–2, one for 3–4 and one for 5–6, each in three steps:
+  1 · Prep, 2 · Build, 3 · Practice, with the dose, how, an at-home swap where it needs one, Easier and
+  Harder, and demo videos. Each drill's seconds (`sec`, left out of the build) add up, with 20 seconds
+  between drills, to within a minute of what the session says; `tests/programs.test.js` checks that, and
+  that there's no skip line and no straight quote. The first skill day of the two weeks is a new session;
+  every other one repeats it, with "Done this session before? Make it a little better today: …" (a
+  question, since someone who turned skill work on or changed their skill partway through the two weeks
+  hasn't). The pain line at the top is for everyone (no "Skip this one if" lines, as for mobility).
+- **The skill test** shows under the Day 6 and Day 41 bonus and the Day 29 action (the starting clip
+  and its re-films), next to the mobility test.
+- **Signed up before 1.15.0,** or on a page opened before it: skill work goes on Tue and Fri until they
+  pick, marked as our guess with a flag of its own (`setup.pickSkillDays`, not `pickDays`: a 1.9 page's
+  Keep these can't send skill days, so its card would never go). The 1.10.0 page's "Pick your days" card
+  asks them. Older pages show skill work only on the days the server lists, with no session, and their
+  saves never wipe the skill days. A day kept from before for a blank day (`setup.was`) had skill work
+  every day, so it keeps it.
+
 ### Two phones, slow replies and midnight (1.14.0)
 
 - **The newest copy wins.** Every copy of someone's data the backend sends carries `at`: the server's
@@ -903,8 +940,8 @@ mobility 1 or 2 areas and 2 or 3 days; and up to three habits of their own.
 
 ```
 node dev/server.js            # http://localhost:8790, real backend on an in-memory fake sheet
-node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up + T-Shirts only + walkthrough + finisher and mobility days + six weeks of workouts tests (296)
-node tests/e2e.js             # browser walkthrough (421 checks) + screenshots (needs the dev server;
+node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up + T-Shirts only + walkthrough + finisher, skill work and mobility days + six weeks of workouts and skill sessions tests (308)
+node tests/e2e.js             # browser walkthrough (432 checks) + screenshots (needs the dev server;
                               #   E2E_BASE=http://localhost:<port> for another port)
 node tests/endbeta-cli.js     # live.js end-beta / purge-tests / beta against the dev server (resets it; 45 checks)
 node tests/email-cli.js       # live.js gyms / gym-set / email-* / addons-* / welcome-resend commands against the dev server (94 checks)
@@ -956,6 +993,18 @@ the sheet up to the new code (new columns, setting descriptions, one-time fixes 
 11/10 change of bonus tasks from 4 points to 1). Check the backend version with
 `…/exec?action=res27Health`; `setup` checks it too, and stops if the live backend isn't 1.13 yet
 (an `update-deployment` that pointed at the wrong version), before anything changes.
+
+**1.15.0 (skill work days) deploy order:** suites green; `dev/install-backend.js`, diff, push, version,
+deploy; check the version; push the front end. (The backend goes first: 1.14.0 has skill work on every
+day and doesn't keep the days picked on the 1.10.0 page.) No `setup`: there are no new settings or
+columns. The 1.9 pages people still have open work with it: skill work shows on its days, and saving
+there never loses the skill days. Everyone who tracks skill work gets Tue and Fri until they pick. A
+walkthrough account made before the update keeps its old sample days: make a new take to film with.
+
+**Rolling 1.15.0 back:** revert the front end, then point the deployment back at the 1.14.0 version and
+push its file (`git show 9371223:apps-script/Resolutions27.js`). Days already saved keep their scores and
+answers. 1.14.0 has skill work on every day again, and a Profile save there drops the skill days picked
+(back on 1.15.0, those people get Tue and Fri and the card again).
 
 **1.14.0 (finisher and mobility days, habits of their own) deploy order:** suites green;
 `dev/install-backend.js`, diff, push, version, deploy; check the version; push the front end. (The

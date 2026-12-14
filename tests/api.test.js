@@ -201,15 +201,16 @@ test('daily check-ins: scoring, edit window, the sheet log', () => {
   const items = list.filter((i) => !i.units.every((u) => u[2]));
   assert.equal(saved.entry.n, items.length, 'the bonus is not an everyday item');
   assert.equal(saved.entry.d, items.length - 1, 'nutrition is not complete with a missed snack');
-  // On the list (a Wednesday, so the finisher and not mobility: Mon, Wed and Tue, Thu until they pick, 1.14.0):
-  // video 1 + meals 4 + workout 2 + sleep 2 + protein, water, finisher, skill, recovery 1 each + 2 other = 16.
-  // Everything but the snack = 15 → 9.4 of 10; bonus +1.
-  assert.equal(saved.entry.m, 16);
-  assert.equal(saved.entry.e, 15);
-  assert.equal(saved.entry.s, 9.4);
+  // On the list (a Wednesday, so the finisher and not mobility or skill work: Mon, Wed, Tue, Thu and Tue, Fri
+  // until they pick, 1.14.0 and 1.15.0): video 1 + meals 4 + workout 2 + sleep 2 + protein, water, finisher,
+  // recovery 1 each + 2 other = 15. Everything but the snack = 14 → 9.3 of 10; bonus +1.
+  assert.ok(!ids.includes('skill'), 'skill work is on its own days');
+  assert.equal(saved.entry.m, 15);
+  assert.equal(saved.entry.e, 14);
+  assert.equal(saved.entry.s, 9.3);
   assert.equal(saved.entry.b, 1);
-  assert.equal(saved.entry.p, 10.4);
-  assert.equal(saved.totals.points, 10.4);
+  assert.equal(saved.entry.p, 10.3);
+  assert.equal(saved.totals.points, 10.3);
   // edit again: one row, not two
   answers['nutrition:snack'] = 1;
   const full = post({ action: 'save', token: r.token, date: '2027-01-13', answers }).entry;
@@ -258,7 +259,7 @@ test('every day is out of 10 however many habits someone tracks', () => {
   assert.equal(post({ action: 'save', token: few.token, date: '2027-01-12', answers: { video: 1, workout: 0 } }).entry.s, 3.3);
   const half = post({ action: 'save', token: all.token, date: '2027-01-12', answers: { 'nutrition:m1': 1, 'nutrition:m2': 1, 'nutrition:m3': 1, 'nutrition:snack': 1, workout: 1, sleep: 1, video: 0, protein: 0 } }).entry;
   assert.equal(half.e, 8);
-  assert.equal(half.m, 16, 'the finisher is not on a Tuesday’s list');
+  assert.equal(half.m, 16, 'the finisher is not on a Tuesday’s list (skill work and mobility are)');
   assert.equal(half.s, 5);
 });
 
@@ -590,7 +591,7 @@ test('the race the stamps settle: a me that reads their row while a save’s rep
 
 test('changing the setup mid-challenge updates today, keeps earlier days', () => {
   const { gas, post } = world();
-  const r = register(post);
+  const r = register(post, { setup: Object.assign({}, SETUP, { skillDays: [1, 2] }) }); // (skill work Mon and Tue)
   gas.setNow('2027-01-12T19:00:00-07:00');
   post({ action: 'save', token: r.token, date: '2027-01-11', answers: { video: 1, workout: 1, sleep: 1 } });
   post({ action: 'save', token: r.token, date: '2027-01-12', answers: { video: 1, workout: 1, skill: 1, protein: 1 } });
@@ -600,10 +601,11 @@ test('changing the setup mid-challenge updates today, keeps earlier days', () =>
   const me = up.me;
   assert.equal(me.person.shirt, 'tee');
   assert.equal(me.person.size, 'L');
-  // (Tuesday: one of the usual mobility days, 1.14.0.)
+  // (Tuesday: one of the usual mobility days, 1.14.0. A Yes to skill work stays, like a finisher's, 1.15.0.)
   const has = (date, id) => me.checklists[date].some((i) => i.id === id);
-  assert.ok(!has('2027-01-12', 'mobility') && !has('2027-01-12', 'skill'), 'today follows the new setup');
-  assert.equal(me.history['2027-01-12'].a.skill, undefined);
+  assert.ok(!has('2027-01-12', 'mobility'), 'today follows the new setup');
+  assert.ok(has('2027-01-12', 'skill') && me.history['2027-01-12'].a.skill === 1, 'skill work already done stays done');
+  assert.equal(me.checklists['2027-01-12'].find((i) => i.id === 'skill').pick, undefined, 'with no session: it is off');
   assert.deepEqual([me.history['2027-01-12'].a.workout, me.history['2027-01-12'].a.protein], [1, 1], 'answers that still apply are kept');
   assert.ok(has('2027-01-11', 'skill'), 'yesterday keeps its own list');
 });

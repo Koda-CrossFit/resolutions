@@ -6,7 +6,7 @@
   var C = window.RES27_CONTENT;
   var PROD_API_URL = 'https://script.google.com/macros/s/AKfycbwWjHrhE6k3vVPDXD4qi3VLxZVAXMykAFIKocoUiq0BtXdv2XLy7Oo0GRfrP48fHytnyw/exec';
   var API_URL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '/api' : PROD_API_URL;
-  var APP_VERSION = '1.9.2';
+  var APP_VERSION = '1.10.0';
 
   /* ============================================================ small helpers */
 
@@ -48,11 +48,14 @@
   // Finisher and mobility days (1.9.0). Kevin, 12/10/2026: "They should be able to pick how many days
   // per week they'd like to do and what days they will get put on. same with mobility work". A day is 1
   // (Monday) to 7 (Sunday), as on the server, and so are the usual days for someone who hasn't picked
-  // (res27FillPicks_): finishers by how many a week, and mobility on the days between.
+  // (res27FillPicks_): finishers by how many a week, and mobility on the days between. Skill work days
+  // (1.10.0, Kevin 12/14/2026: "give people a choice between 1-2 days of skills and pick which day they
+  // want it to be on"): Tuesday and Friday until they pick.
   var DAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   var DAY_LONG = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   var FINISHER_DAYS = { 1: [3], 2: [1, 3], 3: [1, 3, 5] };
   var MOBILITY_DAYS = [2, 4];
+  var SKILL_DAYS = [2, 5];
   var AREAS_MAX = 2; // "people should be able to choose more than 1" (Kevin, 12/10/2026)
   function weekdayOf(date) { return keyDate(date).getDay() || 7; }
   /** A list of days with each one once, in week order ([] when it isn't a list). */
@@ -484,14 +487,15 @@
     programName: 'Koda Resolutions 2027', startDate: '2027-01-11', endDate: '2027-02-21', lengthDays: 42, registrationOpen: true,
     remotePrice: 99, venmo: '@kevin-schuetz-5', venmoUrl: 'https://venmo.com/u/kevin-schuetz-5', zelle: 'kodaironview@gmail.com', cardUrl: '',
     coaches: ['Kevin', 'Riley', 'Jamie', 'Maggie'], contactEmail: 'kodaironview@gmail.com', siteUrl: '', cookbookUrl: '',
-    sizes: { tee: ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'], tank: ['XS', 'S', 'M', 'L', 'XL', '2XL'] }, sleepChoices: [7, 7.5, 8, 8.5, 9], finisherChoices: [1, 2, 3], mobilityChoices: [2, 3],
+    sizes: { tee: ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'], tank: ['XS', 'S', 'M', 'L', 'XL', '2XL'] }, sleepChoices: [7, 7.5, 8, 8.5, 9], finisherChoices: [1, 2, 3], mobilityChoices: [2, 3], skillChoices: [1, 2],
     beta: null,
   };
 
   /**
    * Safe values for what older copies don't have (1.9.0): a config or a 'me' saved on this phone by an
-   * older page, or sent by the server before 1.14.0. Every one of them comes through here, so the rest
-   * of the app can count on the days, the areas, `own` and pickDays being there. What isn't filled in
+   * older page, or sent by the server before 1.14.0 (or 1.15.0, for skill days). Every one of them comes
+   * through here, so the rest of the app can count on the days, the areas, `own`, pickDays and
+   * pickSkillDays being there (skill days from before them are our guess, as the server says). What isn't filled in
    * is how those older lists score: their finisher is the weekly one, and keeps its own rule (score).
    */
   function safeConfig(c) { return Object.assign({}, DEFAULT_CONFIG, c && typeof c === 'object' ? c : null); }
@@ -504,6 +508,10 @@
     s.mobilityAreas = cleanAreas(Array.isArray(s.mobilityAreas) ? s.mobilityAreas : areasFrom(s.mobility));
     s.mobilityDays = cleanDays(s.mobilityDays);
     if (!s.mobilityDays.length) s.mobilityDays = MOBILITY_DAYS.slice();
+    var noSkillDays = !Array.isArray(s.skillDays);
+    s.skillDays = cleanDays(s.skillDays);
+    if (!s.skillDays.length) s.skillDays = SKILL_DAYS.slice();
+    s.pickSkillDays = s.pickSkillDays === true || (noSkillDays && s.track.skill === true);
     if (!Array.isArray(s.own)) s.own = (Array.isArray(s.other) ? s.other : []).map(function (text, i) { return { n: i + 1, text: String(text) }; });
     s.pickDays = s.pickDays === true;
     if (me.config) me.config = safeConfig(me.config);
@@ -575,7 +583,7 @@
     saving: null, // the edit page (S.edit) whose save is on its way: see editSave
     addOnsAt: 0, // the server's time an add-on request from here was saved: an older copy keeps this list, see applyMe
     emailOffAt: 0, // the server's time the stop link here turned their daily email off: an older copy shows it off too
-    programs: null, // the finisher and mobility workouts (assets/programs.js), once they've loaded
+    programs: null, // the finisher, skill work and mobility sessions (assets/programs.js), once they've loaded
     programsLoading: false,
     programsError: false,
     woOpen: {}, // the workouts opened on the list, by day and item: kept for this visit
@@ -598,8 +606,9 @@
       goal: '', track: { nutrition: true, workout: true, sleep: true, protein: null, hydration: null, finishers: null, skill: null, mobility: null, recovery: null, other: null }, touched: {},
       plan: '', planOther: '', macros: { protein: '', carbs: '', fat: '', calories: '', wantHelp: false },
       sleepHours: 7, proteinG: '', bodyweight: '', hydrationOz: '', hydrationMode: 'weight',
-      // Finishers start on Mon and Wed and mobility on Tue and Thu, with no area picked: that's theirs.
-      finisherDays: FINISHER_DAYS[2].slice(), mobilityAreas: [], mobilityDays: MOBILITY_DAYS.slice(),
+      // Finishers start on Mon and Wed, skill work on Tue and Fri and mobility on Tue and Thu, with no
+      // area picked: that's theirs.
+      finisherDays: FINISHER_DAYS[2].slice(), skillDays: SKILL_DAYS.slice(), mobilityAreas: [], mobilityDays: MOBILITY_DAYS.slice(),
       // other: the boxes for habits of their own, as they're typed (ownList cleans them).
       skill: '', other: [''], coaches: [],
       // The gym's add-ons they picked (1.10.0): keys of request add-ons, sent on with the sign-up.
@@ -639,6 +648,7 @@
     d.finisherDays = picked('finisherDays') ? cleanDays(saved.finisherDays) : (FINISHER_DAYS[d.finishersPerWeek] || FINISHER_DAYS[2]).slice();
     d.mobilityAreas = picked('mobilityAreas') ? cleanAreas(saved.mobilityAreas) : areasFrom(d.mobility);
     d.mobilityDays = picked('mobilityDays') ? cleanDays(saved.mobilityDays) : MOBILITY_DAYS.slice();
+    d.skillDays = picked('skillDays') ? cleanDays(saved.skillDays) : SKILL_DAYS.slice(); // (1.10.0)
     delete d.finishersPerWeek;
     delete d.mobility;
     d.other = ownBoxes(d.other);
@@ -912,7 +922,7 @@
     else if (r.name === 'addons') { tab = 'addons'; inner = viewAddOns(); }
     else if (r.name === 'day' && r.args[0]) { inner = viewToday(r.args[0]); }
     else { inner = viewToday(null); }
-    if (tab === 'today') loadPrograms(); // (only for someone with finishers or mobility, and only once)
+    if (tab === 'today') loadPrograms(); // (only for someone with finishers, skill work or mobility, and only once)
     var dayKey = (tab === 'today') ? (S.renderedDayNext || null) : null;
     if (tab === 'today' && S.renderedDay && dayKey && S.renderedDay === dayKey && document.getElementById('videoMount')) {
       refreshDayParts();
@@ -1195,10 +1205,11 @@
       seen[id] = true;
       var own = units.filter(function (v) { return String(v[0]).split(':')[0] === id; });
       // Today's list names the rest of them, but not these (1.9.0): which workout it was is that day's
-      // own, and so are the words of a habit of theirs. A finisher from before there were days keeps the
+      // own (skill work's too, 1.10.0: today may not have it, or have other words), and so are the words
+      // of a habit of theirs. A finisher from before there were days keeps the
       // weekly goal it was saved with, like its score does.
       var weekly = id === 'finisher' && Number(u[2]) === 1, theirs = /^other\d+$/.test(id);
-      var m = theirs || /^(bonus|finisher|mobility)$/.test(id) ? null : byKey[u[0]];
+      var m = theirs || /^(bonus|finisher|skill|mobility)$/.test(id) ? null : byKey[u[0]];
       out.push({
         id: id,
         label: id === 'bonus' ? (thatDay.bonus || names.bonus) : theirs ? ownWords(u) : m ? m.item.label : weekly ? 'Finisher workout' : (names[id] || 'Habit'),
@@ -1260,8 +1271,8 @@
   /* ============================================================ overdue days */
 
   /**
-   * Habits on a day's list with no Yes or No yet, finishers and mobility included on their days (a
-   * bonus task is optional, and so was the weekly finisher of a day saved before 1.9.0; meals are
+   * Habits on a day's list with no Yes or No yet, finishers, skill work and mobility included on their
+   * days (a bonus task is optional, and so was the weekly finisher of a day saved before 1.9.0; meals are
    * checkboxes: an unchecked meal is an answer, "not on plan"). Null when the day has no list.
    */
   function habitsLeft(date) {
@@ -1918,20 +1929,30 @@
           : '<label class="field" style="margin:0"><span class="label">Your bodyweight (lbs)</span><input class="input' + (S.errors.hydrationOz ? ' is-invalid' : '') + '" inputmode="numeric" data-field="bodyweight" value="' + esc(d.bodyweight) + '" placeholder="e.g. 180"><span class="hint" id="hydroCalc">' + (calc ? 'Your goal: <b style="color:var(--text)">' + calc + ' oz</b> a day. We only keep the goal, not your weight.' : 'We only keep the goal, not your weight.') + '</span>' + fieldErr('hydrationOz') + '</label>') +
         '</section>');
     }
-    if (t.finishers) parts.push(finisherCard(d) + (t.mobility ? '' : healthHtml()));
-    if (t.skill) {
-      parts.push('<section class="card detail-card"><h3>' + icon('target') + 'Skill work</h3><p class="lead-sm">Which skill do you want to work on?</p><input class="input' + (S.errors.skill ? ' is-invalid' : '') + '" data-field="skill" value="' + esc(d.skill) + '" placeholder="e.g. Double-unders" maxlength="60">' + fieldErr('skill') + ideaChips('skill', C.skillIdeas, d.skill) + '</section>');
-    }
+    // (The health line once, under the last of these three cards.)
+    if (t.finishers) parts.push(finisherCard(d) + (t.skill || t.mobility ? '' : healthHtml()));
+    if (t.skill) parts.push(skillCard(d) + (t.mobility ? '' : healthHtml()));
     if (t.mobility) parts.push(mobilityCard(d) + healthHtml());
     return (editing ? '' : '<h1>A few details</h1><p class="lead">These fill in your daily checklist.</p>') + parts.join('');
   }
 
-  /* ---- picking finisher and mobility days (1.9.0): at sign-up, on the Profile and from Today's card ---- */
+  /* ---- picking finisher, skill work (1.10.0) and mobility days (1.9.0): at sign-up, on the Profile and from Today's card ---- */
 
   function finisherCard(d) {
     return '<section class="card detail-card" id="finisherCard"><h3>' + icon('bolt') + 'Finishers</h3><p class="lead-sm">Quick workouts for your goal, 10 to 15 minutes each. Do them after class or at home.</p>' +
       '<div class="pick-label">Which days?</div>' + dayButtons(d, 'finisherDays', 'Finisher days') +
       pickLine('finisherDays', 'Pick 1 to 3 days. Leave a day between finishers if you can.') + '</section>';
+  }
+  /**
+   * Skill work (1.10.0): the skill, then its days. One of the ideas gets a plan made for it (programs.js
+   * finds it in their words: skillOf); anything else gets the general one.
+   */
+  function skillCard(d) {
+    return '<section class="card detail-card" id="skillCard"><h3>' + icon('target') + 'Skill work</h3><p class="lead-sm">About 10 minutes, with each session in the app. Tap an idea below or type your own: we’ll match it to one of our plans, or give you a general one.</p>' +
+      '<label class="field" style="margin:0"><span class="label">Which skill do you want to work on?</span><input class="input' + (S.errors.skill ? ' is-invalid' : '') + '" data-field="skill" value="' + esc(d.skill) + '" placeholder="e.g. Double-unders" maxlength="60">' + fieldErr('skill') + '</label>' +
+      ideaChips('skill', C.skillIdeas, d.skill) +
+      '<div class="pick-label pick-next">Which days?</div>' + dayButtons(d, 'skillDays', 'Skill work days') +
+      pickLine('skillDays', 'Pick 1 or 2 days.') + '</section>';
   }
   function mobilityCard(d) {
     return '<section class="card detail-card" id="mobilityCard"><h3>' + icon('stretch') + 'Mobility</h3>' +
@@ -1961,10 +1982,10 @@
     if (over && target !== 'other') text = 'That’s ' + pickMost(target) + (target === 'mobilityAreas' ? ' areas' : ' days') + ', the most. Tap one off to pick another.';
     return S.errors[target] ? fieldErr(target) : '<p class="pick-line' + (over ? ' is-over" role="alert' : '') + '">' + esc(text) + '</p>';
   }
-  /** Once under the finisher and mobility cards. */
+  /** Once under the finisher, skill work and mobility cards. */
   function healthHtml() { return '<p class="health-line">' + icon('info', 'ico-sm') + '<span>' + esc(C.healthLine) + '</span></p>'; }
   /** The most days or areas one person can pick. */
-  function pickMost(target) { return target === 'mobilityAreas' ? AREAS_MAX : Math.max.apply(null, target === 'finisherDays' ? finisherChoices() : mobilityChoices()); }
+  function pickMost(target) { return target === 'mobilityAreas' ? AREAS_MAX : Math.max.apply(null, target === 'finisherDays' ? finisherChoices() : target === 'skillDays' ? skillChoices() : mobilityChoices()); }
   /** Whether a group of picks (or their own habits) is at its most, so its "the most" line still holds. */
   function pickFull(d, target) { return target === 'other' ? ownList(d.other).length >= OWN_MAX : (d[target] || []).length >= pickMost(target); }
   /** A day or an area tapped: on, or off again (pickLine says when that's one too many). */
@@ -1980,6 +2001,7 @@
   function sleepChoices() { var c = ((S && S.config && S.config.sleepChoices) || []).filter(function (h) { return h >= 7; }); return c.length ? c : [7, 7.5, 8, 8.5, 9]; }
   function finisherChoices() { var c = ((S && S.config && S.config.finisherChoices) || []).filter(function (n) { return n >= 1 && n <= 3; }); return c.length ? c : [1, 2, 3]; }
   function mobilityChoices() { var c = ((S && S.config && S.config.mobilityChoices) || []).filter(function (n) { return n >= 2 && n <= 3; }); return c.length ? c : [2, 3]; }
+  function skillChoices() { var c = ((S && S.config && S.config.skillChoices) || []).filter(function (n) { return n >= 1 && n <= 2; }); return c.length ? c : [1, 2]; }
   /** The sleep goal that will be saved (the same on Review). */
   function sleepValue(d) { return sleepChoices().indexOf(Number(d.sleepHours)) >= 0 ? Number(d.sleepHours) : 7; }
 
@@ -1997,8 +2019,8 @@
   }
 
   /**
-   * What gets saved. ourPicks: someone whose days or areas are still our guess (setup.pickDays) is
-   * saving something else, like a new goal. A save that has days or areas in it counts as their own
+   * What gets saved. ourPicks: someone whose days or areas are still our guess (setup.pickDays, or
+   * pickSkillDays for skill work) is saving something else, like a new goal. A save that has days or areas in it counts as their own
    * pick, and Today would stop asking: so those are left out, and so is how many finishers a week
    * (another phone may have picked a different number since this one loaded: the server keeps the days
    * it has, review 12/11/2026). The mobility words, for a server from before 1.14.0, are what's stored.
@@ -2018,7 +2040,10 @@
     if (t.finishers) {
       if (!ourPicks) { s.finishersPerWeek = d.finisherDays.length; s.finisherDays = d.finisherDays.slice(); }
     }
-    if (t.skill) s.skill = d.skill;
+    if (t.skill) {
+      s.skill = d.skill;
+      if (!ourPicks) s.skillDays = d.skillDays.slice();
+    }
     if (t.mobility) {
       s.mobility = ourPicks ? S.me.person.setup.mobility : d.mobilityAreas.map(areaLabel).join(', ');
       if (!ourPicks) { s.mobilityAreas = d.mobilityAreas.slice(); s.mobilityDays = d.mobilityDays.slice(); }
@@ -2045,7 +2070,7 @@
     if (t.protein) out.push(['protein', 'Protein ' + (Number(d.proteinG) || '?') + ' g']);
     if (t.hydration) out.push(['hydration', 'Water ' + (hydrationOz(d) || '?') + ' oz']);
     if (t.finishers) out.push(['finishers', 'Finishers: ' + (daysText(d.finisherDays) || '?')]);
-    if (t.skill) out.push(['skill', 'Skill: ' + (d.skill || '?'), d.skill || '?']);
+    if (t.skill) out.push(['skill', 'Skill: ' + (d.skill || '?') + (d.skillDays.length ? ' (' + daysText(d.skillDays) + ')' : ''), d.skill || '?']);
     if (t.mobility) out.push(['mobility', 'Mobility: ' + (areasText(d.mobilityAreas) || '?') + (d.mobilityDays.length ? ' (' + daysText(d.mobilityDays) + ')' : '')]);
     if (t.recovery) out.push(['recovery', 'Recovery']);
     if (t.other) ownList(d.other).forEach(function (o) { out.push(['other', o]); });
@@ -2130,6 +2155,9 @@
       if (d.track.finishers && finisherChoices().indexOf(d.finisherDays.length) < 0) e.finisherDays = 'Pick 1 to 3 days for your finishers.';
       if (d.track.mobility && !d.mobilityAreas.length) e.mobilityAreas = 'Pick what you want to loosen up.';
       if (d.track.mobility && mobilityChoices().indexOf(d.mobilityDays.length) < 0) e.mobilityDays = 'Pick 2 or 3 days for your mobility.';
+      if (d.track.skill && skillChoices().indexOf(d.skillDays.length) < 0) e.skillDays = 'Pick 1 or 2 days for your skill work.';
+      // (The days page has the skill's box too.)
+      if (step === 'days' && d.track.skill && !String(d.skill).trim()) e.skill = 'Name the skill you’ll work on.';
     }
     if (step === 'details' || (editing && step === 'track')) {
       var t = d.track;
@@ -2543,7 +2571,7 @@
       '<span class="badge ' + (watched ? 'badge-good' : '') + '">' + (watched ? icon('check', 'ico-sm') + 'Watched' : 'Counts toward ' + (date === S.me.program.today ? 'today’s' : 'this day’s') + ' score') + '</span>' +
       (v && v.standIn ? onTour() ? '<span class="badge">Sample video from 2026</span>' : '<span class="badge badge-warn" title="The 2027 video isn’t filmed yet. The beta plays the 2026 video this day reuses.">Beta: 2026 stand-in video</span>' : '') + '</div>' +
       '<h2>' + esc(day.title || 'Day ' + day.n) + '</h2>' + (day.about ? '<p>' + esc(day.about) + '</p>' : '') +
-      (day.action ? '<div class="action-box">' + icon('target') + '<span><b>' + (date === S.me.program.today ? 'Today’s action' : 'Day ' + day.n + ' action') + '</b>' + esc(day.action) + '</span></div>' + mobilityTests(day.action, 'action-tests') : '');
+      (day.action ? '<div class="action-box">' + icon('target') + '<span><b>' + (date === S.me.program.today ? 'Today’s action' : 'Day ' + day.n + ' action') + '</b>' + esc(day.action) + '</span></div>' + clipTests(day.action, 'action-tests') : '');
   }
 
   function dayBody(date, day) {
@@ -2559,18 +2587,23 @@
   /**
    * "Pick your days" (1.9.0): for someone who had finishers or mobility before those had days. The server
    * puts them on the usual ones and asks (setup.pickDays) until they choose their own or keep these. No X:
-   * it can't be put away by accident.
+   * it can't be put away by accident. Skill work too (1.10.0), with a flag of its own (pickSkillDays): a
+   * page from before it can't send skill days, so its card would never go.
    */
   function pickDaysCard() {
-    var s = S.me.person.setup, fin = s.track.finishers === true, mob = s.track.mobility === true;
-    if (!s.pickDays || !(fin || mob)) return '';
+    var s = S.me.person.setup, fin = s.pickDays && s.track.finishers === true, skl = s.pickSkillDays && s.track.skill === true, mob = s.pickDays && s.track.mobility === true;
+    if (!(fin || skl || mob)) return '';
     var on = function (days) { return ' on ' + andList(days.map(function (n) { return DAY_SHORT[n - 1]; })); };
     var areas = areasText(s.mobilityAreas).toLowerCase();
     var ours = [];
     if (fin) ours.push('your finishers' + on(s.finisherDays));
+    if (skl) ours.push('your skill work' + (s.skill ? ' (' + s.skill + ')' : '') + on(s.skillDays));
     if (mob) ours.push('your mobility' + (areas ? ' (' + areas + ')' : '') + on(s.mobilityDays));
+    // "Finishers and mobility now have…", "Skill work now has…": what's ours, in the list's order.
+    var kinds = [fin && 'finishers', skl && 'skill work', mob && 'mobility'].filter(Boolean), what = andList(kinds);
+    var lead = what.charAt(0).toUpperCase() + what.slice(1) + (kinds.length > 1 || fin ? ' now have their own days' : ' now has its own days') + (fin ? ', with the workouts in the app' : ', with each session in the app');
     return '<section class="card card-pad pick-days" style="margin-top:16px"><h3>Pick your days</h3>' +
-      '<p>' + (fin && mob ? 'Finishers and mobility now have their own days, with the workouts in the app' : fin ? 'Finishers now have their own days, with the workouts in the app' : 'Mobility now has its own days, with each session in the app') + '. We put ' + esc(ours.join(' and ')) + '.</p>' +
+      '<p>' + esc(lead) + '. We put ' + esc(andList(ours)) + '.</p>' +
       '<div class="pick-days-btns"><a class="btn btn-primary" href="#/edit/days">Choose my days</a><button class="btn btn-secondary" data-act="keep-days"' + (S.keepBusy || S.saving ? ' aria-disabled="true"' : '') + '>' + (S.keepBusy ? '<span class="spinner"></span>Saving…' : 'Keep these') + '</button></div></section>';
   }
   /** "Keep these": the days and areas we put them on are their own pick from now on, so the card is done. */
@@ -2650,7 +2683,8 @@
     var k = it.units[0][0];
     var v = a[k];
     var state = v === 1 ? ' is-done' : v === 0 ? ' is-no' : '';
-    // A finisher or mobility on one of its days names its workout and opens it, right in the row (1.9.0).
+    // A finisher, skill work or mobility on one of its days names its workout and opens it, right in the
+    // row (1.9.0; skill work 1.10.0).
     var wo = workoutOf(date, it), label = wo ? wo.label : it.label;
     var sub = wo ? wo.sub : it.bonus && date !== S.me.program.today ? String(it.sub || '').replace(/^Today only/, 'That day only') : it.sub;
     return '<li class="ci' + state + (it.bonus ? ' is-bonus' : '') + (wo ? ' ci-wo' : '') + '"><span class="ci-icon">' + (v === 1 ? icon('check') : icon(it.icon || 'star')) + '</span>' +
@@ -2658,14 +2692,14 @@
       '<div class="yn" role="group" aria-label="' + esc(label) + '"' + dis + '>' +
         '<button class="yn-btn yes' + (v === 1 ? ' is-on' : '') + '" data-act="answer" data-date="' + date + '" data-key="' + esc(k) + '" data-val="1" aria-pressed="' + (v === 1) + '"' + (can ? '' : ' disabled') + '>' + (v === 1 ? icon('check', 'ico-sm') : '') + 'Yes</button>' +
         '<button class="yn-btn no' + (v === 0 ? ' is-on' : '') + '" data-act="answer" data-date="' + date + '" data-key="' + esc(k) + '" data-val="0" aria-pressed="' + (v === 0) + '"' + (can ? '' : ' disabled') + '>No</button>' +
-      '</div>' + (wo ? workoutHtml(date, wo, can) : it.bonus ? mobilityTests(it.label, 'ci-wide') : '') + '</li>';
+      '</div>' + (wo ? workoutHtml(date, wo, can) : it.bonus ? clipTests(it.label, 'ci-wide') : '') + '</li>';
   }
 
-  /* ---- the workout on a finisher or mobility row (1.9.0). Kevin, 12/10/2026: "let's program the workouts" ---- */
+  /* ---- the workout on a finisher, skill work or mobility row (1.9.0). Kevin, 12/10/2026: "let's program the workouts" ---- */
 
   /**
    * The workouts (assets/programs.js, built from the coaches' program in content/programs-2027.js): loaded
-   * the first time Today or a day's page shows for someone with finishers or mobility, and kept. Nothing
+   * the first time Today or a day's page shows for someone with finishers, skill work or mobility, and kept. Nothing
    * waits for it: Yes and No work without it, and the row says so while it loads or if it can't.
    */
   function loadPrograms(force) {
@@ -2686,26 +2720,33 @@
     tag.src = 'assets/programs.js?v=' + APP_VERSION;
     document.head.appendChild(tag);
   }
-  /** Whether there are workouts to show them: they track finishers or mobility, or did on the day they're looking at. */
+  /** Whether there are workouts to show them: they track finishers, skill work or mobility, or did on the day they're looking at. */
   function hasWorkouts() {
     var t = S.me.person.setup.track, r = route();
-    return !!(t.finishers || t.mobility) || (r.name === 'day' && (itemsForDate(r.args[0]) || []).some(function (it) { return !!it.pick; }));
+    return !!(t.finishers || t.skill || t.mobility) || (r.name === 'day' && (itemsForDate(r.args[0]) || []).some(function (it) { return !!it.pick; }));
   }
   /** Which finishers are theirs: the workouts follow their goal. */
   function finisherTrack() { return S.programs.tracks.strength.goals.indexOf(S.me.person.setup.goal) >= 0 ? 'strength' : 'lean'; }
 
   /**
-   * What a finisher or mobility row says: its name, the line under it, and its workout (fin, or mob: one
-   * session for each area). Null for a row without one: anything else on the list, or one with no pick
-   * (done on a day that isn't one of theirs), which is just "Finisher" or "Mobility".
+   * What a finisher, skill work or mobility row says: its name, the line under it, and its workout (fin;
+   * skl, the session for the skill they named; or mob, one session for each area). Null for a row without
+   * one: anything else on the list, or one with no pick (done on a day that isn't one of theirs), which is
+   * just "Finisher", "Skill work" or "Mobility".
    */
   function workoutOf(date, it) {
     var pick = it.pick, P = S.programs;
-    if (!pick || (it.id !== 'finisher' && it.id !== 'mobility')) return null;
+    if (!pick || (it.id !== 'finisher' && it.id !== 'skill' && it.id !== 'mobility')) return null;
     if (it.id === 'finisher') {
       if (!P) return { id: it.id, label: 'Finisher', sub: '' };
       var f = P.finisherFor(finisherTrack(), pick.w, pick.i - 1, pick.of);
       return f ? { id: it.id, label: 'Finisher: ' + f.name, sub: f.min + ' min · ' + f.focus, pick: pick, fin: f } : null;
+    }
+    if (it.id === 'skill') {
+      var words = String(pick.skill || '').trim(), named = 'Skill work' + (words ? ': ' + words : '');
+      if (!P) return { id: it.id, label: named, sub: '' };
+      var k = P.skillFor ? P.skillFor(P.skillOf(words), pick.w, pick.i - 1, pick.of) : null;
+      return k ? { id: it.id, label: named, sub: k.min + ' min · ' + k.name, pick: pick, skl: k } : null;
     }
     var areas = cleanAreas(pick.areas), label = 'Mobility' + (areas.length ? ': ' + areasText(areas) : '');
     if (!P) return { id: it.id, label: label, sub: '' };
@@ -2715,17 +2756,17 @@
 
   /**
    * Under the row's Yes and No: the button that opens its workout, and the workout while it's open
-   * (S.woOpen). Mobility runs to a couple of phone screens, so it ends with a Hide too, which goes back
-   * up to the row and its Yes.
+   * (S.woOpen). Skill work and mobility run to a couple of phone screens, so they end with a Hide too,
+   * which goes back up to the row and its Yes.
    */
   function workoutHtml(date, wo, can) {
-    var open = !!S.woOpen[date + '|' + wo.id], loaded = !!(wo.fin || wo.mob);
+    var open = !!S.woOpen[date + '|' + wo.id], loaded = !!(wo.fin || wo.skl || wo.mob);
     var btn = function (act, text, more) {
       return '<button class="btn btn-secondary btn-block wo-btn" data-act="' + act + '" data-date="' + date + '" data-key="' + wo.id + '"' + (more || '') + '>' + text + '</button>';
     };
     if (!loaded) return '<div class="ci-wide">' + (S.programsError ? btn('wo-load', 'We couldn’t load the workout. Tap to try again.') : btn('wo-load', 'Loading the workout…', ' aria-disabled="true"')) + '</div>';
-    return '<div class="ci-wide">' + btn('wo-open', (open ? 'Hide' : wo.fin ? 'See the workout' : wo.mob.length > 1 ? 'See the sessions' : 'See the session') + icon('chevD', 'ico-sm'), ' aria-expanded="' + open + '"') +
-      (!open ? '' : '<div class="wo">' + (wo.fin ? finisherHtml(date, wo, can) : mobilityHtml(wo) + btn('wo-open', 'Hide', ' data-val="end"')) + '</div>') + '</div>';
+    return '<div class="ci-wide">' + btn('wo-open', (open ? 'Hide' : wo.fin ? 'See the workout' : wo.skl || wo.mob.length < 2 ? 'See the session' : 'See the sessions') + icon('chevD', 'ico-sm'), ' aria-expanded="' + open + '"') +
+      (!open ? '' : '<div class="wo">' + (wo.fin ? finisherHtml(date, wo, can) : (wo.skl ? skillHtml(wo, can) : mobilityHtml(wo)) + btn('wo-open', 'Hide', ' data-val="end"')) + '</div>') + '</div>';
   }
 
   /** An open finisher: the order is the one to follow it in. At the gym or At home changes the moves, and the phone remembers it. */
@@ -2760,6 +2801,22 @@
     }).join('');
   }
   /**
+   * Open skill work (1.10.0): the note for its two weeks, the same session again when it's a repeat, the pain
+   * line, then the plan's name (or the words they typed, for the general plan), what they'll need, and each
+   * drill with its step: prep, then build, then practice.
+   */
+  function skillHtml(wo, can) {
+    var P = S.programs, k = wo.skl, plan = P.skills[k.key] || {}, STEPS = { prep: '1 · Prep', build: '2 · Build', practice: '3 · Practice' };
+    var name = k.key === 'other' ? String(wo.pick.skill || '').trim() || plan.label : plan.label;
+    return woNote(P.skillWeeks[k.block] || '') + (k.again ? woSmall(P.skillAgain) : '') + woSmall(P.skillPain) +
+      '<section class="wo-area"><h4>' + esc(name) + '</h4><p class="wo-session">' + esc(k.name) + ' · ' + k.min + ' min</p>' + (plan.needs ? woLine('You’ll need:', plan.needs) : '') +
+      k.drills.map(function (drill) {
+        return '<div class="wo-drill">' + (STEPS[drill.part] ? '<p class="wo-part">' + STEPS[drill.part] + '</p>' : '') + '<h5>' + esc(drill.name) + '</h5><p class="wo-dose">' + esc(drill.dose) + '</p><p class="wo-line">' + esc(drill.how) + '</p>' +
+          (drill.home ? woLine('At home:', drill.home) : '') + (drill.easier ? woLine('Easier:', drill.easier) : '') + (drill.harder ? woLine('Harder:', drill.harder) : '') + woVideos(P.SV, drill.videos) + '</div>';
+      }).join('') + '</section>' +
+      (can ? woSmall('Doing it on another day? Come back to this day and tap Yes.') : '');
+  }
+  /**
    * A move that fits on a line keeps its hyphenated words whole ("V-ups", not "V-" and "ups" on the next
    * line), and a weight its unit ("35/20 lb", not "lb)" alone on the next one).
    */
@@ -2775,15 +2832,19 @@
     }).join('') + '</div>' : '';
   }
   /**
-   * Under a bonus task or a day's action that asks for a mobility test or clip (the bonus on Days 6 and 41,
-   * the action on Day 29): the test for each of their own areas, when they track mobility. Nothing until
-   * the workouts have loaded. cls: the box it's in.
+   * Under a bonus task or a day's action that asks for a skill or mobility test or clip (the bonus on Days 6
+   * and 41, the action on Day 29): the test for the skill they named (1.10.0) and for each of their own
+   * areas, for what they track. Nothing until the workouts have loaded. cls: the box it's in.
    */
-  function mobilityTests(text, cls) {
-    var s = S.me.person.setup;
-    if (!S.programs || !s.track.mobility || !/mobility (test|clip)/i.test(String(text || ''))) return '';
-    var tests = s.mobilityAreas.filter(function (a) { return S.programs.mobility[a]; });
-    return tests.length ? '<div class="' + cls + '">' + tests.map(function (a) { return '<p class="wo-line"><b>Your mobility test (' + esc(areaLabel(a)) + '):</b> ' + esc(S.programs.mobility[a].test) + '</p>'; }).join('') + '</div>' : '';
+  function clipTests(text, cls) {
+    var s = S.me.person.setup, P = S.programs, words = String(text || ''), out = [];
+    if (!P) return '';
+    var plan = s.track.skill && P.skills && P.skillOf && /\bskill\b[^.]*\b(test|clip)\b/i.test(words) ? P.skills[P.skillOf(s.skill)] : null;
+    if (plan && plan.test) out.push('<p class="wo-line"><b>Your skill test (' + esc(s.skill || plan.label) + '):</b> ' + esc(plan.test) + '</p>');
+    if (s.track.mobility && /mobility (test|clip)/i.test(words)) s.mobilityAreas.forEach(function (a) {
+      if (P.mobility[a]) out.push('<p class="wo-line"><b>Your mobility test (' + esc(areaLabel(a)) + '):</b> ' + esc(P.mobility[a].test) + '</p>');
+    });
+    return out.length ? '<div class="' + cls + '">' + out.join('') + '</div>' : '';
   }
 
   function weekRange(date) {
@@ -2934,8 +2995,8 @@
     var preview = '<section class="card" style="margin-top:16px"><div class="card-head"><h3 id="previewHead" tabindex="-1">Your daily checklist</h3><a class="btn-link" style="font-size:14px" href="#/edit/track">Edit</a></div>' +
       '<div class="card-body" style="padding-bottom:6px"><p class="muted" style="margin:0">Starting Day 1, here’s your daily checklist.</p></div>' +
       '<ul class="checklist">' + list.map(function (it) {
-        // Finishers and mobility say which days they're on (1.9.0): "2 days a week" for those.
-        var on = it.id === 'finisher' ? person.setup.finisherDays : it.id === 'mobility' ? person.setup.mobilityDays : [];
+        // Finishers, skill work and mobility say which days they're on (1.9.0): "2 days a week" for those.
+        var on = it.id === 'finisher' ? person.setup.finisherDays : it.id === 'skill' ? person.setup.skillDays : it.id === 'mobility' ? person.setup.mobilityDays : [];
         var days = String(it.sub || '').indexOf(daysText(on)) >= 0 ? on.length : 0;
         return '<li class="ci"><span class="ci-icon">' + icon(it.icon || 'star') + '</span><div><div class="ci-label">' + esc(it.label) + '</div>' + (it.sub ? '<div class="ci-sub">' + esc(it.sub) + '</div>' : '') + '</div><span class="badge">' + (it.kind === 'meals' ? '4 meals' : it.units[0][2] === 1 ? 'weekly goal' : it.units[0][2] === 2 ? 'bonus' : days ? days + (days === 1 ? ' day' : ' days') + ' a week' : 'yes / no') + '</span></li>';
       }).join('') + '</ul></section>';
@@ -3084,7 +3145,7 @@
       var kept = (r.entry && r.entry.a) || {};
       var lost = Object.keys(sent).filter(function (k) { return (sent[k] === 1 || sent[k] === 0) && kept[k] !== sent[k]; }).length;
       var was = itemsForDate(date) || [];
-      // (A finisher or mobility kept only for its Yes goes when that Yes does: the list changed without an
+      // (A finisher, skill work or mobility kept only for its Yes goes when that Yes does: the list changed without an
       // answer being lost, so it's drawn again with no "wasn't kept", review 12/11/2026.)
       var has = {}, page = {};
       ((r.entry && r.entry.u) || []).forEach(function (u) { has[u[0]] = true; });
@@ -3608,8 +3669,9 @@
     var dp = draftFromPerson(), preview = checklistPreview(dp).slice(1), short = { nutrition: 'Nutrition', finishers: 'Finishers', mobility: 'Mobility' };
     var checklist = preview.map(function (x) { return short[x[0]] || (x[0] === 'skill' ? x[2] : x[1]); });
     // (Their days get a row of their own, which opens the short days page: review 12/11/2026.)
-    var days = preview.filter(function (x) { return x[0] === 'finishers' || x[0] === 'mobility'; }).map(function (x) { return x[1]; }).join(' · ');
-    var daysLabel = dp.track.finishers && dp.track.mobility ? 'Finisher and mobility days' : dp.track.finishers ? 'Finisher days' : 'Mobility days';
+    var days = preview.filter(function (x) { return x[0] === 'finishers' || x[0] === 'skill' || x[0] === 'mobility'; }).map(function (x) { return x[1]; }).join(' · ');
+    var kinds = andList([dp.track.finishers && 'finisher', dp.track.skill && 'skill work', dp.track.mobility && 'mobility'].filter(Boolean)); // ("Finisher and mobility days")
+    var daysLabel = kinds.charAt(0).toUpperCase() + kinds.slice(1) + ' days';
     var plan = s.track && s.track.nutrition ? (s.plan === 'other' ? 'Other: ' + s.planOther : (planInfo(s.plan) || {}).label) : 'Not tracking nutrition';
     var row = function (ic, label, value, href) {
       return '<a class="list-row" href="' + href + '"><span class="ci-icon">' + icon(ic) + '</span><span class="grow"><span class="meta">' + esc(label) + '</span><span class="title" style="display:block">' + value + '</span></span>' + icon('chevR') + '</a>';
@@ -3827,6 +3889,7 @@
     d.hydrationMode = s.hydrationOz ? 'custom' : 'weight';
     d.finisherDays = s.finisherDays.slice();
     d.skill = s.skill || '';
+    d.skillDays = s.skillDays.slice();
     d.mobilityAreas = s.mobilityAreas.slice();
     d.mobilityDays = s.mobilityDays.slice();
     d.other = ownBoxes(s.own);
@@ -3879,9 +3942,9 @@
     };
   }
 
-  /** The page an edit link draws: the days link with no finishers or mobility, like any other, shows the habits page ('track'). */
+  /** The page an edit link draws: the days link with no finishers, skill work or mobility, like any other, shows the habits page ('track'). */
   function editShows(section, d) {
-    if (section === 'days') return d.track.finishers || d.track.mobility ? 'days' : 'track';
+    if (section === 'days') return d.track.finishers || d.track.skill || d.track.mobility ? 'days' : 'track';
     return /^(gym|goal|coaches|shirt|password)$/.test(section) ? section : 'track';
   }
 
@@ -3925,12 +3988,12 @@
       body = '<h1>Change password</h1><p class="lead">You’ll stay signed in here. Other devices will need the new password.</p>' +
         '<label class="field"><span class="label">Current password</span><input class="input" type="password" data-field="pwCurrent" autocomplete="current-password" data-autofocus></label>' +
         '<label class="field"><span class="label">New password</span><span class="input-wrap"><input class="input" type="password" data-field="pwNew" autocomplete="new-password"><button class="icon-btn reveal" type="button" data-act="reveal" aria-label="Show password">' + icon('eye') + '</button></span><span class="hint">At least 6 characters.</span></label>';
-    } else if (section === 'days' && (d.track.finishers || d.track.mobility)) {
-      // "Choose my days" on Today's card (1.9.0): just these two, not the whole checklist.
-      var fin = d.track.finishers, mob = d.track.mobility;
+    } else if (section === 'days' && (d.track.finishers || d.track.skill || d.track.mobility)) {
+      // "Choose my days" on Today's card (1.9.0): just these, not the whole checklist (skill work too, 1.10.0).
+      var fin = d.track.finishers, kinds = [fin && 'finishers', d.track.skill && 'skill work', d.track.mobility && 'mobility'].filter(Boolean);
       body = '<h1>Pick your days</h1><p class="lead">' + (S.edit.from !== 'profile' ? 'You can change them any time on your Profile.'
-        : fin && mob ? 'Your finishers and mobility show on your checklist on the days you pick.' : fin ? 'Your finishers show on your checklist on the days you pick.' : 'Your mobility shows on your checklist on the days you pick.') + '</p>' +
-        (d.track.finishers ? finisherCard(d) : '') + (d.track.mobility ? mobilityCard(d) : '') + healthHtml() + during;
+        : 'Your ' + andList(kinds) + (kinds.length > 1 || fin ? ' show' : ' shows') + ' on your checklist on the days you pick.') + '</p>' +
+        (d.track.finishers ? finisherCard(d) : '') + (d.track.skill ? skillCard(d) : '') + (d.track.mobility ? mobilityCard(d) : '') + healthHtml() + during;
     } else {
       section = 'track';
       body = stepTrack(d, true) + (needsDetails(d) ? '<div style="height:18px"></div>' + stepDetails(d, true) : '') + during;
@@ -4014,7 +4077,7 @@
     // of them doesn't go along (it could be older than what they saved on another one). The days go
     // with the pages that show them, and with the rest once they're their own pick (setupFromDraft).
     var picks = section === 'track' || section === 'days';
-    var body = section === 'shirt' ? { shirt: d.shirt, size: d.size } : { setup: setupFromDraft(d, !picks && S.me.person.setup.pickDays) };
+    var body = section === 'shirt' ? { shirt: d.shirt, size: d.size } : { setup: setupFromDraft(d, !picks && (S.me.person.setup.pickDays || S.me.person.setup.pickSkillDays)) };
     var back = editBack(), save = editSave();
     api('setup', body).then(function (r) {
       var still = save.landed();
@@ -4180,6 +4243,8 @@
       return;
     }
     d[field] = value;
+    // (A skill idea lights up as its words are typed, 1.10.0: each one has a plan of its own.)
+    if (field === 'skill') Array.prototype.forEach.call(app.querySelectorAll('[data-act="idea"][data-target="skill"]'), function (el) { markIdea(el, value); });
   }
 
   document.addEventListener('input', function (e) {
@@ -4401,7 +4466,7 @@
       case 'plan': d.plan = el.dataset.plan; delete S.errors.plan; rerender(); break;
       case 'sleep': d.sleepHours = Number(el.dataset.val); rerender(); break;
       case 'pick':
-        // A day for finishers or mobility, or an area (1.9.0). The button keeps focus through the repaint.
+        // A day for finishers, skill work or mobility, or an area (1.9.0). The button keeps focus through the repaint.
         pickTap(d, el.dataset.target, el.dataset.target === 'mobilityAreas' ? el.dataset.val : Number(el.dataset.val));
         rerender();
         focusOn('[data-act="pick"][data-target="' + el.dataset.target + '"][data-val="' + el.dataset.val + '"]');
@@ -4481,7 +4546,7 @@
         break;
       case 'keep-days': keepDays(); break;
       case 'wo-open':
-        // A finisher or mobility opens right in its row, and stays open (or closed) for this visit (1.9.0).
+        // A finisher, skill work or mobility opens right in its row, and stays open (or closed) for this visit (1.9.0).
         var woKey = el.dataset.date + '|' + el.dataset.key;
         S.woOpen[woKey] = !S.woOpen[woKey];
         updateChecklistOnly(el.dataset.date);

@@ -155,3 +155,92 @@ test('mobility: no move or video is in two areas’ A lists, or two areas’ B l
     }
   }
 });
+
+/* ------------------------------------------------------------- skill work (1.15.0) ---- */
+
+// Kevin, 12/14/2026: "let's build the skill work and give people a choice between 1-2 days of skills and pick which
+// day they want it to be on". Three sessions a skill, one for each two weeks; a second day in a week repeats it.
+const SRC = require(path.join(ROOT, 'content', 'programs-2027.js')); // (with each drill's seconds, which the build leaves out)
+const SKILLS = Object.keys(P.skills);
+const STEPS = ['prep', 'build', 'practice'];
+const sv = (d) => (d.videos || []).map((v) => (P.SV[v] || [])[1]);
+
+test('skill work: every skill has 3 sessions of prep, build, practice, about 10 minutes each by the clock of its drills', () => {
+  assert.ok(SKILLS.includes('other'), 'a general plan for a skill we have no plan for');
+  for (const k of SKILLS) {
+    const s = P.skills[k];
+    assert.ok(s.label && s.test && typeof s.needs === 'string', k);
+    assert.equal(s.sessions.length, 3, k);
+    assert.equal(new Set(s.sessions.map((x) => x.name)).size, 3, k);
+    s.sessions.forEach((x, i) => {
+      const at = k + ' ' + (i + 1) + ' ' + x.name;
+      assert.deepEqual(Array.from(x.drills, (d) => d.part), STEPS, at); // (an array of this context, as linesFor's above)
+      assert.ok(x.min >= 8 && x.min <= 12, at);
+      // The drills' own time, and 20 seconds to change between them, is within a minute of what it says.
+      const drills = SRC.skills[k].sessions[i].drills;
+      const sec = drills.reduce((t, d) => t + d.sec, 0) + 20 * (drills.length - 1);
+      assert.ok(Math.abs(sec / 60 - x.min) <= 1, at + ': says ' + x.min + ' min, its drills take ' + Math.round(sec / 6) / 10);
+      for (const d of x.drills) {
+        assert.ok(d.name && d.dose && d.how, at + ': ' + d.name);
+        assert.equal(d.sec, undefined, 'the build leaves out the seconds');
+        assert.ok(k === 'other' || d.videos.length, at + ': ' + d.name + ' has a video');
+        for (const id of sv(d)) assert.match(String(id), /^[\w-]{11}$/, at + ': ' + d.name);
+      }
+    });
+  }
+  const used = new Set(SKILLS.flatMap((k) => P.skills[k].sessions.flatMap((x) => x.drills.flatMap((d) => d.videos))));
+  for (const v of Object.keys(P.SV)) assert.ok(used.has(v), 'video ' + v + ' is used');
+});
+
+// The same rule as mobility's (Kevin, 12/13/2026): no "Skip this one if" lines; the pain line at the top is for everyone.
+test('skill work: no drill tells anyone to skip it, no straight quotes, and the week, repeat and pain lines are there', () => {
+  for (const k of SKILLS) for (const x of P.skills[k].sessions) for (const d of x.drills) {
+    assert.equal(d.caution, undefined, k + ' ' + d.name);
+    for (const t of [d.name, d.dose, d.how, d.home || '', d.easier || '', d.harder || '']) {
+      assert.doesNotMatch(t, /\bskip\b/i, k + ' ' + d.name);
+      assert.doesNotMatch(t, /['"]/, k + ' ' + d.name + ': ' + t);
+    }
+  }
+  for (const k of SKILLS) for (const t of [P.skills[k].label, P.skills[k].test, P.skills[k].needs].concat(P.skills[k].sessions.map((s) => s.name))) assert.doesNotMatch(t, /['"]/, k);
+  assert.equal(P.skillWeeks.length, 3);
+  assert.match(P.skillWeeks[2], /Day 41/);
+  assert.match(P.skillAgain, /^Done this session before\?/);
+  assert.match(P.skillPain, /hurts, pinches or tingles/);
+});
+
+test('skill work: weeks 1-2, 3-4 and 5-6 each have their own session; a second day that week, or the second week, does it again', () => {
+  for (const k of SKILLS) for (const per of [1, 2]) for (const w of WEEKS) for (let nth = 0; nth < per; nth++) {
+    const s = P.skillFor(k, w, nth, per), at = k + ' ' + per + '/wk week ' + w + ' #' + (nth + 1);
+    const block = Math.floor((w - 1) / 2);
+    assert.equal(s.name, P.skills[k].sessions[block].name, at);
+    assert.deepEqual([s.key, s.block, s.again], [k, block, !(w % 2 === 1 && nth === 0)], at);
+  }
+  assert.equal(P.skillFor('no such skill', 1, 0, 1).key, 'other');
+});
+
+test('skill work: what people type finds its plan; every idea chip on the sign-up has a plan of its own', () => {
+  const window = {};
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'assets', 'content.js'), 'utf8'), { window });
+  for (const idea of window.RES27_CONTENT.skillIdeas) assert.notEqual(P.skillOf(idea), 'other', idea);
+  const TYPED = {
+    'Pull-ups': 'pullup', 'Muscle-ups': 'mu', 'Toes-to-bar': 't2b', 'Handstand push-ups': 'hspu', 'Push ups': 'pushup', 'Compromised Running': 'run',
+    'HSPU': 'hspu', 'Snatch technique': 'snatch', 'Double-unders': 'du', 'Handstand walk': 'hswalk', 'Rope climbs': 'rope',
+    'double unders': 'du', 'DUs': 'du', 'dubs': 'du', 'jump rope': 'du', 'strict pull ups': 'pullup', 'chest to bar': 'pullup', 'C2B pull-ups': 'pullup',
+    'chin-ups': 'pullup', 'T2B': 't2b', 'toes 2 bar': 't2b', 'knees to elbows': 't2b', 'bar muscle up': 'mu', 'BMU': 'mu', 'Bar muscle-ups': 'mu',
+    'strict HSPU': 'hspu', 'handstand pushups': 'hspu', 'handstands': 'hswalk', 'HS walk': 'hswalk',
+    'squat snatch': 'snatch', 'pushups': 'pushup', 'HYROX': 'run', 'Hyrox running': 'run',
+    // Hyphens, plurals, run together (review 12/14/2026).
+    'jump-rope': 'du', 'jump-rope double unders': 'du', 'jumping rope': 'du', 'skip rope': 'du', 'speed rope': 'du', 'rope skipping': 'du', 'dbl unders': 'du',
+    'HS push-ups': 'hspu', 'Strict HS push-ups': 'hspu', 'Hand-stand push-ups': 'hspu', 'Handstand-push-ups': 'hspu', 'handstandpushups': 'hspu',
+    'H.S.P.U.': 'hspu', 'HSPUs': 'hspu', 'Pike push-ups': 'hspu', 'T2Bs': 't2b', 'TTBs': 't2b', 'K2Es': 't2b', 'KTEs': 't2b', 'hanging knee raises': 't2b',
+    'C2Bs': 'pullup', 'butterfly pull-ups': 'pullup', 'kipping pull ups': 'pullup', 'HSWs': 'hswalk', 'Hand-stand walk': 'hswalk',
+    // A different skill than the plan's: the general plan, with their own words (review 12/14/2026).
+    'ring muscle-ups': 'other', 'Muscle-ups (rings)': 'other', 'RMU': 'other', 'legless rope climbs': 'other', 'battle ropes': 'other',
+    'DB snatch': 'other', 'Kettlebell snatch': 'other', 'KB snatches': 'other', 'wall walks': 'other', 'Wall-walks': 'other', 'overhead squat': 'other', 'OHS': 'other',
+    '2k row': 'other', 'rowing 2k': 'other', '1k ski': 'other', '10k bike': 'other', 'HYROX sled push': 'other', 'HYROX wall balls': 'other',
+    'rowing technique for HYROX': 'other', 'running': 'other', '5k': 'other', 'I want to run a 5k': 'other', 'mile time': 'other',
+    // The one named first wins; nothing we have a plan for gets the general one.
+    'Pull-ups and toes-to-bar': 'pullup', 'toes to bar and pull ups': 't2b', 'pistols': 'other', 'L-sit': 'other', 'clean and jerk': 'other', 'emu': 'other', '': 'other',
+  };
+  for (const [words, key] of Object.entries(TYPED)) assert.equal(P.skillOf(words), key, words);
+});

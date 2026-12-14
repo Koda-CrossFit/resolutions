@@ -94,6 +94,7 @@ function newPage(me, change) {
   const out = fields(me, change);
   if (out.track.finishers) Object.assign(out, { finisherDays: s.finisherDays, finishersPerWeek: s.finisherDays.length });
   if (out.track.mobility) Object.assign(out, { mobilityAreas: s.mobilityAreas, mobilityDays: s.mobilityDays });
+  if (out.track.skill && (s.skillDays || []).length) out.skillDays = s.skillDays; // (1.15.0)
   if (out.track.other) out.own = out.other = s.own.map((h) => h.text || h);
   return out;
 }
@@ -507,7 +508,7 @@ test('changed mid-week: a blank day before it gets the list it had then, wheneve
   const { gas, post } = world();
   const pat = join(post, Object.assign({}, NEW, { track: { workout: true, sleep: true, finishers: true, mobility: true, other: true }, sleepHours: 7 }));
   gas.setNow(at(3)); // Wednesday, with nothing filled in yet
-  const me = pat.setup(newPage(pat.me(), { finisherDays: [1, 3, 6], mobilityAreas: ['ankles'], mobilityDays: [2, 3], own: ['Walk'], sleepHours: 9, track: { skill: true, recovery: true }, skill: 'Pull-ups' }));
+  const me = pat.setup(newPage(pat.me(), { finisherDays: [1, 3, 6], mobilityAreas: ['ankles'], mobilityDays: [2, 3], own: ['Walk'], sleepHours: 9, track: { skill: true, recovery: true }, skill: 'Pull-ups', skillDays: [3] }));
   assert.deepEqual([1, 2, 3].map((n) => list(me, n).join(' ')), ['sleep mobility other1 other2', 'sleep finisher other1 other2', 'sleep finisher skill mobility recovery other3']);
   assert.deepEqual([item(me, 1, 'sleep').label, item(me, 3, 'sleep').label], ['Slept 7+ hours', 'Slept 9+ hours']);
   assert.deepEqual([item(me, 1, 'mobility').sub, item(me, 1, 'mobility').pick], [HIPS + '\u00a0+ ' + SHOULDERS, { w: 1, i: 1, of: 2, areas: ['hips', 'shoulders'] }]);
@@ -740,7 +741,7 @@ test('points, the Check-ins tab and the team standings count them like any habit
 
 /* -------------------------------------------------------------------- the walkthrough ---- */
 
-test('the walkthrough’s sample week: finishers and mobility done on each of their days, whatever they picked; Day 3 is a 10', () => {
+test('the walkthrough’s sample week: finishers, skill work and mobility done on each of their days, whatever they picked; Day 3 is a 10', () => {
   const { post } = world(-30, { tour_email: 'film@example.com' });
   const all = {};
   ['nutrition', 'workout', 'sleep', 'protein', 'hydration', 'finishers', 'skill', 'mobility', 'recovery', 'other'].forEach((k) => {
@@ -749,12 +750,12 @@ test('the walkthrough’s sample week: finishers and mobility done on each of th
   const full = Object.assign({}, NEW, { track: all, plan: 'recommended', sleepHours: 7, proteinG: 150, hydrationOz: 80, skill: 'Double-unders', own: ['Read 10 pages', 'No alcohol', 'Walk'] });
   const usual = { nutrition: true, workout: true, sleep: true, hydration: true, finishers: true, mobility: true };
   const setups = [
-    [full, [2, 4], [1, 4]],
-    [Object.assign({}, full, { finisherDays: [1, 2, 3], mobilityDays: [3, 5, 6], mobilityAreas: ['ankles'] }), [1, 2, 3], [3, 5, 6]],
-    [Object.assign({}, full, { track: usual, finisherDays: [7], mobilityDays: [6, 7] }), [], [6]],
-    [Object.assign({}, full, { finisherDays: undefined, mobilityAreas: undefined, mobilityDays: undefined, own: undefined, mobility: 'Wrists', finishersPerWeek: 3 }), [1, 3, 5], [2, 4]], // (an older page's sign-up)
+    [full, [2, 4], [1, 4], [2, 5]],
+    [Object.assign({}, full, { finisherDays: [1, 2, 3], mobilityDays: [3, 5, 6], mobilityAreas: ['ankles'], skillDays: [3] }), [1, 2, 3], [3, 5, 6], [3]],
+    [Object.assign({}, full, { track: usual, finisherDays: [7], mobilityDays: [6, 7] }), [], [6], []],
+    [Object.assign({}, full, { finisherDays: undefined, mobilityAreas: undefined, mobilityDays: undefined, own: undefined, mobility: 'Wrists', finishersPerWeek: 3 }), [1, 3, 5], [2, 4], [2, 5]], // (an older page's sign-up)
   ];
-  setups.forEach(([setup, finishers, mobility], i) => {
+  setups.forEach(([setup, finishers, mobility, skill], i) => {
     const pat = join(post, setup, { email: 'film+tour' + i + '@example.com' });
     const go = (day) => {
       const r = pat.send({ action: 'tourDay', day });
@@ -769,10 +770,10 @@ test('the walkthrough’s sample week: finishers and mobility done on each of th
       filled.forEach((n) => {
         const e = me.history[D(n)];
         assert.ok(n === 3 ? e.s === 10 : e.s >= 7 && e.s <= 10, why + ': Day ' + n + ' scored ' + e.s);
-        assert.deepEqual([e.f, e.u.some((u) => Number(u[2]) === 1), e.a.finisher, e.a.mobility], [0, false, finishers.indexOf(n) < 0 ? undefined : 1, mobility.indexOf(n) < 0 ? undefined : 1], why + ': Day ' + n);
+        assert.deepEqual([e.f, e.u.some((u) => Number(u[2]) === 1), e.a.finisher, e.a.mobility, e.a.skill], [0, false, finishers.indexOf(n) < 0 ? undefined : 1, mobility.indexOf(n) < 0 ? undefined : 1, skill.indexOf(n) < 0 ? undefined : 1], why + ': Day ' + n);
       });
       assert.equal(me.totals.days, filled.length);
-      assert.ok(me.checklists[D(day)].every((x) => !/^(finisher|mobility)$/.test(x.id) || x.pick), why + ': today’s has its workout');
+      assert.ok(me.checklists[D(day)].every((x) => !/^(finisher|skill|mobility)$/.test(x.id) || x.pick), why + ': today’s has its workout');
     }
     const week = go(7).history;
     assert.ok(Object.keys(week).filter((d) => week[d].s < 10).length >= 3, 'a real week: some days missed something');

@@ -3921,10 +3921,10 @@ const stayLocal = (route) => {
   await p48.click('[data-act="next"]');
   await p48.waitForSelector('#finisherCard');
   await tapPicks(p48, 'mobilityAreas', ['shoulders', 'ankles']);
-  const tinyDetails = [await sideways(p48), await tooSmall(p48), await dayRow(p48, '#finisherCard'), await dayRow(p48, '#mobilityCard')];
+  const tinyDetails = [await sideways(p48), await tooSmall(p48), await dayRow(p48, '#finisherCard'), await dayRow(p48, '#mobilityCard'), await dayRow(p48, '#skillCard')];
   await p48.screenshot({ path: path.join(OUT, 'picks-05-details-320-dark.png'), fullPage: true });
   check('a 320px phone (dark): the habits page with three habits of their own (one long) and the details page have no sideways scroll, the days in one row of 44px buttons, nothing too small',
-    tinyHabits[0] <= 0 && tinyHabits[1].length === 0 && tinyDetails[0] <= 0 && tinyDetails[1].length === 0 && tinyDetails[2] && tinyDetails[3], JSON.stringify([tinyHabits, tinyDetails]));
+    tinyHabits[0] <= 0 && tinyHabits[1].length === 0 && tinyDetails[0] <= 0 && tinyDetails[1].length === 0 && tinyDetails[2] && tinyDetails[3] && tinyDetails[4], JSON.stringify([tinyHabits, tinyDetails]));
   await c48.close();
 
   // (4) Signed up before there were days (that page sent how many finishers a week and the mobility words): Today
@@ -5654,6 +5654,126 @@ const stayLocal = (route) => {
   check('a sign-up saved by the app before this (3 finishers a week, "Hips and ankles", one habit of its own): Mon, Wed and Fri, hips and ankles on Tue and Thu, its habit kept',
     oldDraftOwn.boxes.join('|') === 'Read 10 pages' && oldDraftPicks.fin === '1,3,5' && oldDraftPicks.areas === 'hips,ankles' && oldDraftPicks.mob === '2,4', JSON.stringify([oldDraftOwn.boxes, oldDraftPicks]));
   await c46.close();
+
+  // (12) Skill work days (app 1.10.0, backend 1.15.0. Kevin, 12/14/2026: "give people a choice between 1-2 days of skills and
+  // pick which day they want it to be on"). Two sign-ups from a page before them: Tue and Fri are our guess, and Today asks.
+  // Choose my days opens just the skill card; the session opens in the row on its days only.
+  await at('2027-01-20T19:00:00-07:00'); // Wed, Day 10
+  const skSetup = (track, more) => Object.assign({ goal: 'performance', track: Object.assign({ nutrition: true, workout: true, sleep: true, skill: true }, track), plan: 'recommended', sleepHours: 7, coaches: [] }, more);
+  const skSam = await api({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Sam', last: 'Skill', email: 'sam.skill@example.com', password: 'koda2027', shirt: 'tee', size: 'M', setup: skSetup({}, { skill: 'Double-unders' }) });
+  const skKit = await api({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Kit', last: 'Skill', email: 'kit.skill@example.com', password: 'koda2027', shirt: 'tee', size: 'M', setup: skSetup({ finishers: true }, { skill: 'Pull-ups', finishersPerWeek: 2 }) });
+  const skOf = (r) => r.me ? [r.me.person.setup.skillDays.join(), r.me.person.setup.pickSkillDays, r.me.person.setup.pickDays] : r.error;
+  check('skill days: two sign-ups from a page before them get Tue and Fri as our guess, on a flag of its own',
+    JSON.stringify([skOf(skSam), skOf(skKit)]) === JSON.stringify([['2,5', true, false], ['2,5', true, true]]), JSON.stringify([skOf(skSam), skOf(skKit)]));
+  const cSk = await phone();
+  const pSk = watch(await cSk.newPage());
+  const skCard = (p) => p.evaluate(() => { const c = document.querySelector('.pick-days'); return c ? c.querySelector('p').textContent : null; });
+  await pSk.goto(asUrl('kit.skill@example.com', '#/today'));
+  await pSk.waitForSelector('.pick-days');
+  const kitCard = await skCard(pSk);
+  await pSk.click('[data-act="keep-days"]');
+  await pSk.waitForFunction(() => !document.querySelector('.pick-days'), null, { timeout: 8000 });
+  const kitKept = (await api({ action: 'me', token: skKit.token })).me.person.setup;
+  await pSk.goto(asUrl('sam.skill@example.com', '#/today'));
+  await pSk.waitForSelector('.pick-days');
+  const samCard = await skCard(pSk);
+  check('"Pick your days" says which skill and where we put it, alone and with finishers; Keep these makes both theirs',
+    samCard === 'Skill work now has its own days, with each session in the app. We put your skill work (Double-unders) on Tue and Fri.' &&
+    kitCard === 'Finishers and skill work now have their own days, with the workouts in the app. We put your finishers on Mon and Wed and your skill work (Pull-ups) on Tue and Fri.' &&
+    kitKept.pickDays === false && kitKept.pickSkillDays === false && kitKept.skillDays.join() === '2,5' && kitKept.finisherDays.join() === '1,3', JSON.stringify([samCard, kitCard, kitKept.pickDays, kitKept.pickSkillDays]));
+  await pSk.click('.pick-days a[href="#/edit/days"]');
+  await pSk.waitForSelector('#skillCard');
+  const skIdeas = (p) => p.evaluate(() => Array.from(document.querySelectorAll('[data-act="idea"][data-target="skill"]')).map((b) => b.dataset.val + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')));
+  const skPage = await pSk.evaluate(() => ({
+    lead: document.querySelector('.flow-body .lead').textContent, cards: Array.from(document.querySelectorAll('.detail-card')).map((c) => c.id).join(), health: document.querySelectorAll('.health-line').length,
+    skill: document.querySelector('[data-field="skill"]').value, label: document.querySelector('#skillCard .field .label').textContent,
+    days: Array.from(document.querySelectorAll('[data-target="skillDays"][aria-pressed="true"]')).map((b) => b.dataset.val).join(), line: document.querySelector('#skillCard .pick-line').textContent,
+  }));
+  const ideas1 = await skIdeas(pSk), skRow = await dayRow(pSk, '#skillCard');
+  check('Choose my days: just the skill card (its box, its ideas with Double-unders on, Tue and Fri on, "Pick 1 or 2 days."), the days in one row, one health line',
+    skPage.lead === 'You can change them any time on your Profile.' && skPage.cards === 'skillCard' && skPage.health === 1 && skPage.skill === 'Double-unders' && skPage.label === 'Which skill do you want to work on?' &&
+    skPage.days === '2,5' && skPage.line === 'Pick 1 or 2 days.' && ideas1.join('|') === CONTENT.skillIdeas.map((x, i) => x + (i ? '' : '*')).join('|') && ideas1.length === 10 && skRow, JSON.stringify([skPage, ideas1, skRow]));
+  await tapPicks(pSk, 'skillDays', [3]);
+  const skOver = await pSk.evaluate(() => { const l = document.querySelector('#skillCard .pick-line'); return (l.classList.contains('is-over') ? '!' : '') + l.textContent; });
+  await tapPicks(pSk, 'skillDays', [2, 5]);
+  await pSk.click('[data-act="save-edit"]');
+  await pSk.waitForSelector('#skillCard .error');
+  const skNone = await pSk.evaluate(() => document.querySelector('#skillCard .error').textContent.trim());
+  await pSk.fill('[data-field="skill"]', 'dubs');
+  const ideas2 = await skIdeas(pSk);
+  await pSk.fill('[data-field="skill"]', 'double-unders');
+  const ideas3 = await skIdeas(pSk);
+  await tapPicks(pSk, 'skillDays', [3, 5]);
+  await pSk.click('[data-act="save-edit"]');
+  await pSk.waitForFunction(() => location.hash === '#/today', null, { timeout: 8000 });
+  await dayOn(pSk, '2027-01-20');
+  const samNow = (await api({ action: 'me', token: skSam.token })).me.person.setup;
+  check('…a third day says "That’s 2 days, the most…", none "Pick 1 or 2 days for your skill work."; an idea lights up as its words are typed; saved, it’s Today with no card',
+    skOver === '!That’s 2 days, the most. Tap one off to pick another.' && skNone === 'Pick 1 or 2 days for your skill work.' && !ideas2.some((x) => /\*$/.test(x)) && ideas3[0] === 'Double-unders*' &&
+    samNow.skillDays.join() === '3,5' && samNow.pickSkillDays === false && samNow.skill === 'double-unders' && !(await pSk.$('.pick-days')), JSON.stringify([skOver, skNone, ideas2, ideas3[0], samNow.skillDays, samNow.pickSkillDays]));
+  // Day 10 (Wed) is one of the days picked: week 2's first, so the same session as week 1's.
+  await loaded(pSk, 'skill');
+  const K2 = P.skillFor('du', 2, 0, 2), sk1 = await rowOf(pSk, 'skill');
+  await pSk.click('[data-act="wo-open"][data-key="skill"]');
+  const sk2 = await rowOf(pSk, 'skill');
+  const skLines = 1 + K2.drills.reduce((n, d) => n + 1 + (d.home ? 1 : 0) + (d.easier ? 1 : 0) + (d.harder ? 1 : 0), 0);
+  check('Day 10 (a skill day): "Skill work: double-unders" with its session and minutes; opened, the two weeks’ note, "Done this session before?" (week 2), the pain line, then the plan, what they’ll need and each drill with its step, lines and videos, and a Hide',
+    sk1.label === 'Skill work: double-unders' && sk1.sub === K2.min + ' min · ' + K2.name && sk1.button === 'See the session' && K2.again &&
+    sk2.notes.join('|') === P.skillWeeks[0] && sk2.small.join('|') === [P.skillAgain, P.skillPain, anotherDay].join('|') && sk2.areas.join('|') === 'Double-unders' &&
+    sk2.sessions.join('|') === K2.name + ' · ' + K2.min + ' min' && sk2.drills.join('|') === K2.drills.map((d) => d.name).join('|') && sk2.parts.join('|') === '1 · Prep|2 · Build|3 · Practice' &&
+    sk2.lines[0] === 'You’ll need: ' + P.skills.du.needs && sk2.lines.length === skLines && !sk2.lines.some((l) => /\bskip\b/i.test(l)) &&
+    sk2.videos.length === K2.drills.reduce((n, d) => n + d.videos.length, 0) && sk2.videos.every((v) => /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(v[1]) && v[2] === '_blank') &&
+    sk2.order.join(',') === 'wo-note,wo-small,wo-small,wo-area,wo-small,btn', JSON.stringify(sk2).slice(0, 900));
+  await pSk.screenshot({ path: path.join(OUT, 'skill-01-day10-session.png'), fullPage: true });
+  const tinySk = [await sideways(pSk), await tooSmall(pSk)];
+  await pSk.click('[data-act="wo-open"][data-key="skill"][data-val="end"]');
+  await wait(300);
+  const sk3 = await rowOf(pSk, 'skill');
+  check('…nothing too small or sideways, and its Hide closes it', tinySk[0] <= 0 && tinySk[1].length === 0 && !sk3.open, JSON.stringify([tinySk, sk3.open]));
+  // The change counts from today: Monday has no skill work either way, and Tuesday (blank) keeps the days it had.
+  await pSk.goto(BASE + '/#/day/2027-01-18');
+  await dayOn(pSk, '2027-01-18');
+  const skMon = await rowOf(pSk, 'skill');
+  await pSk.goto(BASE + '/#/day/2027-01-19');
+  await dayOn(pSk, '2027-01-19');
+  await loaded(pSk, 'skill');
+  const skTue = await rowOf(pSk, 'skill');
+  check('a day that isn’t one of its days has no skill work; a blank day before the change keeps its list (Tue, with the words it had)',
+    skMon === null && skTue && skTue.label === 'Skill work: Double-unders' && skTue.sub === P.skillFor('du', 2, 0, 2).min + ' min · ' + K2.name, JSON.stringify([skMon, skTue && [skTue.label, skTue.sub]]));
+  await pSk.goto(BASE + '/#/profile');
+  await pSk.waitForSelector('a[href="#/edit/shirt"]');
+  const skRows = await profileRows(pSk);
+  await pSk.goto(BASE + '/#/edit/days?from=profile');
+  await pSk.waitForSelector('#skillCard');
+  const skLead = await pSk.evaluate(() => document.querySelector('.flow-body .lead').textContent);
+  check('Profile: "Skill work days" says the skill and its days and opens the days page, which says skill work shows on the days picked',
+    JSON.stringify(skRows['Skill work days']) === JSON.stringify(['Skill: double-unders (Wed, Fri)', '#/edit/days?from=profile']) && skLead === 'Your skill work shows on your checklist on the days you pick.', JSON.stringify([skRows, skLead]));
+  await pSk.click('[data-act="cancel-edit"]');
+  // Day 6 (Sat): the bonus asks for the starting clip of their skill or mobility test, so it shows the skill's test.
+  await at('2027-01-16T18:00:00-07:00');
+  await pSk.goto(BASE + '/#/today');
+  await pSk.reload();
+  await dayOn(pSk, '2027-01-16');
+  await pSk.waitForSelector('#checklistCard .ci.is-bonus .ci-wide .wo-line', { timeout: 15000 });
+  const skTest = await pSk.evaluate(() => Array.from(document.querySelectorAll('#checklistCard .ci.is-bonus .ci-wide .wo-line')).map((l) => l.textContent));
+  check('Day 6: the bonus task asks for a skill or mobility clip, so it shows their skill test', skTest.join('|') === 'Your skill test (double-unders): ' + P.skills.du.test, JSON.stringify(skTest));
+  // Week 3 (Day 17, Wed): the next session, new this week, so no "Done this session before?" line.
+  await at('2027-01-27T18:00:00-07:00');
+  await pSk.reload();
+  await dayOn(pSk, '2027-01-27');
+  await loaded(pSk, 'skill');
+  await pSk.click('[data-act="wo-open"][data-key="skill"]');
+  const K3 = P.skillFor('du', 3, 0, 2), sk4 = await rowOf(pSk, 'skill');
+  check('week 3: the next session ("' + K3.name + '"), its two weeks’ note, and no "Done this session before?" line: it’s new this week',
+    K3.name !== K2.name && sk4.sub === K3.min + ' min · ' + K3.name && sk4.notes.join('|') === P.skillWeeks[1] && sk4.small.join('|') === [P.skillPain, anotherDay].join('|'), JSON.stringify(sk4).slice(0, 400));
+  // Before Day 1: the list says the skill and its days, "2 days a week".
+  await at('2027-01-05T10:00:00-07:00');
+  await pSk.reload();
+  await pSk.waitForSelector('#previewHead');
+  const skBefore = await pSk.evaluate(() => Array.from(document.querySelectorAll('.ci')).filter((li) => (li.querySelector('.ci-label') || {}).textContent === 'Skill work').map((li) => li.querySelector('.ci-sub').textContent + '|' + li.querySelector('.badge').textContent));
+  check('before Day 1: "Skill work", "double-unders · Wed, Fri", 2 days a week', skBefore.join() === 'double-unders · Wed, Fri|2 days a week', JSON.stringify(skBefore));
+  await cSk.close();
+  await at('2027-01-20T19:00:00-07:00');
 
   // (Sixth review 12/11/2026) Midnight. Each copy says which day it was asked for (the today its request carried), and a
   // page holding a copy asked for before the phone's midnight is "Updating to today…" until today's is in. Phones on the

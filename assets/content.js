@@ -166,7 +166,7 @@ window.RES27_CONTENT = {
     { id: 'protein', label: 'Daily protein minimum', sub: 'Hit your protein goal every day', icon: 'protein' },
     { id: 'hydration', label: 'Hydration', sub: 'Drink your daily water goal', icon: 'drop' },
     { id: 'finishers', label: 'Finisher workouts', sub: 'Quick 10 to 15 minute workouts, 1 to 3 days a week', icon: 'bolt' },
-    { id: 'skill', label: 'Skill work', sub: 'Practice one skill, like double-unders or pull-ups', icon: 'target' },
+    { id: 'skill', label: 'Skill work', sub: 'Practice one skill, like double-unders or pull-ups: about 10 minutes, 1 or 2 days a week', icon: 'target' },
     { id: 'mobility', label: 'Mobility', sub: 'Soft tissue, stretch, then load: about 10 minutes, 2 or 3 days a week', icon: 'stretch' },
     { id: 'recovery', label: 'Recovery', sub: 'Cold plunge, sauna, massage or another recovery session', icon: 'recovery' },
     { id: 'other', label: 'Your own habits', sub: 'Anything else you want to track. Add up to 3.', icon: 'star' },
@@ -180,7 +180,7 @@ window.RES27_CONTENT = {
     { id: 'hamstrings', label: 'Hamstrings' },
     { id: 'ankles', label: 'Ankles and calves' },
   ],
-  // Shown once under the finisher and mobility cards, wherever their days are picked.
+  // Shown once under the finisher, skill work and mobility cards, wherever their days are picked.
   healthLine: 'Pregnant, had a baby in the past year, or have a heart, blood pressure, back, bone or joint problem? Ask your doctor first, then your coach for swaps.',
 
   plans: [
@@ -192,7 +192,9 @@ window.RES27_CONTENT = {
     { id: 'other', label: 'Other', blurb: 'A plan of your own — tell us about it.', icon: 'star' },
   ],
 
-  skillIdeas: ['Double-unders', 'Pull-ups', 'Toes-to-bar', 'Handstand push-ups', 'Muscle-ups', 'Snatch technique', 'Handstand walk', 'Rope climbs'],
+  // Each one has a skill plan of its own in assets/programs.js (skillOf finds it in what they type); anything
+  // else gets the general plan (1.15.0).
+  skillIdeas: ['Double-unders', 'Pull-ups', 'Toes-to-bar', 'Handstand push-ups', 'Bar muscle-ups', 'Snatch technique', 'Handstand walk', 'Rope climbs', 'Push-ups', 'Compromised running'],
   otherIdeas: ['No alcohol', '8,000+ steps', '10 min of reading', 'No phone in bed', '5 min breathwork', '10+ min outside in daylight', 'Journal 3 lines', 'Gratitude: 3 things'],
 
   avoidAll: [
@@ -351,7 +353,7 @@ window.RES27_CONTENT = {
     { q: 'What counts as a workout?', a: 'Anything on purpose: a Koda class, a run, bike, swim, walk, hike or sport.' },
     { q: 'I missed a day. Can I fix it?', a: 'Yes. You can enter or change your scores for any day of the week until {openDay} at midnight{timeZone}. That’s when we pull the week’s scores, and we tally them up {tallyDay} morning. A day you haven’t filled in shows as Overdue on your Today screen: tap it and answer each habit.' },
     { q: 'Do I have to track everything?', a: 'No. Your checklist is only what you chose, and every day is still scored out of 10. Change it any time on the Profile tab.' },
-    { q: 'How do points work?', a: 'Every day is scored out of 10, however many habits you track. Nutrition counts the most: breakfast, lunch, dinner and snacks (or no snacks) each count. A workout and sleep each count half as much as nutrition, and the video and every other habit a quarter as much. Finishers and mobility count on the days you picked for them, like any other habit. A bonus task adds 1 extra point on top.' },
+    { q: 'How do points work?', a: 'Every day is scored out of 10, however many habits you track. Nutrition counts the most: breakfast, lunch, dinner and snacks (or no snacks) each count. A workout and sleep each count half as much as nutrition, and the video and every other habit a quarter as much. Finishers, skill work and mobility count on the days you picked for them, like any other habit. A bonus task adds 1 extra point on top.' },
     { q: 'Can I have a drink at a party?', a: 'No alcohol on any plan during the challenge. The videos cover how to handle social events.' },
     { q: 'How do I put the app on my phone?', a: 'iPhone: open it in Safari, tap Share, then Add to Home Screen. Android: open it in Chrome, tap the menu, then Add to Home screen.' },
   ],

@@ -74,6 +74,13 @@
  * (kind 1). Someone who signed up before it, or on a page opened before it, gets days and areas from
  * what they chose, marked as our guess so the app asks them to pick (res27FillPicks_).
  *
+ * Skill work days (1.15.0, Kevin 12/14/2026: "let's build the skill work and give people a choice between
+ * 1-2 days of skills and pick which day they want it to be on"): skill work is on the checklist only on
+ * the 1 or 2 days picked for it, like finishers, and opens a 10-minute session in the app for the skill
+ * they named (the pick carries their words; assets/programs.js matches them to a plan). Someone who
+ * signed up before it gets RES27_SKILL_DAYS, marked as our guess. That guess has its own flag
+ * (pickSkillDays), so a page from before 1.15.0, which can't send skill days, never keeps asking.
+ *
  * Data lives in its own spreadsheet, "Koda Resolutions 2027" (id in the script property
  * RES27_SHEET_ID), made by the adminSetup request. Columns are found by header name.
  *
@@ -90,7 +97,7 @@
  * everywhere") bumps Token Version, which ends every older token.
  */
 
-var RES27_VERSION = '1.14.0 (2026-12-11)';
+var RES27_VERSION = '1.15.0 (2026-12-14)';
 var RES27_TZ = 'America/Denver';
 var RES27_SHEET_PROP = 'RES27_SHEET_ID';
 var RES27_SECRET_PROP = 'RES27_SECRET';
@@ -157,16 +164,19 @@ var RES27_PAYMENTS = { venmo: 'Venmo', zelle: 'Zelle', card: 'Credit Card', push
 var RES27_PAY_LATER = 'Email them how to pay';
 var RES27_SLEEP_CHOICES = [7, 7.5, 8, 8.5, 9];
 var RES27_FINISHER_CHOICES = [1, 2, 3]; // finisher days a week
+var RES27_SKILL_CHOICES = [1, 2]; // skill work days a week (1.15.0)
 /**
- * Mobility areas, and the days of the week finishers and mobility go on (1.14.0, Kevin 12/10/2026).
- * Days are numbers here, in App Data and in the app: 1 Monday to 7 Sunday. The usual days are for
- * someone who hasn't picked any: finishers by how many a week they chose, and mobility on other days.
+ * Mobility areas, and the days of the week finishers, skill work (1.15.0) and mobility go on (1.14.0,
+ * Kevin 12/10/2026). Days are numbers here, in App Data and in the app: 1 Monday to 7 Sunday. The usual
+ * days are for someone who hasn't picked any: finishers by how many a week they chose, and skill work
+ * and mobility on days of their own.
  */
 var RES27_MOBILITY = { shoulders: 'Shoulders and upper back', hips: 'Hips and quads', hamstrings: 'Hamstrings', ankles: 'Ankles and calves' };
 var RES27_MOBILITY_AREAS = 2; // areas one person can pick ("people should be able to choose more than 1")
 var RES27_MOBILITY_CHOICES = [2, 3]; // mobility days a week ("programs for 2x per week and 3x per week")
 var RES27_FINISHER_DAYS = { 1: [3], 2: [1, 3], 3: [1, 3, 5] };
 var RES27_MOBILITY_DAYS = [2, 4]; // (3 a week is only ever picked day by day)
+var RES27_SKILL_DAYS = [2, 5]; // Tuesday and Friday
 var RES27_OWN_MAX = 3; // habits of their own
 var RES27_OWN_PAST = 40; // ones taken off the list that keep their number, in case they're put back
 /**
@@ -1421,6 +1431,7 @@ function res27PublicConfig_(cfg) {
     sleepChoices: RES27_SLEEP_CHOICES,
     finisherChoices: RES27_FINISHER_CHOICES,
     mobilityChoices: RES27_MOBILITY_CHOICES,
+    skillChoices: RES27_SKILL_CHOICES,
     points: RES27_POINTS,
     // The beta test's dates, for the beta link's landing page (null when there's no beta). With
     // everyone (beta_everyone), every sign-up joins it, so the landing page shows it to everyone.
@@ -1645,8 +1656,8 @@ function res27Weekday_(key) {
 // anyone but its own address.
 var RES27_TOUR_DAYS = 7;
 // What each filled-in day missed (by answer key, whichever of them are on the list), so the sample
-// week looks like a good, real one: Day 3 is a perfect 10. Finishers and mobility are done on each of
-// their days (1.14.0: they're on the list like any other habit).
+// week looks like a good, real one: Day 3 is a perfect 10. Finishers, skill work and mobility are done
+// on each of their days (1.14.0 and 1.15.0: they're on the list like any other habit).
 var RES27_TOUR_MISSED = [['sleep'], ['nutrition:snack'], [], ['workout'], ['hydration', 'nutrition:m3'], ['sleep', 'nutrition:m3']];
 // Day 6 finds the day before it not filled in, to show the Overdue card and catching up.
 var RES27_TOUR_OVERDUE = 5;
@@ -2073,6 +2084,7 @@ function res27PublicPerson_(p) {
       finishersPerWeek: s.finishersPerWeek || 2,
       finisherDays: s.finisherDays || [],
       skill: s.skill || '',
+      skillDays: s.skillDays || [],
       mobility: s.mobility || '',
       mobilityAreas: s.mobilityAreas || [],
       mobilityDays: s.mobilityDays || [],
@@ -2082,6 +2094,7 @@ function res27PublicPerson_(p) {
         return h.text;
       }),
       pickDays: res27OurPicks_(s), // some of their days or areas are our guess: the app asks them to pick
+      pickSkillDays: res27OurSkillPick_(s), // (1.15.0) their skill days are our guess: on its own, see the top
       coaches: s.coaches || [],
     },
   };
@@ -2158,15 +2171,16 @@ function res27CleanSetup_(raw, cfg, gym, old) {
   return s;
 }
 
-/* ---- finisher and mobility days, and habits of their own (1.14.0) ---- */
+/* ---- finisher, skill work (1.15.0) and mobility days, and habits of their own (1.14.0) ---- */
 
 /**
- * The finisher and mobility part of a setup being saved. What the request has is checked, and is
- * their own pick. What it leaves out stays as it's stored: a page opened before 1.14.0 knows only how
+ * The finisher, skill work and mobility part of a setup being saved. What the request has is checked,
+ * and is their own pick. What it leaves out stays as it's stored: a page opened before 1.14.0 knows only how
  * many finishers a week and the mobility words, and its saves (a shirt size, say) must never wipe the
  * days and areas they picked. Another number a week, or other words, is a change they made on that
  * page: those days or areas are worked out again, as our guess. A habit that's off keeps its picks
- * for when it's turned back on. res27FillPicks_ fills in whatever is still missing.
+ * for when it's turned back on. res27FillPicks_ fills in whatever is still missing. Skill days
+ * (1.15.0) are only ever sent as days: a page from before them sends none, so they stay as they are.
  */
 function res27CleanPicks_(s, raw, old) {
   var ours = {};
@@ -2223,6 +2237,12 @@ function res27CleanPicks_(s, raw, old) {
   } else {
     keep('mobilityDays');
   }
+  if (s.track.skill && sent('skillDays')) {
+    s.skillDays = res27CleanDays_(raw.skillDays);
+    if (RES27_SKILL_CHOICES.indexOf(s.skillDays.length) < 0) res27Fail_('Pick 1 or 2 days for your skill work.');
+  } else {
+    keep('skillDays');
+  }
   if (Object.keys(ours).length) s.ourPick = ours;
   res27FillPicks_(s);
 }
@@ -2230,8 +2250,8 @@ function res27CleanPicks_(s, raw, old) {
 /**
  * What a setup has no pick for gets ours, marked in ourPick so the app asks them to choose: the usual
  * days for as many finishers a week as they chose, the areas their mobility words name, Tuesday and
- * Thursday. A sign-up from before 1.14.0 has none of it, so this runs each time one is read too (it's
- * stored the next time they save).
+ * Thursday, and Tuesday and Friday for skill work. A sign-up from before 1.14.0 (or 1.15.0, for skill)
+ * has none of it, so this runs each time one is read too (it's stored the next time they save).
  */
 function res27FillPicks_(s) {
   var t = s.track || {};
@@ -2247,6 +2267,7 @@ function res27FillPicks_(s) {
     fill('mobilityAreas', res27AreasFrom_(s.mobility));
     fill('mobilityDays', RES27_MOBILITY_DAYS.slice());
   }
+  if (t.skill) fill('skillDays', RES27_SKILL_DAYS.slice());
   if ((s.finisherDays || []).length) s.finishersPerWeek = s.finisherDays.length;
 }
 
@@ -2255,6 +2276,15 @@ function res27OurPicks_(s) {
   var t = s.track || {};
   var ours = s.ourPick || {};
   return !!((t.finishers && ours.finisherDays) || (t.mobility && (ours.mobilityAreas || ours.mobilityDays)));
+}
+
+/**
+ * Whether their skill days are our guess (1.15.0). Not part of res27OurPicks_: a page from before skill
+ * days shows its Pick your days card for that, and its Keep these can't send skill days, so the card
+ * would never go.
+ */
+function res27OurSkillPick_(s) {
+  return !!((s.track || {}).skill && (s.ourPick || {}).skillDays);
 }
 
 /** The days in a list someone sent (1 Monday to 7 Sunday), in week order, each once. [] if anything in it isn't a day. */
@@ -2439,7 +2469,7 @@ function res27ListPart_(s) {
     part.track[k] = t[k] === true;
   });
   [['nutrition', 'plan'], ['nutrition', 'planOther'], ['sleep', 'sleepHours'], ['protein', 'proteinG'], ['hydration', 'hydrationOz'], ['finishers', 'finisherDays'],
-    ['skill', 'skill'], ['mobility', 'mobilityAreas'], ['mobility', 'mobilityDays'], ['other', 'own']].forEach(function (x) {
+    ['skill', 'skill'], ['skill', 'skillDays'], ['mobility', 'mobilityAreas'], ['mobility', 'mobilityDays'], ['other', 'own']].forEach(function (x) {
     if (part.track[x[0]] && s[x[1]] !== undefined) part[x[1]] = s[x[1]];
   });
   return part;
@@ -2529,7 +2559,7 @@ function res27ChecklistText_(s) {
   if (t.protein) parts.push('Protein ' + s.proteinG + ' g');
   if (t.hydration) parts.push('Water ' + s.hydrationOz + ' oz');
   if (t.finishers) parts.push('Finishers ' + res27DaysText_(s.finisherDays));
-  if (t.skill) parts.push('Skill: ' + s.skill);
+  if (t.skill) parts.push('Skill: ' + s.skill + ((s.skillDays || []).length ? ' (' + res27DaysText_(s.skillDays) + ')' : ''));
   if (t.mobility) parts.push('Mobility: ' + res27AreasShown_(s.mobilityAreas, ' + ') + ((s.mobilityDays || []).length ? ' (' + res27DaysText_(s.mobilityDays) + ')' : ''));
   if (t.recovery) parts.push('Recovery');
   if (t.other) (s.own || []).forEach(function (h) {
@@ -2567,8 +2597,11 @@ function res27RankingText_(s, gym) {
  * toward the day's score out of 10; kind 2 is the bonus task, added on top of it. (kind 1 is only on
  * days saved before 1.14.0: the weekly finisher, with its goal in slot 4. It counted on the days it
  * was done, and the missed ones against the last day of the week: res27Shortfall_.)
- * Finishers and mobility are only on the list on the days picked for them, with which of the week's
- * workouts it is (pick). A day with no date (the list shown before Day 1) has both, with their days.
+ * Finishers, skill work and mobility are only on the list on the days picked for them, with which of
+ * the week's workouts it is (pick; skill work's also has the skill they named, for the app to find its
+ * session). A day with no date (the list shown before Day 1) has them all, with their days. A setup
+ * from before skill days (1.15.0) kept for a blank day (setup.was) had skill work every day, so it
+ * keeps it.
  */
 function res27Checklist_(person, day) {
   var dated = !!(day && day.date);
@@ -2578,6 +2611,9 @@ function res27Checklist_(person, day) {
   var finisher = t.finishers && dated ? res27PickOf_(s.finisherDays, day) : null;
   var mobility = t.mobility && dated ? res27PickOf_(s.mobilityDays, day) : null;
   if (mobility) mobility.areas = s.mobilityAreas;
+  var skillDaily = t.skill && dated && !Array.isArray(s.skillDays);
+  var skill = t.skill && dated && !skillDaily ? res27PickOf_(s.skillDays, day) : null;
+  if (skill) skill.skill = s.skill || '';
   var items = [];
   items.push({ id: 'video', label: 'Watched the daily video', sub: day && day.title ? day.title : '', icon: 'play', units: [['video', RES27_POINTS.video, 0]] });
   if (t.nutrition) {
@@ -2599,7 +2635,10 @@ function res27Checklist_(person, day) {
   if (finisher || (t.finishers && !dated)) {
     items.push({ id: 'finisher', label: 'Finisher', sub: dated ? '' : res27DaysText_(s.finisherDays), icon: 'bolt', units: [['finisher', RES27_POINTS.finisher, 0]], pick: finisher || undefined });
   }
-  if (t.skill) items.push({ id: 'skill', label: 'Skill work', sub: s.skill || '', icon: 'target', units: [['skill', RES27_POINTS.skill, 0]] });
+  if (skill || skillDaily || (t.skill && !dated)) {
+    var skillDays = dated ? '' : res27DaysText_(s.skillDays);
+    items.push({ id: 'skill', label: 'Skill work', sub: [s.skill || '', skillDays].filter(String).join(' · '), icon: 'target', units: [['skill', RES27_POINTS.skill, 0]], pick: skill || undefined });
+  }
   if (mobility || (t.mobility && !dated)) {
     items.push({ id: 'mobility', label: 'Mobility', sub: res27AreasShown_(s.mobilityAreas, '\u00a0+ ') + (dated ? '' : ' · ' + res27DaysText_(s.mobilityDays)), icon: 'stretch', units: [['mobility', RES27_POINTS.mobility, 0]], pick: mobility || undefined });
   }
@@ -2752,15 +2791,15 @@ function res27PutUnit_(units, u) {
 }
 
 /**
- * A Yes to a finisher or mobility always stays (1.14.0). One done on a day whose list doesn't have it
- * (they moved their days after doing it, or a page opened before there were days sent it) goes on
- * that day's list: { units, x }, where x says which are there only for their Yes. When it isn't a Yes
- * any more it's off the list again: a No only counts on one of its days. x: the saved day's, if it has
- * one. said: the day's answers by key.
+ * A Yes to a finisher, skill work (1.15.0) or mobility always stays (1.14.0). One done on a day whose
+ * list doesn't have it (they moved their days after doing it, or a page opened before there were days
+ * sent it) goes on that day's list: { units, x }, where x says which are there only for their Yes.
+ * When it isn't a Yes any more it's off the list again: a No only counts on one of its days. x: the
+ * saved day's, if it has one. said: the day's answers by key.
  */
 function res27KeepYes_(units, x, said) {
   var out = { units: units, x: [] };
-  ['finisher', 'mobility'].forEach(function (key) {
+  ['finisher', 'skill', 'mobility'].forEach(function (key) {
     var mine = function (u) {
       return u[0] === key;
     };
@@ -2835,8 +2874,8 @@ function res27AnswersText_(items, answers) {
 /**
  * The items of a saved day, from its own units: what was on the list that day, named as in the setup
  * in force then (simple names for what isn't in it any more). One of their own habits has the words it
- * was saved with. A finisher or mobility done on a day that isn't one of its days is just that, with
- * no workout (no pick).
+ * was saved with. A finisher, skill work or mobility done on a day that isn't one of its days is just
+ * that, with no workout (no pick).
  */
 function res27ItemsForUnits_(person, day, units) {
   var current = {};
@@ -3422,7 +3461,7 @@ function res27Me_(d, auth) {
  * Saves one day's answers. With patch: true (what the app sends) only the answers in the request
  * change, so two phones editing the same day don't erase each other. Null clears an answer. The
  * reply's entry says what was kept: an answer to something that isn't on the day's list isn't, except
- * a Yes to a finisher or mobility (res27KeepYes_).
+ * a Yes to a finisher, skill work or mobility (res27KeepYes_).
  */
 function res27Save_(d, auth) {
   var cfg = res27Settings_();
@@ -3649,8 +3688,8 @@ function res27UpdateSetup_(d, auth) {
       update['Size'] = size;
     }
     // Today's saved check-in follows the new checklist, keeping the answers to what's still on it (their
-    // own habits' by number, so by their words) and a finisher or mobility already done. Earlier days
-    // keep theirs.
+    // own habits' by number, so by their words) and a finisher, skill work or mobility already done.
+    // Earlier days keep theirs.
     var today = program.today;
     var todayDay = null;
     if (setup && program.phase === 'during' && person.history[today]) {
