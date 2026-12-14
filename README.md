@@ -429,8 +429,11 @@ time after in the app (Profile › Add-ons). Three kinds:
   saying the gym has no working Contact Email. Its Reply-To is the person, and it asks whoever runs the
   add-on to confirm with the person before billing or booking.
 - **Link add-ons** (a Link): a button that opens that page (a booking site, a store). Nothing is
-  recorded. The sign-up only lists them ("Also at Downtown"), to book after joining: no link out
-  of the sign-up halfway through.
+  recorded. On the sign-up (under "Also at Downtown") one to a contact or info page has the same
+  button, opening a new tab, and the note says to come back to that tab to finish signing up (app
+  1.9.2, Kevin, 12/14/2026: "put a link to contact erica on the add ons page on sign up"). One with
+  a dollar price in its Price ("$60 for Koda members", "$39") is a booking or a checkout, so the
+  sign-up only lists it, to book after joining: someone who pays there and stops has no account.
 - **Included add-ons** (1.11.0; a Price starting "Included", and no Link): only shown, first on the
   list, with nothing to tap and nobody emailed. Kevin, 12/9/2026, for Native's and Norman's InBody
   scans: "just write that an inbody scan is included. Don't say that we'll reach out to set up a
@@ -901,7 +904,7 @@ mobility 1 or 2 areas and 2 or 3 days; and up to three habits of their own.
 ```
 node dev/server.js            # http://localhost:8790, real backend on an in-memory fake sheet
 node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up + T-Shirts only + walkthrough + finisher and mobility days + six weeks of workouts tests (296)
-node tests/e2e.js             # browser walkthrough (419 checks) + screenshots (needs the dev server;
+node tests/e2e.js             # browser walkthrough (421 checks) + screenshots (needs the dev server;
                               #   E2E_BASE=http://localhost:<port> for another port)
 node tests/endbeta-cli.js     # live.js end-beta / purge-tests / beta against the dev server (resets it; 45 checks)
 node tests/email-cli.js       # live.js gyms / gym-set / email-* / addons-* / welcome-resend commands against the dev server (94 checks)

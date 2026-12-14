@@ -2631,6 +2631,55 @@ const stayLocal = (route) => {
     guard.trim() === 'Already paid in Koda Downtown’s PushPress? You’re all set: we’ll sort it out.' && !(await p21.$('.gym-price-note')), guard);
   await c21.close();
 
+  // (1b) Link add-ons on the sign-up (1.9.2, Kevin 12/14/2026: "put a link to contact erica on the
+  // add ons page on sign up"): one to a contact or info page has its button, opening a new tab; one
+  // with a dollar price (a booking or a checkout) is only listed, to book after joining. Downtown's
+  // list is swapped for a mix of both, then for one contact link.
+  const linkRows = (rows) => async (route) => {
+    if (!/"action":"config"/.test(route.request().postData() || '')) return route.fallback();
+    const res = await route.fetch();
+    const data = await res.json();
+    data.config.gyms.filter((g) => g.id === 'downtown')[0].addOns = rows;
+    return route.fulfill({ response: res, json: data });
+  };
+  const massageRow = { key: 'massage', name: 'Massage, 30 minutes', price: '$45 per session', who: 'Everyone', link: 'https://dev-massage.example.com/book', button: 'Book a massage', summary: 'Book a time with the gym’s massage therapist.', details: ['Pay at the front desk'], kind: 'link' };
+  const contactRow = { key: 'coach-contact', name: '1-on-1 nutrition coaching', price: 'Contact the coach for pricing', who: 'Everyone', link: 'https://dev-coach.example.com/contact', button: 'Contact the coach', summary: 'Private coaching.', details: ['A free 15-minute call first'], kind: 'link' };
+  const infoRow = { key: 'coach-info', name: 'Coaching options', price: 'Pricing from the coach', who: 'Everyone', link: 'https://dev-coach.example.com/options', button: 'See the options', summary: 'What the coaching includes.', details: [], kind: 'link' };
+  const c21b = await phone();
+  const p21b = watch(await c21b.newPage());
+  await p21b.route('**/api', linkRows([massageRow, contactRow, infoRow]));
+  await p21b.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=downtown#/'));
+  await p21b.waitForSelector('[data-type="member"]');
+  await p21b.click('[data-type="member"]');
+  await gymStep(p21b, 'downtown');
+  await p21b.waitForSelector('.pushpress-box');
+  await p21b.click('[data-act="next"]');
+  await joinDetails(p21b, 'Lia', 'lia.links@example.com');
+  await p21b.waitForSelector('.addon-also');
+  const linkStep = () => p21b.evaluate(() => ({
+    note: document.querySelector('.addon-also-note').textContent,
+    cards: Array.from(document.querySelectorAll('.addon-link')).map((c) => {
+      const a = c.querySelector('a[href]'), more = c.querySelector('details.addon-more');
+      return [c.querySelector('.addon-name').textContent, a ? [a.getAttribute('href'), a.getAttribute('target'), a.getAttribute('rel'), a.textContent].join(' ') : 'no button', more ? more.id : 'no details'].join(' | ');
+    }),
+    out: document.querySelectorAll('.flow-body a[href]').length,
+    next: document.querySelector('[data-act="next"]').textContent,
+  }));
+  const mixed = await linkStep();
+  check('add-ons step, link add-ons (1.9.2): a contact or info page has its button (a new tab, named for screen readers); one with a dollar price (a booking) is only listed; More details by id; the note says to come back to this tab',
+    mixed.note === 'Each button opens in a new tab. Come back to this tab to finish signing up. Book the others after you join, from Profile › Add-ons.' &&
+    mixed.cards.join(' || ') === 'Massage, 30 minutes | no button | addon-massage || 1-on-1 nutrition coaching | https://dev-coach.example.com/contact _blank noopener Contact the coach: 1-on-1 nutrition coaching (opens in a new tab) | addon-coach-contact || Coaching options | https://dev-coach.example.com/options _blank noopener See the options: Coaching options (opens in a new tab) | no details' &&
+    mixed.out === 2 && mixed.next === 'Continue', JSON.stringify(mixed));
+  await p21b.screenshot({ path: path.join(OUT, 'addons-links-mixed.png'), fullPage: true });
+  await p21b.unroute('**/api');
+  await p21b.route('**/api', linkRows([contactRow]));
+  await p21b.reload();
+  await p21b.waitForSelector('.addon-also');
+  const single = await linkStep();
+  check('…with only a contact link: "“Contact the coach” opens in a new tab. Come back to this tab to finish signing up."',
+    single.note === '“Contact the coach” opens in a new tab. Come back to this tab to finish signing up.' && single.cards.length === 1 && single.out === 1, JSON.stringify(single));
+  await c21b.close();
+
   // (5) Desktop: the Add-ons item in the sidebar, lit on its page.
   const c22 = await browser.newContext({ viewport: { width: 1366, height: 900 } });
   const p22 = watch(await c22.newPage());

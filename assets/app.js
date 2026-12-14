@@ -6,7 +6,7 @@
   var C = window.RES27_CONTENT;
   var PROD_API_URL = 'https://script.google.com/macros/s/AKfycbwWjHrhE6k3vVPDXD4qi3VLxZVAXMykAFIKocoUiq0BtXdv2XLy7Oo0GRfrP48fHytnyw/exec';
   var API_URL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '/api' : PROD_API_URL;
-  var APP_VERSION = '1.9.1';
+  var APP_VERSION = '1.9.2';
 
   /* ============================================================ small helpers */
 
@@ -1716,9 +1716,12 @@
 
   /**
    * The sign-up's Add-ons step (1.10.0, Kevin 12/8/2026: the gyms' optional extras). Request ones
-   * can be picked: they're sent on when the account is made, and nothing is charged here. Link ones
-   * are only listed, to book after joining: no link out of the sign-up halfway through (design
-   * review, 12/8/2026). What the gym includes is listed first, with nothing to tap (12/9/2026).
+   * can be picked: they're sent on when the account is made, and nothing is charged here. A link one
+   * to a contact or info page has its button, opening a new tab (app 1.9.2, Kevin 12/14/2026: "put a
+   * link to contact erica on the add ons page on sign up"). One with a dollar price is a booking or a
+   * checkout, so it's only listed, to book after joining: someone who pays there and stops has no
+   * account (the rule card checkouts follow since 1.11.0). What the gym includes is listed first,
+   * with nothing to tap (12/9/2026).
    */
   function stepAddOns(d) {
     var g = gymInfo(d.gym), list = addOnsFor(g, d.memberType), picked = d.addOns || [];
@@ -1731,8 +1734,17 @@
           '<div class="addon-foot"><button class="btn btn-sm addon-toggle ' + (on ? 'btn-primary' : 'btn-secondary') + '" data-act="addon-toggle" data-key="' + esc(a.key) + '" aria-pressed="' + on + '" aria-label="Add ' + esc(a.name) + '">' +
             icon(on ? 'check' : 'plus', 'ico-sm') + (on ? 'Added' : 'Add it') + '</button></div></div>';
       }).join('') + '</div>' : '') +
-      (links.length ? '<h2 class="addon-also">Also at ' + esc(g.short) + '</h2><p class="muted addon-also-note">Book these after you join, from Profile › Add-ons.</p>' +
-        '<div class="addon-list">' + links.map(function (a) { return '<div class="card addon addon-link">' + addOnHead(a, 'h3') + '</div>'; }).join('') + '</div>' : '');
+      (links.length ? '<h2 class="addon-also">Also at ' + esc(g.short) + '</h2><p class="muted addon-also-note">' + linksNote(links) + '</p>' +
+        '<div class="addon-list">' + links.map(function (a) { return '<div class="card addon addon-link">' + addOnHead(a, 'h3') + addOnDetails(a) + (paysThere(a) ? '' : '<div class="addon-foot">' + addOnLink(a) + '</div>') + '</div>'; }).join('') + '</div>' : '');
+  }
+  /** A link add-on with a dollar price ("$60 for Koda members", "$39"): a booking or a checkout, which the sign-up only lists (1.9.2). */
+  function paysThere(a) { return a.kind === 'link' && /\$\s*\d/.test(a.price); }
+  /** The line under "Also at …" on the sign-up: come back to this tab after a button, and the ones listed only are for after joining. */
+  function linksNote(links) {
+    var opens = links.filter(function (a) { return !paysThere(a); });
+    if (!opens.length) return 'Book these after you join, from Profile › Add-ons.';
+    return (opens.length === 1 ? '“' + esc(opens[0].button) + '” opens' : 'Each button opens') + ' in a new tab. Come back to this tab to finish signing up.' +
+      (opens.length < links.length ? ' Book the others after you join, from Profile › Add-ons.' : '');
   }
   /** An add-on's name and price, then its one-line summary. */
   function addOnHead(a, tag) {
@@ -1744,6 +1756,10 @@
     if (!a.details.length) return '';
     return '<details class="addon-more" id="addon-' + esc(a.key) + '"><summary>More details<span class="sr-only"> about ' + esc(a.name) + '</span>' + icon('chevR', 'ico-sm acc-chev') + '</summary>' +
       '<ul>' + a.details.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></details>';
+  }
+  /** A link add-on's button: its page in a new tab (Profile › Add-ons, and the sign-up's Add-ons step since 1.9.2). */
+  function addOnLink(a) {
+    return '<a class="btn btn-secondary btn-sm" href="' + esc(a.link) + '" target="_blank" rel="noopener">' + icon('external', 'ico-sm') + esc(a.button) + '<span class="sr-only">: ' + esc(a.name) + ' (opens in a new tab)</span></a>';
   }
 
   function shirtFields(d) {
@@ -3748,7 +3764,7 @@
       if (isIncluded(a)) {
         foot = '';
       } else if (a.kind === 'link') {
-        foot = '<a class="btn btn-secondary btn-sm" href="' + esc(a.link) + '" target="_blank" rel="noopener">' + icon('external', 'ico-sm') + esc(a.button) + '<span class="sr-only">: ' + esc(a.name) + ' (opens in a new tab)</span></a>';
+        foot = addOnLink(a);
       } else if (had) {
         foot = '<p class="addon-done" tabindex="-1" data-done="' + esc(a.key) + '">' + icon('check', 'ico-sm') + 'Requested' + (day(had.at) ? ' ' + esc(day(had.at)) : '') + '</p>';
       } else if (S.addonAsk === a.key) {
