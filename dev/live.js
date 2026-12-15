@@ -61,6 +61,10 @@
  *                                                      shirtCheck lists anyone there who picked one)
  *   (The walkthrough's address is typed in the tour_email row of the Settings tab, not set from here:
  *   setting runs all of setup, which holds up sign-ups. See README "Filming a walkthrough".)
+ * Head coaches and their assistants (1.16.0, 12/15/2026):
+ *   node dev/live.js gym-set <gym> "Assistant Coaches" "Riley: Avery B, Blake C; Jamie: Casey D"
+ *                                                     (who the sign-up lists under each head coach; the
+ *                                                      head coaches are that gym's Coaches)
  * Where requests go is only ever printed as words (its Notify Email, the gym's Contact Email...):
  * the backend never sends the addresses of the people who run add-ons.
  * Exits 1 when the backend says no (ok: false), so a failed step stops anything chained after it.
@@ -291,10 +295,12 @@ function printGym(g, counts) {
   console.log('  ' + g.short + ' (' + g.id + ') · ' + g.name + ' · ' + (g.city || '?') + (g.address ? ' · ' + g.address : ' · NO ADDRESS'));
   // (1.9.0) Members: the gym's Member Price on the card on file in its Member Billing system, or nothing.
   const members = g.memberPrice ? '$' + g.memberPrice + ' members (' + (g.payLink ? 'paid in PushPress' : 'charged in ' + (g.memberBilling || 'the gym account')) + ')' : 'members pay nothing in the app';
+  // (1.16.0) A head coach with their assistants: "Riley (Avery B, Blake C)".
+  const team = (name) => name + ((g.assistants || {})[name] ? ' (' + g.assistants[name].join(', ') + ')' : '');
   const addOns = Array.isArray(g.addOns) ? ' · ' + (g.addOns.length ? g.addOns.length + ' add-on' + (g.addOns.length === 1 ? '' : 's') : 'no add-ons') + (c.requests ? ' (' + c.requests + ' requested)' : '') : '';
   console.log('      ' + (c.people || 0) + ' people' + (c.test ? ' + ' + c.test + ' test' : '') + ' · daily email on ' + (c.dailyOn || 0) + ', off ' + (c.dailyOff || 0) + (c.badEmail ? ', ' + c.badEmail + ' skipped (address not valid)' : '') +
     ' · $' + g.remotePrice + ' remote · pays by ' + pay.join(', ') + ' · ' + members + (g.spouseDiscount ? ' · spouses ' + g.spouseDiscount + '% off' : '') +
-    ' · coaches: ' + (g.coaches.length ? g.coaches.join(', ') : 'none (no ranking step)') + ' · questions to ' + (g.contactEmail || '?') + (g.oneTeam ? ' · one team' : '') + (g.teeOnly ? ' · T-Shirts only' : '') + addOns);
+    ' · coaches: ' + (g.coaches.length ? g.coaches.map(team).join(', ') : 'none (no ranking step)') + ' · questions to ' + (g.contactEmail || '?') + (g.oneTeam ? ' · one team' : '') + (g.teeOnly ? ' · T-Shirts only' : '') + addOns);
   // A Pay Link typed on the sheet that isn't a clean https:// pushpress.com link isn't used: the gym
   // still pays the old ways until it's fixed.
   if (c.payLink === 'invalid') console.log('      ! Its Pay Link isn’t a clean https:// pushpress.com link, so it isn’t used (people there pay the old ways): node dev/live.js gym-set ' + g.id + ' "Pay Link" <the gym’s PushPress link>');
@@ -335,8 +341,8 @@ function printGym(g, counts) {
     // and the Gyms tab's Member Price, Member Billing and Spouse Discount; 1.10.0: the Gyms tab's
     // Pay Link, Pay Note and One Team, Participants' Add-ons, and the Add-ons and Add-on Requests
     // tabs; 1.11.0: the Gyms tab's Spouse Card URL; 1.13.0: its T-Shirt Only, and Settings'
-    // tour_email), and the page would then go out against it.
-    await needVersion(1, 13, 'setup for this front end (T-Shirts only at a gym, and the walkthrough)');
+    // tour_email; 1.16.0: the Gyms tab's Assistant Coaches), and the page would then go out against it.
+    await needVersion(1, 16, 'setup for this front end (the assistants under each head coach)');
     const settings = flags['--welcome'] !== undefined ? { welcome_email: /^true$/i.test(flags['--welcome']) } : undefined;
     out = await post({ action: 'adminSetup', key, settings });
   } else if (cmd === 'setting') {

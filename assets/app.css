@@ -725,13 +725,15 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .detail-card h3 .ico { color: var(--muted); }
 .detail-card .lead-sm { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
 .coach-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
-@media (min-width: 560px) { .coach-grid { grid-template-columns: repeat(4, 1fr); } }
+@media (min-width: 560px) { .coach-grid:not(.is-teams) { grid-template-columns: repeat(4, 1fr); } }
 .coach { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 10px 16px; border-radius: var(--radius-lg); background: var(--surface); border: 1.5px solid var(--border); font-weight: 700; }
 .coach .avatar { width: 64px; height: 64px; font-size: 22px; background: var(--silver-sheen); color: var(--on-sheen); border: 1px solid var(--border); }
 .coach.is-on { border-color: var(--line); box-shadow: 0 0 0 3px var(--focus); }
 .coach.is-on .avatar { background: var(--navy-900); color: #fff; border-color: var(--navy-900); }
 .coach .rank { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; border-radius: 50%; background: var(--brand); color: var(--on-brand); display: grid; place-items: center; font-size: 14px; font-weight: 800; }
 .coach .c-sub { font-size: 12px; color: var(--subtle); font-weight: 600; }
+/* A head coach's assistants, under them on their card (1.11.0). */
+.coach .c-team { align-self: stretch; display: grid; gap: 3px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 15px; font-weight: 600; }
 .pay-detail { margin-top: 12px; padding: 16px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--border); }
 .pay-detail .big { font-size: 18px; font-weight: 800; letter-spacing: -0.01em; word-break: break-all; }
 .review-sec { padding: 4px 0; }

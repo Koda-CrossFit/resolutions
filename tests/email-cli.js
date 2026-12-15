@@ -77,6 +77,14 @@ const join = (email, gym, extra) => api(Object.assign({ action: 'register', gym,
     [[oneLink, ''], [spouseWaits, '; spouses: NO LINK, email them one'], [bothHere, '; spouses: same page'], [ownLink, '; spouses: pay.example.com']].every(([got, tail]) => String(got).endsWith('card (dev-ironview.sites.zenplanner.com' + tail + ')')),
     JSON.stringify({ oneLink, spouseWaits, bothHere, ownLink, out: r.out, changed: changed.out }));
   for (const column of ['Card URL', 'Spouse Card URL', 'Spouse Discount']) cli(['gym-set', 'ironview', column, '--clear']);
+  // Head coaches and their assistants (1.16.0, Kevin 12/15/2026).
+  r = cli(['gym-set', 'ironview', 'Assistant Coaches', 'Riley: Avery B, Blake C; Jamie: Casey D']);
+  const teams = cli(['gyms']).out;
+  const stranger = cli(['gym-set', 'ironview', 'Assistant Coaches', 'Kev: Avery B']);
+  check('gym-set takes a gym’s assistant coaches, gyms lists them by head coach, and one who isn’t in Coaches is refused (exit 1)',
+    r.code === 0 && r.out.includes('ironview · Assistant Coaches: (blank) → Riley: Avery B, Blake C\nJamie: Casey D\n') && /· coaches: Kevin, Riley \(Avery B, Blake C\), Jamie \(Casey D\), Maggie · questions to/.test(teams) &&
+    stranger.code === 1 && /Not a head coach at Iron View \(Coaches: Kevin, Riley, Jamie, Maggie\): Kev\. Nothing was changed\./.test(stranger.out), r.out + teams + stranger.out);
+  cli(['gym-set', 'ironview', 'Assistant Coaches', '--clear']);
   // Member price + spouse discount (1.9.0, Kevin 12/5/2026: "Zen Planner, like 2026"): one Gyms-tab cell at a time.
   // (1.10.0) Member Billing first: a Member Price needs a way to pay (a Pay Link or Member Billing).
   r = cli(['gym-set', 'ironview', 'Member Price', '99']);

@@ -23,7 +23,7 @@ Columns are found by their header, so they can be moved. Don't rename headers.
 | Tab | What it holds | Who edits it |
 |---|---|---|
 | Participants | One row per person: their **Gym**, what they owe (**Payment**, **Paid**, **Price**, **Spouse**: see [Member price and spouse discount](#member-price-and-spouse-discount)), the **Add-ons** they asked for (1.10.0), intake answers in readable columns, points, days logged, whether the welcome email went out, **Daily Email** (On/Off: it's on only when blank, On, Yes, Y, TRUE or 1, so anything else typed there, like "Off (asked 1/20)", stops it) | Kevin edits **Paid**, **Coach**, **Team**, **Status**, **Type**, **Gym** (before Day 1; `live.js set-gym` after), **Daily Email**, **Notes**. Change Gym or Type with `set-gym` / `set-type`: they re-price what's owed, a hand edit doesn't (most show on the summary's `priceCheck`). **Add-ons** is the app's: it rewrites it from the Add-on Requests tab. Sort and filter it freely |
-| Gyms | One row per gym: name, city, address, time zone, **contact email** (its owner's: see [Gym owners](#gym-owners)), coaches and their emails, Venmo / Zelle / card link, remote price, **member price**, **member billing** system and **spouse discount** (1.9.0), **Pay Link**, **Pay Note** and **One Team** (1.10.0: see [Pay links](#pay-links-pushpress) and [One-team gyms](#one-team-gyms)), **T-Shirt Only** (1.13.0: see [T-Shirts only](#t-shirts-only)), **Spouse Card URL** (1.11.0: see [Card checkout](#card-checkout-iron-views-zen-planner-event)) | Kevin and each gym's owner (or `live.js gym-set`) |
+| Gyms | One row per gym: name, city, address, time zone, **contact email** (its owner's: see [Gym owners](#gym-owners)), coaches, their **assistant coaches** (1.16.0: see [Head coaches and their assistants](#head-coaches-and-their-assistants)) and coach emails, Venmo / Zelle / card link, remote price, **member price**, **member billing** system and **spouse discount** (1.9.0), **Pay Link**, **Pay Note** and **One Team** (1.10.0: see [Pay links](#pay-links-pushpress) and [One-team gyms](#one-team-gyms)), **T-Shirt Only** (1.13.0: see [T-Shirts only](#t-shirts-only)), **Spouse Card URL** (1.11.0: see [Card checkout](#card-checkout-iron-views-zen-planner-event)) | Kevin and each gym's owner (or `live.js gym-set`) |
 | Add-ons | Each gym's optional extras (1.10.0): Gym (an id, or All), Key, the name, price, who it's for, a Link (a link add-on) or none (a request add-on, or with the Price "Included" one that's only shown: 1.11.0), button, summary, details, **Notify Email** (who gets the requests; the gym's owner gets a copy), Show. See [Add-ons](#add-ons) | Nobody by hand: `live.js addons-load` replaces the whole tab from `content/private/addons-2027.json`, so hand edits are lost at the next load |
 | Add-on Requests | One row per request (1.10.0): when, who, their gym and type, the add-on and its price, where it was emailed (**Sent To**) and whether it went (**Emailed**) | The app. Kevin or the gym fills **Billed** (`Cancelled` cancels it: they can then ask again) and **Notes** |
 | App Data (hidden tab) | Each person's checklist setup and check-in history, keyed by ID, stamped with that ID | Nobody. If it's ever sorted on one column only, the app refuses to read the mismatched rows (and logs it) rather than mixing people up: undo the sort |
@@ -404,6 +404,25 @@ there still wins. Those gyms have no Coaches, so sign-up skips the coach ranking
 ends their line with "one team". In the app, their leaderboard has no team standings ("Everyone at
 Koda Downtown is one team", with a button to All gyms), nobody there sees "Coach: Assigned soon",
 and their questions go to the gym's owner (see [Gym owners](#gym-owners)).
+
+### Head coaches and their assistants
+
+Kevin, 12/15/2026: "update the sign up to list the head coach and the assistants underneath". The names
+in a gym's `Coaches` are its head coaches, the ones people rank. `Assistant Coaches` (1.16.0) lists who
+works under each of them, one head coach to a line:
+
+```
+Riley: Avery B, Blake C
+Jamie: Casey D
+```
+
+(or the names on the lines under "Team Riley"). The sign-up's coaches step and Profile › Coach
+preference then show a card per team: the head coach, with the assistants underneath. People still rank
+the head coaches, so Coach Ranking, the `Coach` column and Ask a question work as before. Type it on the
+Gyms tab (it shows within a minute), or `node dev/live.js gym-set ironview "Assistant Coaches" "Riley:
+Avery B, Blake C; Jamie: Casey D"`, which turns down a head coach who isn't in `Coaches`. Typed by hand,
+that team is just left out. `live.js gyms` prints each head coach's assistants after their name. Blank
+(every gym but Iron View): the cards are as they were.
 
 ### T-Shirts only
 
@@ -940,11 +959,11 @@ a Yes on another day stays, a locked day shows the plain row.
 
 ```
 node dev/server.js            # http://localhost:8790, real backend on an in-memory fake sheet
-node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up + T-Shirts only + walkthrough + finisher, skill work and mobility days + six weeks of workouts and skill sessions tests (308)
-node tests/e2e.js             # browser walkthrough (432 checks) + screenshots (needs the dev server;
+node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up + T-Shirts only + walkthrough + finisher, skill work and mobility days + six weeks of workouts and skill sessions tests (314)
+node tests/e2e.js             # browser walkthrough (435 checks) + screenshots (needs the dev server;
                               #   E2E_BASE=http://localhost:<port> for another port)
 node tests/endbeta-cli.js     # live.js end-beta / purge-tests / beta against the dev server (resets it; 45 checks)
-node tests/email-cli.js       # live.js gyms / gym-set / email-* / addons-* / welcome-resend commands against the dev server (94 checks)
+node tests/email-cli.js       # live.js gyms / gym-set / email-* / addons-* / welcome-resend commands against the dev server (95 checks)
 ```
 
 The two CLI scripts take `BASE=http://localhost:<port>` for a dev server on another port.
@@ -991,8 +1010,16 @@ clasp update-deployment AKfycbwWjHrhE6k3vVPDXD4qi3VLxZVAXMykAFIKocoUiq0BtXdv2XLy
 Then, from this folder, run `node dev/live.js setup` **before** pushing the front end: it brings
 the sheet up to the new code (new columns, setting descriptions, one-time fixes such as the
 11/10 change of bonus tasks from 4 points to 1). Check the backend version with
-`…/exec?action=res27Health`; `setup` checks it too, and stops if the live backend isn't 1.13 yet
+`…/exec?action=res27Health`; `setup` checks it too, and stops if the live backend isn't 1.16 yet
 (an `update-deployment` that pointed at the wrong version), before anything changes.
+
+**1.16.0 (assistant coaches) deploy order:** suites green; `dev/install-backend.js`, diff, push,
+version, deploy; check the version; `setup`, once, at a quiet time (it adds the Assistant Coaches
+column, and nobody can sign up or save while it runs); `gym-set ironview "Assistant Coaches"`; push the
+front end. The 1.10 pages people still have open keep the plain cards. **Rolling it back:** point the
+deployment back at the 1.15.0 version and push its file (`git show
+df211ee:apps-script/Resolutions27.js`). The column can stay, and so can the 1.11.0 front end: with no
+assistants from the backend its cards are the plain ones.
 
 **1.15.0 (skill work days) deploy order:** suites green; `dev/install-backend.js`, diff, push, version,
 deploy; check the version; push the front end. (The backend goes first: 1.14.0 has skill work on every

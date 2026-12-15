@@ -3261,6 +3261,62 @@ const stayLocal = (route) => {
     monaEdit.styles === '' && monaEdit.sizes === TEE_SIZES.replace('L,XL', 'L*,XL') && /Ladies Tank · MKoda Tulsa is doing T-Shirts only\. Tap to choose your size\./.test(piaRow) && piaEdit.styles === '' && piaEdit.sizes === TEE_SIZES && pia.Shirt === 'T-Shirt' && pia.Size === 'XL', JSON.stringify([monaEdit, piaRow, piaEdit, pia.Shirt, pia.Size]));
   await c31.close();
 
+  // ---------------------------------------------------------------- head coaches and their assistants (1.16.0, 12/15/2026)
+  // Kevin, 12/15/2026: "update the sign up to list the head coach and the assistants underneath."
+  {
+    /** The coaches as shown: the line above them, each card's words top to bottom, and whether anything runs off. */
+    const cards = (p) => p.evaluate(() => {
+      const all = Array.from(document.querySelectorAll('[data-act="coach"]'));
+      return {
+        lead: document.querySelector('.flow-body .lead').textContent.split('.')[0],
+        cards: all.map((b) => Array.from(b.querySelectorAll('span:not(.avatar):not(.c-team)')).map((s) => s.textContent).join('|')),
+        row: all.filter((b) => b.offsetTop === all[0].offsetTop).length,
+        wide: document.documentElement.scrollWidth > window.innerWidth || all.some((b) => b.scrollWidth > b.clientWidth),
+      };
+    });
+    const teamsCell = (value) => get('/dev/gym?gym=ironview&col=' + encodeURIComponent('Assistant Coaches') + '&value=' + encodeURIComponent(value));
+    const cT = await phone();
+    const pT = watch(await cT.newPage());
+    await pT.goto(BASE + '/dev/blank?to=' + encodeURIComponent('#/'));
+    await pT.waitForSelector('[data-type="member"]');
+    await pT.evaluate(() => localStorage.setItem('res27.draft', JSON.stringify({ gym: 'ironview', memberType: 'member', first: 'Asa', last: 'Team', email: 'asa.team@example.com', shirt: 'tee', size: 'M', goal: 'health', plan: 'recommended', coaches: [],
+      track: { nutrition: true, workout: true, sleep: true, protein: false, hydration: false, finishers: false, skill: false, mobility: false, recovery: false, other: false } })));
+    let loads = 0;
+    const toCoaches = async () => { await pT.goto(BASE + '/?restored=' + (++loads) + '#/join/coaches'); await pT.waitForSelector('[data-act="coach"]'); return cards(pT); };
+    const noTeams = await toCoaches();
+    await teamsCell('Kevin: Avery B\nRiley: Blake C, Casey D');
+    const teams = await toCoaches();
+    check('coaches step: with no Assistant Coaches it’s the plain cards; with them each card has the head coach and the assistants underneath',
+      noTeams.lead === 'Tap the coaches in order of preference — your first tap is your #1' && noTeams.cards.join(' / ') === 'Kevin|Coach / Riley|Coach / Jamie|Coach' &&
+      teams.lead === 'Each head coach has a team of assistant coaches' && teams.cards.join(' / ') === 'Kevin|Head coach|Assistant coach|Avery B / Riley|Head coach|Assistant coaches|Blake C|Casey D / Jamie|Head coach' && teams.row === 2 && !teams.wide, JSON.stringify([noTeams, teams]));
+    await pT.click('[data-name="Riley"] .c-team span:last-child');
+    await pT.click('[data-act="coach"][data-name="Kevin"]');
+    const ranked = await cards(pT);
+    await pT.screenshot({ path: path.join(OUT, 'coach-teams.png'), fullPage: true });
+    const phoneWide = [];
+    for (const width of [320, 360, 768]) {
+      await pT.setViewportSize({ width, height: 844 });
+      const at = await cards(pT);
+      if (at.wide || at.row !== 2) phoneWide.push(width);
+    }
+    await pT.setViewportSize({ width: 390, height: 844 });
+    await pT.click('[data-act="next"]');
+    await pT.waitForFunction(() => !/join\/coaches/.test(location.hash));
+    const picked = await pT.evaluate(() => JSON.parse(localStorage.getItem('res27.draft')).coaches.join());
+    check('…a tap anywhere on the card, an assistant’s name too, ranks that head coach; two cards to a row at every width',
+      ranked.cards[1] === '1|Riley|Head coach · 1st choice|Assistant coaches|Blake C|Casey D' && ranked.cards[0] === '2|Kevin|Head coach · 2nd choice|Assistant coach|Avery B' && !ranked.wide && phoneWide.length === 0 && picked === 'Riley,Kevin', JSON.stringify([ranked, phoneWide, picked]));
+    const asa = await api({ action: 'register', gym: 'ironview', memberType: 'member', price: 99, first: 'Asa', last: 'Team', email: 'asa.team@example.com', password: 'koda2027', shirt: 'tee', size: 'M',
+      setup: { goal: 'health', track: { nutrition: true, workout: true, sleep: true }, plan: 'recommended', sleepHours: 7, coaches: ['Riley'] } });
+    if (!asa.ok) throw new Error('asa.team: ' + asa.error);
+    await pT.goto(asUrl('asa.team@example.com', '#/edit/coaches'));
+    await pT.waitForSelector('[data-act="coach"]');
+    const onProfile = await cards(pT);
+    check('Profile › Coach preference lists the same teams', onProfile.cards.join(' / ') === 'Kevin|Head coach|Assistant coach|Avery B / 1|Riley|Head coach · 1st choice|Assistant coaches|Blake C|Casey D / Jamie|Head coach', JSON.stringify(onProfile));
+    await cT.close();
+    await teamsCell('');
+    await get('/dev/cell?email=asa.team%40example.com&col=Status&value=Removed'); // (the counts below start at none)
+  }
+
   // ---------------------------------------------------------------- the walkthrough account (1.13.0, 12/11/2026)
   // Kevin, 12/11/2026: "I'd like to show a video tour of signing up and a sample first week."
   const tourDays = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'content', 'days-2027.json'), 'utf8'))

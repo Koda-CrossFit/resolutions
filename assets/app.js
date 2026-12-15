@@ -6,7 +6,7 @@
   var C = window.RES27_CONTENT;
   var PROD_API_URL = 'https://script.google.com/macros/s/AKfycbwWjHrhE6k3vVPDXD4qi3VLxZVAXMykAFIKocoUiq0BtXdv2XLy7Oo0GRfrP48fHytnyw/exec';
   var API_URL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '/api' : PROD_API_URL;
-  var APP_VERSION = '1.10.0';
+  var APP_VERSION = '1.11.0';
 
   /* ============================================================ small helpers */
 
@@ -247,6 +247,8 @@
       city: live.city || def.city,
       address: typeof live.address === 'string' ? live.address : def.address || '',
       coaches: Array.isArray(live.coaches) ? live.coaches : [],
+      // (1.11.0) Each head coach's assistants, by the head coach's name: { Riley: ['Avery B', 'Blake C'] }.
+      assistants: live.assistants || {},
       // (The card checkout links are https only, like the PushPress and add-on links below: 1.10.0.
       // cardSpouseUrl, 1.11.0: the one for the spouse price.)
       venmo: live.venmo || '', zelle: live.zelle || '', cardUrl: httpsOnly(live.cardUrl), cardSpouseUrl: httpsOnly(live.cardSpouseUrl),
@@ -2009,11 +2011,18 @@
     // The person's gym's own coaches (Gyms tab, 11/23/2026).
     var g = gymInfo(d.gym), coaches = g.coaches;
     if (!coaches.length) return '<h1>' + (editing ? 'Your coaches' : 'Who would you like to work with?') + '</h1><p class="lead">' + esc(g.name) + ' hasn’t listed its coaches here yet. You’ll be matched with one before Day 1.</p>';
-    return '<h1>' + (editing ? 'Your coaches' : 'Who would you like to work with?') + '</h1><p class="lead">Tap the coaches in order of preference — your first tap is your #1. Tap again to undo. We’ll do our best to match you.</p>' +
-      '<div class="coach-grid">' + coaches.map(function (name) {
-        var rank = d.coaches.indexOf(name);
+    // (1.11.0, Kevin 12/15/2026: "list the head coach and the assistants underneath") A gym with
+    // Assistant Coaches on its Gyms-tab row: each card is a team. People still rank the head coaches.
+    var team = function (name) { return g.assistants[name] || []; };
+    var teams = coaches.some(function (name) { return team(name).length; });
+    return '<h1>' + (editing ? 'Your coaches' : 'Who would you like to work with?') + '</h1><p class="lead">' +
+      (teams ? 'Each head coach has a team of assistant coaches. Tap the teams in order of preference' : 'Tap the coaches in order of preference') +
+      ' — your first tap is your #1. Tap again to undo. We’ll do our best to match you.</p>' +
+      '<div class="coach-grid' + (teams ? ' is-teams' : '') + '">' + coaches.map(function (name) {
+        var rank = d.coaches.indexOf(name), choice = rank < 0 ? '' : (['1st', '2nd', '3rd', '4th', '5th', '6th'][rank] || (rank + 1) + 'th') + ' choice';
         return '<button class="coach' + (rank >= 0 ? ' is-on' : '') + '" data-act="coach" data-name="' + esc(name) + '" aria-pressed="' + (rank >= 0) + '">' + (rank >= 0 ? '<span class="rank">' + (rank + 1) + '</span>' : '') +
-          '<span class="avatar">' + esc(name.slice(0, 1).toUpperCase()) + '</span><span>' + esc(name) + '</span><span class="c-sub">' + (rank >= 0 ? (['1st', '2nd', '3rd', '4th', '5th', '6th'][rank] || (rank + 1) + 'th') + ' choice' : 'Coach') + '</span></button>';
+          '<span class="avatar">' + esc(name.slice(0, 1).toUpperCase()) + '</span><span>' + esc(name) + '</span><span class="c-sub">' + (teams ? 'Head coach' + (choice && ' · ' + choice) : choice || 'Coach') + '</span>' +
+          (team(name).length ? '<span class="c-team"><span class="c-sub">Assistant coach' + (team(name).length > 1 ? 'es' : '') + '</span>' + team(name).map(function (n) { return '<span>' + esc(n) + '</span>'; }).join('') + '</span>' : '') + '</button>';
       }).join('') + '</div>' +
       (d.coaches.length ? '<p class="center" style="margin-top:16px"><button class="btn-link" data-act="coach-none">Clear my picks</button></p>' : '');
   }

@@ -97,7 +97,7 @@
  * everywhere") bumps Token Version, which ends every older token.
  */
 
-var RES27_VERSION = '1.15.0 (2026-12-14)';
+var RES27_VERSION = '1.16.0 (2026-12-15)';
 var RES27_TZ = 'America/Denver';
 var RES27_SHEET_PROP = 'RES27_SHEET_ID';
 var RES27_SECRET_PROP = 'RES27_SECRET';
@@ -318,14 +318,17 @@ var RES27_TABS = {
   // makes everyone at the gym one team, "Team <short name>" (a typed Team still wins).
   // T-Shirt Only (1.13.0, Kevin 12/11/2026: "koda tulsa would not like to offer a tank top option-
   // just a shirt"): TRUE takes the Ladies Tank off that gym's sign-up and Profile.
+  // Assistant Coaches (1.16.0, Kevin 12/15/2026: "list the head coach and the assistants underneath"):
+  // a line for each head coach in Coaches, "Riley: Avery B, Blake C". The sign-up's coach cards show
+  // them under that head coach; people still rank the head coaches.
   gyms: {
     name: 'Gyms',
-    headers: ['Gym', 'Name', 'City', 'Address', 'Time Zone', 'Contact Email', 'Coaches', 'Coach Emails', 'One Team', 'T-Shirt Only', 'Venmo', 'Zelle', 'Card URL', 'Spouse Card URL',
+    headers: ['Gym', 'Name', 'City', 'Address', 'Time Zone', 'Contact Email', 'Coaches', 'Assistant Coaches', 'Coach Emails', 'One Team', 'T-Shirt Only', 'Venmo', 'Zelle', 'Card URL', 'Spouse Card URL',
       'Pay Link', 'Pay Note', 'Remote Price', 'Member Price', 'Member Billing', 'Spouse Discount', 'Notes'],
-    after: { 'One Team': 'Coach Emails', 'Spouse Card URL': 'Card URL', 'Pay Link': 'Spouse Card URL', 'Pay Note': 'Pay Link', 'Member Price': 'Remote Price', 'Member Billing': 'Member Price', 'Spouse Discount': 'Member Billing' },
+    after: { 'Assistant Coaches': 'Coaches', 'One Team': 'Coach Emails', 'Spouse Card URL': 'Card URL', 'Pay Link': 'Spouse Card URL', 'Pay Note': 'Pay Link', 'Member Price': 'Remote Price', 'Member Billing': 'Member Price', 'Spouse Discount': 'Member Billing' },
     dates: [],
     numbers: ['Remote Price', 'Member Price'],
-    widths: { 'Gym': 90, 'Name': 150, 'City': 140, 'Address': 280, 'Time Zone': 140, 'Contact Email': 210, 'Coaches': 220, 'Coach Emails': 320, 'One Team': 90, 'T-Shirt Only': 110, 'Venmo': 150, 'Zelle': 190, 'Card URL': 240, 'Spouse Card URL': 240, 'Pay Link': 260, 'Pay Note': 260, 'Member Billing': 140, 'Spouse Discount': 120, 'Notes': 240 },
+    widths: { 'Gym': 90, 'Name': 150, 'City': 140, 'Address': 280, 'Time Zone': 140, 'Contact Email': 210, 'Coaches': 220, 'Assistant Coaches': 260, 'Coach Emails': 320, 'One Team': 90, 'T-Shirt Only': 110, 'Venmo': 150, 'Zelle': 190, 'Card URL': 240, 'Spouse Card URL': 240, 'Pay Link': 260, 'Pay Note': 260, 'Member Billing': 140, 'Spouse Discount': 120, 'Notes': 240 },
     hidden: [],
   },
   // Add-ons (1.10.0, Kevin 12/8/2026): each gym's optional extras, one row each, in the order the
@@ -1039,6 +1042,40 @@ function res27Coaches_(text) {
     .filter(Boolean);
 }
 
+/**
+ * A gym's Assistant Coaches cell (1.16.0): { teams: { Riley: ['Avery B', 'Blake C'] }, unknown }, each
+ * head coach spelled as in the gym's Coaches. A line for each head coach with their assistants after a
+ * colon ("Riley: Avery B, Blake C"), or on the lines under the name, as Kevin lists them ("Team Riley",
+ * "Avery B", "Blake C"). unknown: anyone there as a head coach who isn't in Coaches, and names with no
+ * head coach before them; the sign-up leaves both out.
+ */
+function res27Assistants_(text, coaches) {
+  var teams = {};
+  var unknown = [];
+  var head = null; // whose assistants come next; '' after a head coach who isn't in Coaches
+  String(text || '').split(/[\r\n;]+/).forEach(function (line) {
+    line.split(',').forEach(function (part, i) {
+      var m = /^([^:=]*)[:=](.*)$/.exec(part);
+      var name = res27CleanText_(m ? m[1] : part, 60);
+      var key = name.toLowerCase().replace(/^team\s+/, '');
+      var found = coaches.filter(function (c) {
+        return c.toLowerCase() === key;
+      })[0] || '';
+      // A name before a colon is a head coach. So is one that starts a line and is in Coaches, or says Team.
+      if (name && (m || (!i && (found || /^team\s/i.test(name))))) {
+        head = found;
+        if (!found) unknown.push(name);
+        name = '';
+      }
+      var assistant = res27CleanText_(m ? m[2] : name, 40);
+      if (!assistant) return;
+      if (head === null) unknown.push(assistant);
+      else if (head && (teams[head] = teams[head] || []).indexOf(assistant) < 0) teams[head].push(assistant);
+    });
+  });
+  return { teams: teams, unknown: unknown };
+}
+
 /* ---------------------------------------------------------------------------- gyms ---- */
 
 function res27Alnum_(value) {
@@ -1206,6 +1243,7 @@ function res27GymSeed_(g, cfg) {
     'Time Zone': g.tz,
     'Contact Email': from('contact_email'),
     'Coaches': from('coaches'),
+    'Assistant Coaches': '',
     'Coach Emails': from('coach_emails'),
     // Kevin turns these on per gym (1.10.0): node dev/live.js gym-set, or typed on the tab.
     'One Team': '',
@@ -1278,6 +1316,7 @@ function res27Gyms_() {
       return v === null || v === undefined ? '' : String(v).trim();
     };
     var payLink = res27PayLink_(cell('Pay Link'));
+    var coaches = res27Coaches_(cell('Coaches'));
     var gym = {
       id: g.id,
       short: g.short,
@@ -1287,7 +1326,8 @@ function res27Gyms_() {
       tz: res27ValidTz_(cell('Time Zone')) || g.tz,
       // (Typed wrong, no email can go to it, so the app shows the one the mail does go to: 1.11.0.)
       contactEmail: res27CleanEmail_(cell('Contact Email')) || String(cfg.contact_email || ''),
-      coaches: res27Coaches_(cell('Coaches')),
+      coaches: coaches,
+      assistants: res27Assistants_(cell('Assistant Coaches'), coaches).teams,
       coachEmails: cell('Coach Emails'),
       venmo: cell('Venmo'),
       zelle: cell('Zelle'),
@@ -1382,6 +1422,7 @@ function res27PublicGym_(g) {
     city: g.city,
     address: g.address,
     coaches: g.coaches.slice(),
+    assistants: g.assistants,
     venmo: link ? '' : g.venmo,
     zelle: link ? '' : g.zelle,
     cardUrl: link ? '' : g.cardUrl,
@@ -7526,7 +7567,8 @@ function res27AdminSetGym_(d) {
  * it (unwrapped: true). One Team and T-Shirt Only (1.13.0) take TRUE, FALSE, yes or no; Pay Note up to 100 characters.
  * Member Price needs the gym's Pay Link or Member Billing first, and clearing the one a Member
  * Price relies on comes back with a warning. So does changing one card link while the other still has
- * the old one (1.11.0: one checkout page in both cells).
+ * the old one (1.11.0: one checkout page in both cells). Assistant Coaches (1.16.0) needs every head
+ * coach it names to be in Coaches, and is stored one head coach to a line.
  */
 function res27AdminGymSet_(d) {
   var gym = res27AdminGym_(d.gym);
@@ -7586,6 +7628,20 @@ function res27AdminGymSet_(d) {
     var rowText = function (h) {
       return row[h] === null || row[h] === undefined ? '' : String(row[h]).trim();
     };
+    // (1.16.0) A head coach who isn't in Coaches has no card, so their assistants would show nowhere.
+    if (column === 'Assistant Coaches' && value) {
+      var heads = res27Coaches_(rowText('Coaches'));
+      var read = res27Assistants_(value, heads);
+      if (read.unknown.length || !Object.keys(read.teams).length) {
+        res27Fail_('Assistant Coaches needs each head coach and then their assistants, like "' + (heads[0] || 'Riley') + ': Avery B, Blake C". ' +
+          (!heads.length ? gym.short + ' has no head coaches yet: set Coaches first. ' : read.unknown.length ? 'Not a head coach at ' + gym.short + ' (Coaches: ' + heads.join(', ') + '): ' + read.unknown.join(', ') + '. ' : '') + 'Nothing was changed.', 'value');
+      }
+      value = heads.filter(function (h) {
+        return read.teams[h];
+      }).map(function (h) {
+        return h + ': ' + read.teams[h].join(', ');
+      }).join('\n');
+    }
     // Kevin, 12/8/2026 (design review): members are never promised a charge on their card on file
     // by accident. A Member Price needs a way to pay first: the gym's PushPress (Pay Link) or its
     // own billing (Member Billing, Zen Planner at Iron View).
@@ -7600,6 +7656,9 @@ function res27AdminGymSet_(d) {
     if (twin && was && was !== value && rowText(twin) === was) {
       warning = gym.short + '’s ' + twin + ' still has the link that was here. If that one changed too, set it as well.';
     }
+    // (1.16.0) A head coach taken out of Coaches takes their card, so their assistants show nowhere.
+    var orphans = column === 'Coaches' ? res27Assistants_(rowText('Assistant Coaches'), res27Coaches_(value)).unknown : [];
+    if (orphans.length) warning = gym.short + '’s Assistant Coaches still has ' + orphans.join(', ') + ', who isn’t in Coaches now, so those assistants don’t show. Change that cell too.';
     var cell = {};
     cell[column] = value && money ? res27Price_(value) : value;
     res27UpdateRow_('gyms', row._row, cell);
