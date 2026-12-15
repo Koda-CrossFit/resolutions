@@ -4685,13 +4685,19 @@
     }
   });
 
-  window.addEventListener('hashchange', function () {
+  function addressChanged() {
     if (route().name !== 'join') S.formError = '';
     if (route().name !== 'edit') S.edit = null;
     S.pickOver = '';
     if (route().name !== 'addons' && !S.addonBusy) S.addonAsk = '';
     if (route().name !== 'forgot') S.resetStage = S.resetStage === 'code' && route().name === 'forgot' ? 'code' : 'email';
     render();
+  }
+  window.addEventListener('hashchange', addressChanged);
+  // Back from the gym step of a gym's link, after another gym was picked there: its ?gym= changed too
+  // (setLinkGym), so the browser fires no hashchange, and Back did nothing the first time (12/15/2026).
+  window.addEventListener('popstate', function () {
+    setTimeout(function () { if (!S.token && location.hash !== S.lastPaintHash) addressChanged(); }, 0);
   });
 
   window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); S.installEvent = e; });

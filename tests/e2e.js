@@ -3262,6 +3262,27 @@ const stayLocal = (route) => {
     monaEdit.styles === '' && monaEdit.sizes === TEE_SIZES.replace('L,XL', 'L*,XL') && /Ladies Tank · MKoda Tulsa is doing T-Shirts only\. Tap to choose your size\./.test(piaRow) && piaEdit.styles === '' && piaEdit.sizes === TEE_SIZES && pia.Shirt === 'T-Shirt' && pia.Size === 'XL', JSON.stringify([monaEdit, piaRow, piaEdit, pia.Shirt, pia.Size]));
   await c31.close();
 
+  // ---------------------------------------------------------------- Back on a gym's link (12/15/2026)
+  // Another gym picked on the link's gym step rewrites its ?gym=, and the first Back then did nothing.
+  {
+    const cB = await phone();
+    const pB = watch(await cB.newPage());
+    await pB.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=okc#/'));
+    await pB.waitForSelector('[data-type="member"]');
+    await pB.click('[data-type="member"]');
+    await gymStep(pB, 'native');
+    await wait(300);
+    const shown = () => pB.evaluate(() => ({ hash: location.hash, tiles: document.querySelectorAll('.gym-tile').length, landing: !!document.querySelector('[data-type="member"]') }));
+    const path1 = [await shown()];
+    for (let i = 0; i < 2; i++) { await pB.evaluate(() => history.back()); await wait(500); path1.push(await shown()); }
+    await pB.evaluate(() => history.forward());
+    await wait(500);
+    path1.push(await shown());
+    check('on a gym’s link, Back after picking another gym goes to the gym step, then the first page; Forward comes back',
+      path1[0].tiles === 0 && !path1[0].landing && path1[1].tiles === 6 && path1[2].landing && path1[2].hash === '#/' && path1[3].tiles === 6, JSON.stringify(path1));
+    await cB.close();
+  }
+
   // ---------------------------------------------------------------- the three shirt styles (1.17.0, 12/15/2026)
   // Kevin, 12/15/2026: "add a 3rd apparel option for 'Cropped Muscle Tank'", with "a very simple blank
   // shirt/tank of the 3 options". Sizes are the ones each blank is made in.
