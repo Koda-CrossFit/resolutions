@@ -97,7 +97,7 @@
  * everywhere") bumps Token Version, which ends every older token.
  */
 
-var RES27_VERSION = '1.16.0 (2026-12-15)';
+var RES27_VERSION = '1.17.0 (2026-12-15)';
 var RES27_TZ = 'America/Denver';
 var RES27_SHEET_PROP = 'RES27_SHEET_ID';
 var RES27_SECRET_PROP = 'RES27_SECRET';
@@ -152,8 +152,16 @@ var RES27_PLANS = {
   other: 'Other',
 };
 var RES27_TRACK_KEYS = ['nutrition', 'workout', 'sleep', 'protein', 'hydration', 'finishers', 'skill', 'mobility', 'recovery', 'other'];
-var RES27_SHIRTS = { tee: 'T-Shirt', tank: 'Ladies Tank' };
-var RES27_SIZES = { tee: ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'], tank: ['XS', 'S', 'M', 'L', 'XL', '2XL'] };
+var RES27_SHIRTS = { tee: 'T-Shirt', tank: 'Ladies Tank', crop: 'Cropped Muscle Tank' };
+// (1.17.0, Kevin 12/15/2026) The sizes each blank he picked is made in: Comfort Colors 1717 (no XS), Next
+// Level 1533 and American Apparel 307GD. teeOnly: a gym doing T-Shirts only has its own shirt, so its
+// sizes are the ones from before.
+var RES27_SIZES = {
+  tee: ['S', 'M', 'L', 'XL', '2XL', '3XL', '4XL'],
+  tank: ['XS', 'S', 'M', 'L', 'XL', '2XL'],
+  crop: ['S', 'M', 'L', 'XL', '2XL'],
+  teeOnly: ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL']
+};
 // pushpress (1.10.0, Kevin 12/8/2026): the only way to pay at a gym with a Pay Link, members included.
 var RES27_PAYMENTS = { venmo: 'Venmo', zelle: 'Zelle', card: 'Credit Card', pushpress: 'PushPress' };
 // What Payment says for a remote sign-up made at a gym with no way to pay (the first six-gym build,
@@ -317,7 +325,7 @@ var RES27_TABS = {
   // Note: one short line shown under every PushPress button (Downtown's sales tax). One Team: TRUE
   // makes everyone at the gym one team, "Team <short name>" (a typed Team still wins).
   // T-Shirt Only (1.13.0, Kevin 12/11/2026: "koda tulsa would not like to offer a tank top option-
-  // just a shirt"): TRUE takes the Ladies Tank off that gym's sign-up and Profile.
+  // just a shirt"): TRUE takes both tanks off that gym's sign-up and Profile.
   // Assistant Coaches (1.16.0, Kevin 12/15/2026: "list the head coach and the assistants underneath"):
   // a line for each head coach in Coaches, "Riley: Avery B, Blake C". The sign-up's coach cards show
   // them under that head coach; people still rank the head coaches.
@@ -1040,6 +1048,24 @@ function res27Coaches_(text) {
       return res27CleanText_(c, 40);
     })
     .filter(Boolean);
+}
+
+/** The style ('tee', 'tank', 'crop') a Shirt cell names, '' for anything else. */
+function res27ShirtKey_(label) {
+  return Object.keys(RES27_SHIRTS).filter(function (key) {
+    return RES27_SHIRTS[key] === String(label || '');
+  })[0] || '';
+}
+
+/** The sizes a style comes in at a gym (1.17.0): one doing T-Shirts only has its own shirt. */
+function res27SizesFor_(gym, shirt) {
+  return RES27_SIZES[gym.teeOnly ? 'teeOnly' : shirt];
+}
+
+/** Refuses a size that style isn't made in, saying which ones are. */
+function res27CheckSize_(gym, shirt, size) {
+  var sizes = res27SizesFor_(gym, shirt);
+  if (sizes.indexOf(size) < 0) res27Fail_('Choose your ' + RES27_SHIRTS[shirt] + ' size: ' + sizes.join(', ') + '.', 'size');
 }
 
 /**
@@ -1975,8 +2001,6 @@ function res27Person_(row, app) {
   res27FillPicks_(setup); // (1.14.0: someone from before it has no days, areas or habit numbers)
   res27FillOwn_(setup, history);
   var type = String(row['Type'] || 'Member').trim() || 'Member';
-  var shirtLabel = String(row['Shirt'] || '');
-  var shirt = shirtLabel === RES27_SHIRTS.tank ? 'tank' : shirtLabel === RES27_SHIRTS.tee ? 'tee' : '';
   return {
     row: row._row,
     appRow: app ? app._row : 0,
@@ -1992,7 +2016,7 @@ function res27Person_(row, app) {
     // (1.9.0) What they owe, and the spouse named for the spouse discount. 0 / '' on rows from before.
     price: res27Price_(row['Price']),
     spouse: res27CleanText_(row['Spouse'], 60),
-    shirt: shirt,
+    shirt: res27ShirtKey_(row['Shirt']),
     size: String(row['Size'] || ''),
     coach: String(row['Coach'] || ''),
     team: String(row['Team'] || ''),
@@ -3103,12 +3127,12 @@ function res27Register_(d) {
   if (password.length < 6) res27Fail_('Your password needs at least 6 characters.');
   if (password.length > 128) res27Fail_('That password is too long.');
   var shirt = String(d.shirt || '');
-  if (!RES27_SHIRTS[shirt]) res27Fail_('Choose a T-Shirt or a Ladies Tank.');
+  if (!RES27_SHIRTS[shirt]) res27Fail_('Choose a T-Shirt, a Ladies Tank or a Cropped Muscle Tank.');
   // (1.13.0) A gym with T-Shirt Only on. Today's page shows no tank there; one loaded before it was
-  // turned on shows this on its last step, with both styles still on its About step.
+  // turned on shows this on its last step, with every style still on its About step.
   if (gym.teeOnly && shirt !== 'tee') res27Fail_(gym.name + ' is doing T-Shirts only. Please go back and choose a T-Shirt size.', 'shirt');
   var size = String(d.size || '');
-  if (RES27_SIZES[shirt].indexOf(size) < 0) res27Fail_('Choose your ' + RES27_SHIRTS[shirt] + ' size.');
+  res27CheckSize_(gym, shirt, size);
   var setup = res27CleanSetup_(d.setup, cfg, gym);
   // Through the beta link while a beta test is open (or any sign-up then, with beta_everyone on,
   // even from a page loaded before it was): a Test account (no payment, left out of the summary,
@@ -3657,8 +3681,7 @@ function res27UpdateSetup_(d, auth) {
   var daily = d.dailyEmail === true ? 'On' : d.dailyEmail === false ? 'Off' : null;
   var shirt = d.shirt === undefined ? null : String(d.shirt || '');
   var size = d.size === undefined ? null : String(d.size || '');
-  if (shirt !== null && !RES27_SHIRTS[shirt]) res27Fail_('Choose a T-Shirt or a Ladies Tank.');
-  if (shirt !== null && RES27_SIZES[shirt].indexOf(size) < 0) res27Fail_('Choose your size.');
+  if (shirt !== null && !RES27_SHIRTS[shirt]) res27Fail_('Choose a T-Shirt, a Ladies Tank or a Cropped Muscle Tank.');
   var shirtChanged = shirt !== null && (shirt !== me.shirt || size !== me.size);
   var until = res27ParseDateKey_(cfg.shirt_changes_until);
   var ordered = !!until && res27TodayKey_() > until;
@@ -3668,9 +3691,12 @@ function res27UpdateSetup_(d, auth) {
   // (1.13.0) T-Shirt Only: no changing to a tank there, and someone with one brings a T-Shirt size
   // along when they move there (once shirts are ordered, theirs stands). Someone who already had a
   // tank there when it was turned on keeps it until they change it: the summary's shirtCheck.
-  if (gym.teeOnly && (shirtChanged ? shirt !== 'tee' : gymId !== me.gym && !ordered && me.shirt === 'tank')) {
+  if (gym.teeOnly && (shirtChanged ? shirt !== 'tee' : gymId !== me.gym && !ordered && me.shirt && me.shirt !== 'tee')) {
     res27Fail_(gym.name + ' is doing T-Shirts only. Choose a T-Shirt size' + (gymId !== me.gym ? ' first, then change your gym.' : '.'), 'shirt');
   }
+  // (1.17.0) Only a size being picked now. One from before that this gym's shirt isn't made in (an XS
+  // T-Shirt from Tulsa, say) never blocks another change: the summary's shirtCheck lists it.
+  if (shirtChanged) res27CheckSize_(gym, shirt, size);
   var content = res27DaysContent_();
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -7551,8 +7577,8 @@ function res27AdminSetGym_(d) {
   if (owes) out.owesNow = owes;
   // (1.10.0) They pay by PushPress at the gym they left and aren't marked paid: not re-priced.
   if (held) out.pushPressHold = true;
-  // (1.13.0) They picked a tank and the gym does T-Shirts only: they're asked to swap (shirtCheck).
-  if (gym.teeOnly && shirtLabel === RES27_SHIRTS.tank) out.tankAtTeeOnly = true;
+  // (1.13.0) They picked a tank (either one) and the gym does T-Shirts only: they're asked to swap (shirtCheck).
+  if (gym.teeOnly && /^(tank|crop)$/.test(res27ShirtKey_(shirtLabel))) out.tankAtTeeOnly = true;
   return out;
 }
 
@@ -8043,16 +8069,19 @@ function res27AdminSummary_(d) {
       return p.first + ' ' + p.last + ' <' + p.email + '> · ' + g.short + ' · ' + res27Money_(p.price || g.remotePrice) + ' · ' + (p.payment || 'no Payment') +
         (res27IsPushPress_(p.payment) ? '' : ' (not PushPress: check this row)');
     }),
+    // (1.17.0) A gym doing T-Shirts only has its own shirt, so it's counted on its own: "Tulsa T-Shirt M".
     shirts: count(people, function (p) {
-      return (RES27_SHIRTS[p.shirt] || '?') + ' ' + p.size;
+      var gym = res27Gym_(p.gym);
+      return (gym.teeOnly && p.shirt === 'tee' ? gym.short + ' ' : '') + (RES27_SHIRTS[p.shirt] || '?') + ' ' + p.size;
     }),
-    // (1.13.0) People at a T-Shirt Only gym who have a Ladies Tank: they picked it before it was
-    // turned on, or set-gym moved them there. Ask them for a T-Shirt size (they can change it on
-    // their Profile) before the shirts are ordered.
+    // (1.13.0) People at a T-Shirt Only gym who have a tank: they picked it before it was turned on,
+    // or set-gym moved them there. And (1.17.0) anyone in a size their gym's shirt isn't made in, after
+    // a move. Ask them for a size (they can change it on their Profile) before the shirts are ordered.
     shirtCheck: people.filter(function (p) {
-      return p.shirt === 'tank' && res27Gym_(p.gym).teeOnly;
+      var gym = res27Gym_(p.gym);
+      return p.shirt && ((gym.teeOnly && p.shirt !== 'tee') || res27SizesFor_(gym, p.shirt).indexOf(p.size) < 0);
     }).map(function (p) {
-      return p.first + ' ' + p.last + ' <' + p.email + '> · ' + res27GymDef_(p.gym).short + ': Ladies Tank ' + p.size;
+      return p.first + ' ' + p.last + ' <' + p.email + '> · ' + res27GymDef_(p.gym).short + ': ' + RES27_SHIRTS[p.shirt] + ' ' + p.size;
     }),
     goals: count(people, function (p) {
       return RES27_GOALS[p.setup.goal];

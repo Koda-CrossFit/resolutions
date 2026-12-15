@@ -367,6 +367,14 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .seg-block { display: flex; }
 .seg-block button { flex: 1; }
 
+/* The shirt styles, each with a plain picture of it (1.12.0): side by side, however many there are. */
+.shirt-grid { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.shirt-pick { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 6px; border-radius: var(--radius-lg); background: var(--surface); border: 1.5px solid var(--border); font-weight: 700; font-size: 14px; line-height: 1.25; text-align: center; color: var(--text); transition: border-color .15s, box-shadow .15s; }
+.shirt-pick svg { width: 100%; max-width: 136px; height: auto; }
+@media (hover: hover) { .shirt-pick:hover { border-color: var(--silver-400); } }
+.shirt-pick.is-on { border-color: var(--line); box-shadow: 0 0 0 3px var(--focus); }
+@media (min-width: 560px) { .shirt-grid { gap: 12px; } .shirt-pick { font-size: 15px; padding: 16px 10px; } }
+
 /* ---------------------------------------------------------------- cards */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
 .card-pad { padding: 20px; }

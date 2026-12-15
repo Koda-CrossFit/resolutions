@@ -6,7 +6,7 @@
   var C = window.RES27_CONTENT;
   var PROD_API_URL = 'https://script.google.com/macros/s/AKfycbwWjHrhE6k3vVPDXD4qi3VLxZVAXMykAFIKocoUiq0BtXdv2XLy7Oo0GRfrP48fHytnyw/exec';
   var API_URL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '/api' : PROD_API_URL;
-  var APP_VERSION = '1.11.0';
+  var APP_VERSION = '1.12.0';
 
   /* ============================================================ small helpers */
 
@@ -265,13 +265,22 @@
       payLink: httpsOnly(live.payLink),
       payNote: String(live.payNote || '').trim().slice(0, 100),
       oneTeam: live.oneTeam === true,
-      // (1.8.0) T-Shirts only: no Ladies Tank there (Koda Tulsa, Kevin 12/11/2026).
+      // (1.8.0) T-Shirts only: no tanks there (Koda Tulsa, Kevin 12/11/2026; Koda Native, 12/15/2026).
       teeOnly: live.teeOnly === true,
       addOns: cleanAddOns(live.addOns),
     };
   }
-  /** At a gym that does T-Shirts only there's no style to choose: the T-Shirt, and a tank picked before loses its size (they're cut differently). */
-  function fitShirt(d, g) { if (g.teeOnly && d.shirt !== 'tee') { d.shirt = 'tee'; d.size = ''; } }
+  /** The sizes this gym's shirt comes in: its own at a T-Shirts-only gym, else the ones that style is made in (1.12.0). */
+  function sizesFor(d, g) { var z = S.config.sizes; return (g.teeOnly && z.teeOnly) || z[d.shirt] || []; }
+  /**
+   * At a gym that does T-Shirts only there's no style to choose: the T-Shirt, and a tank picked before
+   * loses its size (they're cut differently). So does anything in a size this gym's shirt isn't made in.
+   * A style the server doesn't take (an older backend) is asked for again.
+   */
+  function fitShirt(d, g) {
+    if (g.teeOnly ? d.shirt !== 'tee' : d.shirt && !S.config.sizes[d.shirt]) { d.shirt = g.teeOnly ? 'tee' : ''; d.size = ''; }
+    if (d.size && sizesFor(d, g).indexOf(d.size) < 0) d.size = '';
+  }
   /** Whether shirts are ordered (Settings shirt_changes_until has passed), so nobody's can change. */
   function shirtsOrdered() { return !!(S.config.shirtChangesUntil && localToday() > S.config.shirtChangesUntil); }
   /** A link the page may use: https only, no spaces or quotes ('' otherwise). */
@@ -478,6 +487,50 @@
     protein: '<path d="M8 8h8l-.9 12.2a1.6 1.6 0 0 1-1.6 1.3h-3a1.6 1.6 0 0 1-1.6-1.3L8 8Z"/><path d="M8.6 8 9 4.4a1 1 0 0 1 1-.9h4a1 1 0 0 1 1 .9L15.4 8M8.7 12.5h6.6"/>',
     recovery: '<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/><path d="m9.6 4.6 2.4 1.9 2.4-1.9M9.6 19.4l2.4-1.9 2.4 1.9"/>',
   };
+  /**
+   * The challenge shirt's styles (1.12.0, Kevin 12/15/2026: "Include a very simple blank shirt/tank of
+   * the 3 options"), each drawn plain in the color of the blank he picked: Comfort Colors 1717 in Ivory,
+   * Next Level 1533 in White, American Apparel 307GD in Faded Cream. All at one scale from their size
+   * charts, so the cropped one looks cropped. c: fabric, inside and shading, lines. d: inside of the neck,
+   * back collar, body, side shading, front collar, seams.
+   */
+  var SHIRTS = {
+    tee: { name: 'T-Shirt', art: { c: ['#f2eadf', '#dccfbd', '#b3a48d'], d: ['M48.8 7.2C54 9.4 66 9.4 71.2 7.2 69.6 14 65.8 18.8 60 18.8 54.2 18.8 50.4 14 48.8 7.2Z',
+      'M48.8 7.2C54 9.4 66 9.4 71.2 7.2L70.2 10.8C65.5 12.8 54.5 12.8 49.8 10.8Z',
+      'M45.4 8.8C39 12 31.5 13.6 25.6 16.4 19.8 19.2 17.4 24 15 29L6.6 46.4Q6 47.8 7.4 48.5L22 55.6Q23.4 56.2 24 54.8L27 48C27.5 66 27.2 86 27.2 104.2 27.2 105.4 27.6 105.9 28.8 106 39 107.4 81 107.4 91.2 106 92.4 105.9 92.8 105.4 92.8 104.2 92.8 86 92.5 66 93 48L96 54.8Q96.6 56.2 98 55.6L112.6 48.5Q114 47.8 113.4 46.4L105 29C102.6 24 100.2 19.2 94.4 16.4 88.5 13.6 81 12 74.6 8.8 72.6 17 67.5 22.6 60 22.6 52.5 22.6 47.4 17 45.4 8.8Z',
+      'M27 48C29 60 31.5 66 31 80 30.6 92 32 100 33 106.4L28.8 106C27.6 105.9 27.2 105.4 27.2 104.2 27.2 86 27.5 66 27 48ZM93 48C91 60 88.5 66 89 80 89.4 92 88 100 87 106.4L91.2 106C92.4 105.9 92.8 105.4 92.8 104.2 92.8 86 92.5 66 93 48Z',
+      'M45.4 8.8C47.4 17 52.5 22.6 60 22.6 67.5 22.6 72.6 17 74.6 8.8L71.2 7.2C69.6 14 65.8 18.8 60 18.8 54.2 18.8 50.4 14 48.8 7.2Z',
+      'M25.6 16.4C29.4 24 30 36 27 48M94.4 16.4C90.6 24 90 36 93 48M8.3 43 25.4 51.3M111.7 43 94.6 51.3M27.2 102C39 103.4 81 103.4 92.8 102'] } },
+    tank: { name: 'Ladies Tank', art: { c: ['#fdfdfe', '#d3d8df', '#a3acb8'], d: ['M46 6.4C51 10.6 69 10.6 74 6.4 73.4 14 67 22 66.4 33L53.6 33C53 22 46.6 14 46 6.4Z',
+      '',
+      'M40.8 7.6 46 6.4C46.4 20 50.5 31.4 60 31.4 69.5 31.4 73.6 20 74 6.4L79.2 7.6C78.6 19 81.5 28.6 88.6 33.4 88 44 86.2 52 87 62 87.8 72 91 81 91.6 90.4 92 98 80 106.6 60 106.6 40 106.6 28 98 28.4 90.4 29 81 32.2 72 33 62 33.8 52 32 44 31.4 33.4 38.5 28.6 41.4 19 40.8 7.6Z',
+      'M31.4 33.4C33.6 44 37.6 52 36.6 63 35.6 74 33 84 34.6 98.6 30.4 96 28.2 93.4 28.4 90.4 29 81 32.2 72 33 62 33.8 52 32 44 31.4 33.4ZM88.6 33.4C86.4 44 82.4 52 83.4 63 84.4 74 87 84 85.4 98.6 89.6 96 91.8 93.4 91.6 90.4 91 81 87.8 72 87 62 86.2 52 88 44 88.6 33.4Z',
+      '',
+      'M44.2 6.9C44.8 21.6 49.2 33.6 60 33.6 70.8 33.6 75.2 21.6 75.8 6.9M32 36.2C40 30.6 43 20.4 42.6 7.2M88 36.2C80 30.6 77 20.4 77.4 7.2M29.6 94.4C32.4 99.6 43 103.4 60 103.4 77 103.4 87.6 99.6 90.4 94.4'] } },
+    crop: { name: 'Cropped Muscle Tank', art: { c: ['#fcecd8', '#e8d1b1', '#c0a179'], d: ['M47.2 7.6C53 10.2 67 10.2 72.8 7.6 71 15 66.6 20 60 20 53.4 20 49 15 47.2 7.6Z',
+      'M47.2 7.6C53 10.2 67 10.2 72.8 7.6L71.6 11.8C66 14.2 54 14.2 48.4 11.8Z',
+      'M43.6 9.4C36 12.4 27 14 19.2 16.8Q16.8 17.7 17.3 20C19.6 31 23.4 41 28 50 29.4 60 29.4 71 29.4 82.4 29.4 83.6 29.8 84.1 31 84.2 41 85.4 79 85.4 89 84.2 90.2 84.1 90.6 83.6 90.6 82.4 90.6 71 90.6 60 92 50 96.6 41 100.4 31 102.7 20Q103.2 17.7 100.8 16.8C93 14 84 12.4 76.4 9.4 74.2 18.6 68.4 24.6 60 24.6 51.6 24.6 45.8 18.6 43.6 9.4Z',
+      'M28 50C31.4 57 34.6 64 34.4 84.6L31 84.2C29.8 84.1 29.4 83.6 29.4 82.4 29.4 71 29.4 60 28 50ZM92 50C88.6 57 85.4 64 85.6 84.6L89 84.2C90.2 84.1 90.6 83.6 90.6 82.4 90.6 71 90.6 60 92 50Z',
+      'M43.6 9.4C45.8 18.6 51.6 24.6 60 24.6 68.4 24.6 74.2 18.6 76.4 9.4L72.8 7.6C71 15 66.6 20 60 20 53.4 20 49 15 47.2 7.6Z',
+      'M21.2 17.4C23.4 29 27 39 31.6 48.4M98.8 17.4C96.6 29 93 39 88.4 48.4M29.4 80.2C41 81.4 79 81.4 90.6 80.2'] } },
+  };
+  function shirtName(id) { return (SHIRTS[id] || SHIRTS.tee).name; }
+  /**
+   * What's off about someone's shirt at their gym, '' when nothing is: a tank from before it went to
+   * T-Shirts only (1.8.0), or a size its shirt isn't made in, after they changed gyms (1.12.0).
+   */
+  function shirtNote(p, g) {
+    if (g.teeOnly && isTank(p.shirt)) return g.name + ' is doing T-Shirts only.';
+    var sizes = p.shirt ? sizesFor(p, g) : [];
+    return p.size && sizes.length && sizes.indexOf(p.size) < 0 ? g.name + '’s ' + shirtName(p.shirt) + ' doesn’t come in ' + p.size + '.' : '';
+  }
+  function isTank(id) { return id === 'tank' || id === 'crop'; }
+  function shirtArt(id) {
+    var a = SHIRTS[id].art, shade = ' fill="' + a.c[1] + '"';
+    var extra = [shade, '', '', shade + ' stroke="none" opacity=".38"', '', ' fill="none" stroke-width=".9" opacity=".7"'];
+    return '<svg viewBox="4 2 112 108" fill="' + a.c[0] + '" stroke="' + a.c[2] + '" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">' +
+      a.d.map(function (d, i) { return d && '<path d="' + d + '"' + extra[i] + '/>'; }).join('') + '</svg>';
+  }
   function icon(name, cls) {
     if (name === 'play') return '<svg class="' + (cls || 'ico') + '" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' + I.play + '</svg>';
     return '<svg class="' + (cls || 'ico') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (I[name] || I.star) + '</svg>';
@@ -489,7 +542,7 @@
     programName: 'Koda Resolutions 2027', startDate: '2027-01-11', endDate: '2027-02-21', lengthDays: 42, registrationOpen: true,
     remotePrice: 99, venmo: '@kevin-schuetz-5', venmoUrl: 'https://venmo.com/u/kevin-schuetz-5', zelle: 'kodaironview@gmail.com', cardUrl: '',
     coaches: ['Kevin', 'Riley', 'Jamie', 'Maggie'], contactEmail: 'kodaironview@gmail.com', siteUrl: '', cookbookUrl: '',
-    sizes: { tee: ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'], tank: ['XS', 'S', 'M', 'L', 'XL', '2XL'] }, sleepChoices: [7, 7.5, 8, 8.5, 9], finisherChoices: [1, 2, 3], mobilityChoices: [2, 3], skillChoices: [1, 2],
+    sizes: { tee: ['S', 'M', 'L', 'XL', '2XL', '3XL', '4XL'], tank: ['XS', 'S', 'M', 'L', 'XL', '2XL'], crop: ['S', 'M', 'L', 'XL', '2XL'], teeOnly: ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'] }, sleepChoices: [7, 7.5, 8, 8.5, 9], finisherChoices: [1, 2, 3], mobilityChoices: [2, 3], skillChoices: [1, 2],
     beta: null,
   };
 
@@ -1696,7 +1749,7 @@
       else if (person.type === 'Remote' && ng.payLink) priceNote = 'Your remote spot at ' + ng.name + ' is ' + money(now) + ', paid in its PushPress.';
       else if (person.type === 'Remote' && now !== before) priceNote = 'Your remote spot at ' + ng.name + ' is ' + money(now) + '.';
     }
-    // (1.8.0) Someone with a Ladies Tank moving to a gym that does T-Shirts only picks a size with the move.
+    // (1.8.0) Someone with a tank moving to a gym that does T-Shirts only picks a size with the move.
     var swap = needsTee(d);
     if (swap) fitShirt(d, gymInfo(mine));
     return '<h1>Your gym</h1><p class="lead">' + esc(lead) + '</p>' + paidNote +
@@ -1706,22 +1759,25 @@
           '<span class="g-title">' + esc(g.name) + '</span><span class="g-sub">' + esc(g.city) + '</span>' + (on ? '<span class="g-check">' + icon('check', 'ico-sm') + '</span>' : '') + '</button>';
       }).join('') + '</div>' + fieldErr('gym') +
       (priceNote ? '<div class="note gym-price-note" role="status" style="margin-top:14px">' + icon('info', 'ico-sm') + ' ' + esc(priceNote) + '</div>' : '') +
-      (swap ? '<div class="gym-shirt" style="margin-top:18px"><p class="muted" style="margin:0 0 10px;font-size:14px">' + esc(gymInfo(mine).name) + ' is doing T-Shirts only, so choose a size to swap your Ladies Tank for.</p>' + sizeChips(d) + '</div>' : '');
+      (swap ? '<div class="gym-shirt" style="margin-top:18px"><p class="muted" style="margin:0 0 10px;font-size:14px">' + esc(gymInfo(mine).name) + ' is doing T-Shirts only, so choose a size to swap your ' + shirtName(S.me.person.shirt) + ' for.</p>' + sizeChips(d) + '</div>' : '');
   }
-  /** Profile's gym picker: whether the gym picked does T-Shirts only and this person has a Ladies Tank (that isn't ordered yet). */
+  /** Profile's gym picker: whether the gym picked does T-Shirts only and this person has a tank (that isn't ordered yet). */
   function needsTee(d) {
     var person = S.edit && S.edit.section === 'gym' && S.me && S.me.person, mine = gymIdOf(d.gym);
-    return !!(person && mine && mine !== person.gym && person.shirt === 'tank' && gymInfo(mine).teeOnly && !shirtsOrdered());
+    return !!(person && mine && mine !== person.gym && isTank(person.shirt) && gymInfo(mine).teeOnly && !shirtsOrdered());
   }
-  /** After a different gym is picked: a way to pay or coach picks from the gym before don't carry over. */
-  function fitDraftToGym(d) {
+  /**
+   * After a different gym is picked: a way to pay or coach picks from the gym before don't carry over.
+   * sameGym: its details are fresh, but it's still their gym (the server turned the sign-up down).
+   */
+  function fitDraftToGym(d, sameGym) {
     var g = gymInfo(d.gym);
     if (d.payment && payMethods(g).indexOf(d.payment) < 0) d.payment = '';
     // (The spouse choice and name stay: a gym with no spouse discount just doesn't use them, as on the
     // server, so picking Iron View back still has the discount: 2nd review, 12/5/2026.)
     d.coaches = (d.coaches || []).filter(function (name) { return g.coaches.indexOf(name) >= 0; });
     // (A T-Shirt only because the gym before had no tank, with no size yet, isn't a choice they made.)
-    if (!g.teeOnly && d.shirt === 'tee' && !d.size) d.shirt = '';
+    if (!sameGym && !g.teeOnly && d.shirt === 'tee' && !d.size) d.shirt = '';
     fitShirt(d, g);
     // Add-ons picked are the gym's own (and a remote spot doesn't keep a Members-only one).
     d.addOns = pickedAddOns(d).map(function (a) { return a.key; });
@@ -1780,15 +1836,29 @@
     fitShirt(d, g);
     if (g.teeOnly) return sizeChips(d, 'Challenge T-Shirt size');
     return '<div class="field"><span class="label">Challenge shirt</span>' +
-      '<div class="seg seg-block" role="group" aria-label="Shirt style">' +
-        '<button data-act="shirt" data-shirt="tee" class="' + (d.shirt === 'tee' ? 'is-on' : '') + '" aria-pressed="' + (d.shirt === 'tee') + '">T-Shirt</button>' +
-        '<button data-act="shirt" data-shirt="tank" class="' + (d.shirt === 'tank' ? 'is-on' : '') + '" aria-pressed="' + (d.shirt === 'tank') + '">Ladies Tank</button>' +
+      '<div class="shirt-grid" role="group" aria-label="Shirt style">' +
+        // (The styles the server takes: one from before 1.17.0 has no Cropped Muscle Tank.)
+        Object.keys(SHIRTS).filter(function (id) { return S.config.sizes[id]; }).map(function (id) {
+          var on = d.shirt === id;
+          return '<button class="shirt-pick' + (on ? ' is-on' : '') + '" data-act="shirt" data-shirt="' + id + '" aria-pressed="' + on + '">' + shirtArt(id) + '<span>' + esc(shirtName(id)) + '</span></button>';
+        }).join('') +
       '</div>' + fieldErr('shirt') + '</div>' + (d.shirt ? sizeChips(d) : '');
   }
   function sizeChips(d, label) {
-    return '<div class="field"><span class="label">' + esc(label || (d.shirt === 'tank' ? 'Tank' : 'T-Shirt') + ' size') + '</span><div class="chips" role="group" aria-label="Size">' +
-      (S.config.sizes[d.shirt] || []).map(function (s) { return '<button class="chip' + (d.size === s ? ' is-on' : '') + '" data-act="size" data-size="' + s + '" aria-pressed="' + (d.size === s) + '">' + s + '</button>'; }).join('') +
+    return '<div class="field size-field"><span class="label">' + esc(label || shirtName(d.shirt) + ' size') + '</span><div class="chips" role="group" aria-label="Size">' +
+      sizesFor(d, gymInfo(d.gym)).map(function (s) { return '<button class="chip' + (d.size === s ? ' is-on' : '') + '" data-act="size" data-size="' + s + '" aria-pressed="' + (d.size === s) + '">' + s + '</button>'; }).join('') +
     '</div>' + fieldErr('size') + '</div>';
+  }
+
+  /**
+   * A style was picked: its sizes come up under the pictures, behind the Continue bar on most screens,
+   * so bring them up above it. (Measured: scrollIntoView with a scroll-margin left them behind the bar
+   * in an older Chrome, where they were already inside the window.)
+   */
+  function showSizes() {
+    var sizes = document.querySelector('.size-field'), bar = document.querySelector('.flow-foot');
+    var under = sizes && bar ? sizes.getBoundingClientRect().bottom - bar.getBoundingClientRect().top : 0;
+    if (under > 0) window.scrollBy({ top: under, behavior: 'smooth' });
   }
 
   function stepAbout(d) {
@@ -2112,7 +2182,7 @@
       ['You', esc(d.first + ' ' + d.last) + '<span class="sub">' + esc(d.email) + '</span>', 'about'],
       ['Gym', esc(g.name) + '<span class="sub">' + esc(g.city) + '</span>', 'gym'],
       ['Joining as', joining, hasPriceStep(d) ? 'payment' : ''],
-      ['Shirt', esc(!d.shirt ? 'Choose your shirt' : (d.shirt === 'tank' ? 'Ladies Tank' : 'T-Shirt') + ' · ' + (d.size || 'choose your size')), 'about'],
+      ['Shirt', esc(!d.shirt ? 'Choose your shirt' : shirtName(d.shirt) + ' · ' + (d.size || 'choose your size')), 'about'],
       ['Main focus', esc(goalLabel(d.goal)), 'goal'],
       ['Checklist', checklistPreviewText(d).map(esc).join('<br>'), 'track'],
     ];
@@ -2148,11 +2218,11 @@
       if ((bad = nameError(d.last, 40, 'Enter your last name.'))) e.last = bad;
       if (!validEmail(d.email)) e.email = 'Enter a valid email.';
       if (String(S.password).length < 6) e.password = 'Use at least 6 characters.';
-      if (!d.shirt) e.shirt = 'Choose a T-Shirt or a Ladies Tank.';
+      if (!d.shirt) e.shirt = 'Choose a shirt or tank.';
       else if (!d.size) { var sg = gymInfo(d.gym); e.size = sg.teeOnly ? sg.name + ' is doing T-Shirts only. Choose your T-Shirt size.' : 'Choose your size.'; }
     }
     if (step === 'shirt') {
-      if (!d.shirt) e.shirt = 'Choose a T-Shirt or a Ladies Tank.';
+      if (!d.shirt) e.shirt = 'Choose a shirt or tank.';
       else if (!d.size) e.size = 'Choose your size.';
     }
     if (step === 'goal' && !d.goal) e.goal = 'Pick one to continue.';
@@ -2281,11 +2351,11 @@
       // to Review again. (The About step says so first: only an answer saved before this gets here.)
       if (e.code === 'name') { S.errors = validateStep('about', d); S.scrollToError = true; S.returnToReview = true; go('#/join/about'); return; }
       if (e.code === 'gym') { go('#/join/gym'); return; }
-      // The gym went to T-Shirts only since this page loaded (1.8.0): its fresh details, then their
-      // size on the About step, then Review.
-      if (e.code === 'shirt') {
-        S.formError = g.name + ' is doing T-Shirts only. Choose your T-Shirt size, then tap Back to review.';
-        loadConfig().then(function () { fitDraftToGym(d); saveDraft(); S.errors = validateStep('about', d); S.scrollToError = true; S.returnToReview = true; go('#/join/about'); });
+      // The gym went to T-Shirts only since this page loaded (1.8.0), or its sizes changed (1.12.0): its
+      // fresh details, then their size on the About step, then Review.
+      if (e.code === 'shirt' || e.code === 'size') {
+        S.formError = e.code === 'size' ? e.message + ' Then tap Back to review.' : g.name + ' is doing T-Shirts only. Choose your T-Shirt size, then tap Back to review.';
+        loadConfig().then(function () { fitDraftToGym(d, true); saveDraft(); S.errors = validateStep('about', d); S.scrollToError = true; S.returnToReview = true; go('#/join/about'); });
         return;
       }
       // The gym's ways to pay changed since this page loaded: fresh details, and choose again.
@@ -2300,13 +2370,13 @@
       // (Back to Review is set once the gym's loaded: Review, repainted with it, clears it.)
       if (e.code === 'reload') {
         S.formError = 'How ' + g.short + ' takes payment just changed. Take another look, then tap Create my account again.';
-        loadConfig().then(function () { fitDraftToGym(d); saveDraft(); S.returnToReview = true; go(joinSteps(d).indexOf('payment') >= 0 ? '#/join/payment' : '#/join/review'); });
+        loadConfig().then(function () { fitDraftToGym(d, true); saveDraft(); S.returnToReview = true; go(joinSteps(d).indexOf('payment') >= 0 ? '#/join/payment' : '#/join/review'); });
         return;
       }
       // The gym's add-ons changed since this page loaded (1.10.0 design review): its fresh list, the
       // picks no longer offered dropped, and the Add-ons step again (Review if the gym has none now).
       if (e.code === 'addons') {
-        loadConfig().then(function () { fitDraftToGym(d); saveDraft(); S.returnToReview = true; go(joinSteps(d).indexOf('addons') >= 0 ? '#/join/addons' : '#/join/review'); });
+        loadConfig().then(function () { fitDraftToGym(d, true); saveDraft(); S.returnToReview = true; go(joinSteps(d).indexOf('addons') >= 0 ? '#/join/addons' : '#/join/review'); });
         return;
       }
       if (e.code === 'beta_over') {
@@ -3717,8 +3787,8 @@
         esc((settled ? 'Your spot is all set: nothing to pay.' : p.paid ? 'Thanks! Your ' + money(ppDue) + ' is paid.' : payPendingText(p)) + (settled ? '' : spouseLine)) + '</p>' +
         (!p.paid && g.payLink ? payNoteHtml(g) + (ppLink ? '<div style="margin-top:12px">' + pushPressButton(g, ppDue, 'btn btn-secondary btn-sm') + '</div>' : '') + '<p class="muted pp-already" style="font-size:13.5px">Already paid in PushPress? You’re all set.</p>' : '') + '</div></section>';
     }
-    // (1.8.0) A Ladies Tank from before the gym went to T-Shirts only: it says to pick a size.
-    var shirtLocked = shirtsOrdered(), shirtSwap = g.teeOnly && p.shirt === 'tank' ? '<span class="meta" style="display:block">' + esc(g.name) + ' is doing T-Shirts only. Tap to choose your size.</span>' : '';
+    // (1.8.0) A shirt their gym doesn't have: it says why, and to pick a size.
+    var shirtLocked = shirtsOrdered(), shirtOff = shirtNote(p, g), shirtSwap = shirtOff ? '<span class="meta" style="display:block">' + esc(shirtOff) + ' Tap to choose your size.</span>' : '';
     return '<h1 class="page-title">Profile</h1><p class="page-sub">Your challenge setup. Change anything, any time.</p>' +
       '<section class="card card-pad" style="display:flex;gap:16px;align-items:center"><span class="avatar avatar-lg">' + esc(initials(p)) + '</span><span style="min-width:0"><b style="font-size:19px;display:block">' + esc(p.first + ' ' + p.last) + '</b><span class="muted" style="font-size:14px;overflow-wrap:anywhere">' + esc(p.email) + '</span>' +
         '<span class="chips" style="margin-top:8px"><span class="badge">' + (p.type === 'Remote' ? 'Remote participant' : p.type === 'Test' ? (S.me.program.beta ? 'Beta tester' : 'Test account') : 'Koda member') + '</span>' + (p.team ? '<span class="badge badge-brand">' + esc(teamLabel(p.team)) + '</span>' : '') + (p.coach ? '<span class="badge badge-silver">Coach ' + esc(p.coach) + '</span>' : '') + '</span></span></section>' +
@@ -3731,8 +3801,8 @@
         // (A gym with no coaches listed has no ranking to change.)
         (g.coaches.length ? row('users', 'Coach preference', esc((s.coaches || []).join(', ') || 'No preference'), '#/edit/coaches') : '') +
         (shirtLocked
-          ? '<div class="list-row"><span class="ci-icon">' + icon('shirt') + '</span><span class="grow"><span class="meta">Shirt · ordered</span><span class="title" style="display:block">' + esc((p.shirt === 'tank' ? 'Ladies Tank' : 'T-Shirt') + ' · ' + p.size) + '</span><span class="meta" style="display:block">Need a swap? Email us.</span></span></div>'
-          : row('shirt', 'Shirt', esc((p.shirt === 'tank' ? 'Ladies Tank' : 'T-Shirt') + ' · ' + p.size) + shirtSwap, '#/edit/shirt')) +
+          ? '<div class="list-row"><span class="ci-icon">' + icon('shirt') + '</span><span class="grow"><span class="meta">Shirt · ordered</span><span class="title" style="display:block">' + esc(shirtName(p.shirt) + ' · ' + p.size) + '</span><span class="meta" style="display:block">Need a swap? Email us.</span></span></div>'
+          : row('shirt', 'Shirt', esc(shirtName(p.shirt) + ' · ' + p.size) + shirtSwap, '#/edit/shirt')) +
         // The gym's add-ons (1.10.0): what they've asked for, or that there are some to look at.
         (hasAddOnsPage() ? row('plus', 'Add-ons', esc((p.addOns || []).length ? (p.addOns || []).length + ' requested' : 'Optional extras at ' + g.short), '#/addons') : '') +
       '</div></section>' + dailyCard + payment +
@@ -3990,8 +4060,9 @@
     else if (section === 'goal') body = stepGoal(d, 'Your main focus', 'Your coaching tips' + (d.track.finishers ? ' and finisher workouts' : '') + ' follow it.');
     else if (section === 'coaches') body = stepCoaches(d, true);
     else if (section === 'shirt') {
-      var shirtGym = gymInfo(d.gym);
-      body = '<h1>Your shirt</h1><p class="lead">' + (!shirtGym.teeOnly ? 'Change your style or size.' : S.me.person.shirt === 'tank' ? esc(shirtGym.name) + ' is doing T-Shirts only. Choose your T-Shirt size.' : 'Change your size.') + '</p>' + shirtFields(d);
+      var shirtGym = gymInfo(d.gym), off = shirtNote(S.me.person, shirtGym);
+      body = '<h1>Your shirt</h1><p class="lead">' + (off ? esc(off) + (!shirtGym.teeOnly ? ' Choose another size or style.' : isTank(S.me.person.shirt) ? ' Choose your T-Shirt size.' : ' Choose another size.')
+        : shirtGym.teeOnly ? 'Change your size.' : 'Change your style or size.') + '</p>' + shirtFields(d);
     }
     else if (section === 'password') {
       body = '<h1>Change password</h1><p class="lead">You’ll stay signed in here. Other devices will need the new password.</p>' +
@@ -4020,7 +4091,7 @@
       var gid = gymIdOf(d.gym), was = S.me.person;
       if (!gid) { S.errors = { gym: 'Pick your gym.' }; render(); return; }
       if (gid === gymIdOf(was.gym)) { S.edit = null; go('#/profile'); return; }
-      // (1.8.0) A Ladies Tank, and the new gym does T-Shirts only: the size goes with the move.
+      // (1.8.0) A tank, and the new gym does T-Shirts only: the size goes with the move.
       var swap = needsTee(d);
       if (swap && !d.size) {
         S.errors = validateStep('gym', d, true);
@@ -4454,8 +4525,19 @@
         if (d.spouse && spouseName && !spouseName.value) spouseName.focus();
         else if (spouseBtn) spouseBtn.focus({ preventScroll: true });
         break;
-      case 'shirt': if (d.shirt !== el.dataset.shirt) { d.shirt = el.dataset.shirt; if ((S.config.sizes[d.shirt] || []).indexOf(d.size) < 0) d.size = ''; } delete S.errors.shirt; rerender(); break;
-      case 'size': d.size = el.dataset.size; delete S.errors.size; rerender(); break;
+      case 'shirt':
+        d.shirt = el.dataset.shirt; // (a size it isn't made in is cleared: fitShirt)
+        delete S.errors.shirt;
+        rerender();
+        focusOn('[data-act="shirt"][data-shirt="' + d.shirt + '"]');
+        showSizes();
+        break;
+      case 'size':
+        d.size = el.dataset.size;
+        delete S.errors.size;
+        rerender();
+        focusOn('[data-act="size"][data-size="' + d.size + '"]');
+        break;
       case 'goal':
         d.goal = el.dataset.goal;
         delete S.errors.goal;

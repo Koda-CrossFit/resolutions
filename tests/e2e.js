@@ -3131,6 +3131,7 @@ const stayLocal = (route) => {
     await p.waitForSelector('.review-sec');
   };
   const TEE_SIZES = 'XS,S,M,L,XL,2XL,3XL';
+  const STYLES = 'T-Shirt,Ladies Tank,Cropped Muscle Tank';
 
   // (1) Tulsa's link: no tank anywhere, from the landing page to the welcome email.
   const c29 = await phone();
@@ -3163,7 +3164,7 @@ const stayLocal = (route) => {
   const backTulsa = await toGym('tulsa');
   const backOkc = await toGym('okc');
   check('changing gyms while signing up: OKC asks for a style; a tank picked there becomes a T-Shirt with no size at Tulsa; back at OKC nothing is picked for them',
-    atOkc.styles === 'T-Shirt,Ladies Tank' && backTulsa.styles === '' && backTulsa.sizes === TEE_SIZES && backOkc.styles === 'T-Shirt,Ladies Tank', JSON.stringify([atOkc, backTulsa, backOkc]));
+    atOkc.styles === STYLES && backTulsa.styles === '' && backTulsa.sizes === TEE_SIZES && backOkc.styles === STYLES, JSON.stringify([atOkc, backTulsa, backOkc]));
   const atTulsa = await toGym('tulsa');
   await p29.click('[data-size="3XL"]');
   await p29.click('[data-act="next"]');
@@ -3260,6 +3261,167 @@ const stayLocal = (route) => {
   check('Profile at a T-Shirts-only gym: sizes only; someone with a tank from before is asked to choose one, and it saves as a T-Shirt',
     monaEdit.styles === '' && monaEdit.sizes === TEE_SIZES.replace('L,XL', 'L*,XL') && /Ladies Tank · MKoda Tulsa is doing T-Shirts only\. Tap to choose your size\./.test(piaRow) && piaEdit.styles === '' && piaEdit.sizes === TEE_SIZES && pia.Shirt === 'T-Shirt' && pia.Size === 'XL', JSON.stringify([monaEdit, piaRow, piaEdit, pia.Shirt, pia.Size]));
   await c31.close();
+
+  // ---------------------------------------------------------------- the three shirt styles (1.17.0, 12/15/2026)
+  // Kevin, 12/15/2026: "add a 3rd apparel option for 'Cropped Muscle Tank'", with "a very simple blank
+  // shirt/tank of the 3 options". Sizes are the ones each blank is made in.
+  {
+    const cS = await phone();
+    const pS = watch(await cS.newPage());
+    /** The pictures: how many, on how many rows, each drawn at a fair size, and whether anything runs off. */
+    const pictures = (p) => p.evaluate(() => {
+      const all = Array.from(document.querySelectorAll('.shirt-pick'));
+      return {
+        n: all.length, rows: new Set(all.map((b) => b.offsetTop)).size,
+        drawn: all.every((b) => { const r = b.querySelector('svg').getBoundingClientRect(); return r.width >= 70 && r.height >= 66 && Math.max(...Array.from(b.querySelectorAll('path')).map((x) => x.getBBox().height)) > 70; }),
+        cut: document.documentElement.scrollWidth > window.innerWidth || all.some((b) => b.scrollWidth > b.clientWidth),
+      };
+    });
+    await pS.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=ironview#/'));
+    await pS.waitForSelector('[data-type="member"]');
+    const styleLanding = await pS.evaluate(() => document.getElementById('app').innerText);
+    await pS.click('[data-type="member"]');
+    await gymStep(pS, 'ironview');
+    for (let i = 0; i < 2 && !(await pS.$('[data-field="first"]')); i++) { await pS.click('[data-act="next"]'); await wait(250); }
+    await fillAbout(pS, 'Cass', 'Crop', 'cass.crop@example.com');
+    const styles = await shirtOn(pS), pics = [await pictures(pS)];
+    for (const width of [320, 360, 768, 1100]) { await pS.setViewportSize({ width, height: 844 }); pics.push(await pictures(pS)); }
+    await pS.setViewportSize({ width: 390, height: 844 });
+    await pS.click('[data-act="next"]');
+    await wait(250);
+    const noStyle = await shirtOn(pS);
+    check('About you: three styles side by side, each with its picture, at every width; Continue waits for one',
+      /tee, ladies tank or cropped muscle tank\./.test(styleLanding) && styles.styles === STYLES && styles.sizes === '' && pics.every((x) => x.n === 3 && x.rows === 1 && x.drawn && !x.cut) && noStyle.error === 'Choose a shirt or tank.', JSON.stringify([styles, pics, noStyle.error]));
+    // Each style's own sizes: one picked is kept only where the next style is made in it.
+    const tap = async (p, shirt, size) => { await p.click('[data-shirt="' + shirt + '"]'); if (size) await p.click('[data-size="' + size + '"]'); return shirtOn(p); };
+    await pS.evaluate(() => window.scrollTo(0, 0));
+    const crop = await tap(pS, 'crop');
+    await wait(900);
+    const inView = await pS.evaluate(() => { const last = Array.from(document.querySelectorAll('[data-act="size"]')).pop().getBoundingClientRect(), bar = document.querySelector('[data-act="next"]').getBoundingClientRect(); return last.top > 0 && last.bottom <= bar.top; });
+    await pS.screenshot({ path: path.join(OUT, 'shirt-styles.png') });
+    // At 1280x800 they come up right behind the Continue bar; and the keyboard stays on what it picked.
+    await pS.setViewportSize({ width: 1280, height: 800 });
+    await pS.evaluate(() => window.scrollTo(0, 0));
+    const where = () => pS.evaluate(() => {
+      const box = (sel) => document.querySelector(sel).getBoundingClientRect(), a = document.activeElement;
+      return { sizes: box('.size-field').bottom <= box('.flow-foot').top + 1, card: box('.shirt-pick.is-on').top >= box('.flow-head').bottom, y: Math.round(scrollY), focus: a.dataset.shirt || a.dataset.size || a.tagName };
+    });
+    await pS.focus('[data-shirt="tank"]');
+    await pS.keyboard.press('Enter');
+    await wait(900);
+    const wideTank = await where();
+    await pS.keyboard.press('Tab');
+    await pS.keyboard.press('Tab');
+    await pS.keyboard.press('Space');
+    const wideSize = await where();
+    await pS.setViewportSize({ width: 390, height: 844 });
+    check('picking a style brings its sizes up above the Continue bar on a computer too, and the keyboard stays on the style or size it picked',
+      wideTank.sizes && wideTank.card && wideTank.y > 0 && wideTank.focus === 'tank' && wideSize.focus === 'XS' && wideSize.sizes, JSON.stringify([wideTank, wideSize]));
+    const cropXl = await tap(pS, 'crop', 'XL'), teeKept = await tap(pS, 'tee'), tee3 = await tap(pS, 'tee', '3XL'), tankNone = await tap(pS, 'tank'), tankXs = await tap(pS, 'tank', 'XS'), cropNone = await tap(pS, 'crop');
+    await pS.click('[data-act="next"]');
+    await wait(250);
+    const noSize = await shirtOn(pS);
+    check('each style lists the sizes its blank is made in, in view above Continue; a size carries over only where it’s made',
+      crop.label === 'Cropped Muscle Tank size' && crop.sizes === 'S,M,L,XL,2XL' && inView && cropXl.sizes === 'S,M,L,XL*,2XL' && teeKept.label === 'T-Shirt size' && teeKept.sizes === 'S,M,L,XL*,2XL,3XL,4XL' && /3XL\*/.test(tee3.sizes) &&
+      tankNone.label === 'Ladies Tank size' && tankNone.sizes === 'XS,S,M,L,XL,2XL' && /^XS\*/.test(tankXs.sizes) && cropNone.sizes === 'S,M,L,XL,2XL' && cropNone.styles === 'T-Shirt,Ladies Tank,Cropped Muscle Tank*' && noSize.error === 'Choose your size.', JSON.stringify([crop, inView, cropXl, teeKept, tee3, tankNone, tankXs, cropNone, noSize.error]));
+    await pS.click('[data-size="M"]');
+    await pS.click('[data-act="next"]');
+    await goalToReview(pS);
+    const cropReview = await pS.textContent('.flow-body');
+    await pS.click('[data-act="next"]');
+    await pS.waitForSelector('#sheet', { timeout: 15000 });
+    const cass = await row('cass.crop@example.com');
+    await pS.goto(asUrl('cass.crop@example.com', '#/profile'));
+    await pS.waitForSelector('a[href="#/edit/shirt"]');
+    const cassRow = await pS.textContent('a[href="#/edit/shirt"]');
+    await pS.click('a[href="#/edit/shirt"]');
+    await pS.waitForSelector('.shirt-pick');
+    const cassEdit = await shirtOn(pS), cassPics = await pictures(pS);
+    await pS.goto(asUrl('cass.crop@example.com', '#/edit/gym'));
+    await pS.waitForSelector('.gym-tile');
+    await pS.click('[data-act="pick-gym"][data-id="tulsa"]');
+    const cassSwap = await pS.textContent('.gym-shirt');
+    check('the Cropped Muscle Tank through Review to the sheet, and on the Profile: its row, the pictures with it picked, and the swap a T-Shirts-only gym asks for',
+      /Cropped Muscle Tank · M/.test(cropReview) && cass.Shirt === 'Cropped Muscle Tank' && cass.Size === 'M' && /Cropped Muscle Tank · M/.test(cassRow) && cassEdit.styles === 'T-Shirt,Ladies Tank,Cropped Muscle Tank*' && cassEdit.sizes === 'S,M*,L,XL,2XL' && cassPics.n === 3 && cassPics.drawn && !cassPics.cut &&
+      /Koda Tulsa is doing T-Shirts only, so choose a size to swap your Cropped Muscle Tank for\./.test(cassSwap) && /T-Shirt sizeXSSMLXL2XL3XL/.test(cassSwap), JSON.stringify([cass.Shirt, cass.Size, cassRow, cassEdit, cassPics, cassSwap]));
+    await cS.close();
+    await get('/dev/cell?email=cass.crop%40example.com&col=Status&value=Removed'); // (the counts below start at none)
+
+    // A move to a gym whose shirt isn't made in their size: their Profile says so, and the shirt page too.
+    const mo = await api({ action: 'register', gym: 'okc', memberType: 'member', first: 'Mo', last: 'Moved', email: 'mo.moved@example.com', password: 'koda2027', shirt: 'tee', size: '4XL',
+      setup: { goal: 'health', track: { nutrition: true, workout: true, sleep: true }, plan: 'recommended', sleepHours: 7, coaches: [] } });
+    if (!mo.ok) throw new Error('mo.moved: ' + mo.error);
+    const cM = await phone();
+    const pM = watch(await cM.newPage());
+    const shirtPages = async () => {
+      await pM.goto(asUrl('mo.moved@example.com', '#/profile'));
+      await pM.waitForSelector('a[href="#/edit/shirt"]');
+      const line = await pM.textContent('a[href="#/edit/shirt"]');
+      await pM.click('a[href="#/edit/shirt"]');
+      await pM.waitForSelector('[data-act="size"]');
+      return [line, await pM.textContent('.flow-body .lead')];
+    };
+    const atHome = await shirtPages();
+    const moved = await api({ action: 'setup', token: mo.token, gym: 'tulsa' });
+    const atNew = await shirtPages();
+    await pM.click('[data-size="3XL"]');
+    await pM.click('[data-act="save-edit"]');
+    await pM.waitForSelector('a[href="#/edit/shirt"]');
+    const moFixed = await pM.textContent('a[href="#/edit/shirt"]');
+    check('a gym change to one whose shirt isn’t made in their size: the Profile and the shirt page say so until they pick another',
+      moved.ok && atHome.join(' / ') === 'ShirtT-Shirt · 4XL / Change your style or size.' && atNew.join(' / ') === 'ShirtT-Shirt · 4XLKoda Tulsa’s T-Shirt doesn’t come in 4XL. Tap to choose your size. / Koda Tulsa’s T-Shirt doesn’t come in 4XL. Choose another size.' && moFixed === 'ShirtT-Shirt · 3XL', JSON.stringify([moved.error, atHome, atNew, moFixed]));
+    await cM.close();
+    await get('/dev/cell?email=mo.moved%40example.com&col=Status&value=Removed');
+
+    // A sign-up left open from before (an XS T-Shirt picked), and a page whose sizes are from an older
+    // backend: no third style there, and the server's answer brings the fresh sizes and the reason.
+    const cO = await phone();
+    const pO = watch(await cO.newPage());
+    let oldSizes = false;
+    await pO.route('**/api', async (route) => {
+      const res = await route.fetch(), body = await res.json();
+      if (oldSizes && body.config) body.config.sizes = { tee: ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'], tank: ['XS', 'S', 'M', 'L', 'XL', '2XL'] };
+      await route.fulfill({ response: res, json: body });
+    });
+    let oldPick = { gym: 'ironview', memberType: 'member', first: 'Xan', last: 'Small', email: 'xan.small@example.com', shirt: 'tee', size: 'XS', goal: 'health', plan: 'recommended', coaches: [],
+      track: { nutrition: true, workout: true, sleep: true, protein: false, hydration: false, finishers: false, skill: false, mobility: false, recovery: false, other: false } };
+    const openWith = async (n, hash) => {
+      await pO.goto(BASE + '/dev/blank?to=' + encodeURIComponent('#/'));
+      await pO.waitForSelector('[data-type="member"]');
+      await pO.evaluate((d) => localStorage.setItem('res27.draft', JSON.stringify(d)), oldPick);
+      await pO.goto(BASE + '/?restored=' + n + hash);
+      await pO.waitForSelector('.flow-body h1');
+      await wait(400);
+    };
+    await openWith('xs', '#/join/review');
+    const xsReview = await pO.textContent('.flow-body');
+    oldSizes = true;
+    await openWith('old', '#/join/about');
+    const oldPage = await shirtOn(pO);
+    await pO.goto(BASE + '/?restored=old2#/join/review');
+    await pO.waitForSelector('.review-sec');
+    await wait(400);
+    const oldReview = await pO.textContent('.flow-body');
+    await pO.fill('[data-field="password"]', 'koda2027');
+    oldSizes = false;
+    await pO.click('[data-act="next"]');
+    await pO.waitForSelector('[data-field="first"]', { timeout: 15000 });
+    await wait(300);
+    const xsBack = await shirtOn(pO), xsText = await pO.evaluate(() => document.querySelector('.flow-body').innerText);
+    check('an XS T-Shirt from before: today’s page asks for a size on Review; an older backend’s sizes show no third style, and the server sends the person back to pick from the fresh ones',
+      /T-Shirt · choose your size/.test(xsReview) && oldPage.styles === 'T-Shirt*,Ladies Tank' && /^XS\*/.test(oldPage.sizes) && /T-Shirt · XS/.test(oldReview) &&
+      /Choose your T-Shirt size: S, M, L, XL, 2XL, 3XL, 4XL\. Then tap Back to review\./.test(xsText) && xsBack.styles === 'T-Shirt*,Ladies Tank,Cropped Muscle Tank' && xsBack.sizes === 'S,M,L,XL,2XL,3XL,4XL' && !(await row('xan.small@example.com')).Email, JSON.stringify([oldPage, xsBack, xsText.slice(-260)]));
+    // A Cropped Muscle Tank saved on this phone, and a backend put back to one without it: it asks again.
+    oldSizes = true;
+    oldPick = Object.assign({}, oldPick, { shirt: 'crop', size: 'M' });
+    await openWith('crop', '#/join/review');
+    const goneReview = await pO.textContent('.flow-body');
+    await openWith('crop2', '#/join/about');
+    const gone = await shirtOn(pO);
+    check('a style the backend doesn’t have (after a rollback) is asked for again, never a size heading with no sizes',
+      /Choose your shirt/.test(goneReview) && !/Cropped/.test(goneReview) && gone.styles === 'T-Shirt,Ladies Tank' && gone.sizes === '' && gone.label === '', JSON.stringify([gone, /Choose your shirt/.test(goneReview)]));
+    await cO.close();
+  }
 
   // ---------------------------------------------------------------- head coaches and their assistants (1.16.0, 12/15/2026)
   // Kevin, 12/15/2026: "update the sign up to list the head coach and the assistants underneath."

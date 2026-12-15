@@ -57,7 +57,7 @@
  *                                                      --yes=<code> sends exactly that list. Junk on it?
  *                                                      Set Status to Removed on those rows first)
  * T-Shirts only, and filming a walkthrough (1.13.0, 12/11/2026):
- *   node dev/live.js gym-set <gym> "T-Shirt Only" TRUE   (that gym offers no Ladies Tank; the summary's
+ *   node dev/live.js gym-set <gym> "T-Shirt Only" TRUE   (that gym offers neither tank; the summary's
  *                                                      shirtCheck lists anyone there who picked one)
  *   (The walkthrough's address is typed in the tour_email row of the Settings tab, not set from here:
  *   setting runs all of setup, which holds up sign-ups. See README "Filming a walkthrough".)
@@ -516,7 +516,7 @@ function printGym(g, counts) {
     // Their Team and Coach were for the old gym, so the move clears them: Kevin sets the new ones.
     const left = [out.teamCleared ? 'Team ' + out.teamCleared : '', out.coachCleared ? 'Coach ' + out.coachCleared : ''].filter(Boolean);
     if (out.ok && left.length) console.log('Cleared ' + left.join(' and ') + ' (they were for the old gym): set the new ones on Participants.');
-    if (out.ok && out.tankAtTeeOnly) console.log('They picked a Ladies Tank, and their new gym does T-Shirts only: ask them for a T-Shirt size (the summary’s shirtCheck lists them until it’s changed).');
+    if (out.ok && out.tankAtTeeOnly) console.log('They picked a tank, and their new gym does T-Shirts only: ask them for a T-Shirt size (the summary’s shirtCheck lists them until it’s changed).');
     // (1.10.0) The double-pay guard: they may have paid at the old gym's PushPress already.
     if (out.ok && out.pushPressHold) console.log('Not re-priced: they pay by PushPress at ' + out.was + ' and aren’t marked paid, so they may have paid there already. Their Notes say so and the summary’s priceCheck lists them: check before charging, then mark Paid (or set-gym them again to put them on the new gym’s price).');
   } else if (cmd === 'gym-set') {
@@ -531,7 +531,7 @@ function printGym(g, counts) {
     // (1.10.0) A link copied out of Gmail or a Doc is a Google redirect: the link inside it is stored.
     if (out.ok && out.unwrapped) console.log('That was a Google redirect link (copied from an email or a Doc), so the link inside it was stored.');
     if (out.ok && out.warning) console.log('Warning: ' + out.warning);
-    if (out.ok && out.column === 'T-Shirt Only' && out.value === 'TRUE') console.log('New sign-ups there get a T-Shirt. Anyone who already picked a Ladies Tank is on the summary’s shirtCheck.');
+    if (out.ok && out.column === 'T-Shirt Only' && out.value === 'TRUE') console.log('New sign-ups there get a T-Shirt. Anyone who already picked a tank is on the summary’s shirtCheck.');
   } else if (cmd === 'email-preview') {
     await needVersion(1, 8, 'email-preview');
     const r = await post({ action: 'adminEmailPreview', key, gym: a, email: b, date: flags['--date'] });

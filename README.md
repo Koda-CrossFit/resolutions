@@ -77,8 +77,9 @@ Changes to Settings and Days show in the app within about a minute.
   people alike: see [Pay links](#pay-links-pushpress).
 - **Shirt orders:** put the order date in `shirt_changes_until`. After it, sizes are locked in the
   app and people are told to email you. Every size change is written to the Log tab. Before ordering,
-  look at `shirtCheck` in the summary: anyone with a Ladies Tank at a gym doing T-Shirts only (see
-  [T-Shirts only](#t-shirts-only)).
+  look at `shirtCheck` in the summary: anyone with a tank at a gym doing T-Shirts only (see
+  [T-Shirts only](#t-shirts-only)), or in a size their gym's shirt isn't made in. `shirts` there has the
+  counts by style and size, with a T-Shirts-only gym's own shirt on its own ("Tulsa T-Shirt M").
 - **Emails that didn't go out** (the Gmail account sends about 100 a day, shared with the other
   Koda sign-up pages) show on the Log tab as "Email not sent", and the person's Welcome Email cell
   says NOT SENT. Welcome emails stop while fewer than 25 sends are left that day. (Since 12/10/2026
@@ -424,13 +425,32 @@ Avery B, Blake C; Jamie: Casey D"`, which turns down a head coach who isn't in `
 that team is just left out. `live.js gyms` prints each head coach's assistants after their name. Blank
 (every gym but Iron View): the cards are as they were.
 
+### Shirt styles
+
+Kevin, 12/15/2026: "add a 3rd apparel option for 'Cropped Muscle Tank'". Sign-up's About you step and
+Profile › Shirt show the three styles side by side, each with a plain drawing of its blank; a gym that
+does T-Shirts only (Tulsa, Native) has no styles to choose and no drawings. The blanks he picked, and
+the sizes each is made in (1.17.0: `RES27_SIZES` in the backend, which the page reads):
+
+| Style | Blank | Sizes |
+| --- | --- | --- |
+| T-Shirt | Comfort Colors 1717, Ivory | S to 4XL (no XS) |
+| Ladies Tank | Next Level 1533, White | XS to 2XL |
+| Cropped Muscle Tank | American Apparel 307GD, Faded Cream | S to 2XL |
+| T-Shirt at a T-Shirts-only gym | its own shirt | XS to 3XL, as before |
+
+The drawings are ours (`SHIRTS` in `assets/app.js`), in the blanks' colors and proportions: S&S
+Activewear's terms don't let its photos be used on our page. Someone who changes gyms keeps a size the
+new gym's shirt isn't made in until they change it: their Profile says so, and the summary's `shirtCheck`
+lists them.
+
 ### T-Shirts only
 
 Kevin, 12/11/2026: "koda tulsa would not like to offer a tank top option- just a shirt". `T-Shirt
 Only` = TRUE on a gym's row (1.13.0; `node dev/live.js gym-set tulsa "T-Shirt Only" TRUE`, FALSE or
-blank turns it off) takes the Ladies Tank away there: sign-up and the Profile only ask for a T-Shirt
-size, the page says "challenge T-shirt", and the backend turns a tank down. Someone with a tank who
-moves to that gym picks a T-Shirt size as part of the move (after `shirt_changes_until` they keep the
+blank turns it off; Native too since 12/15/2026) takes both tanks away there: sign-up and the Profile
+only ask for a T-Shirt size, the page says "challenge T-shirt", and the backend turns either tank
+down. Someone with a tank who moves to that gym picks a T-Shirt size as part of the move (after `shirt_changes_until` they keep the
 tank, since it's been ordered). Anyone who already had a tank there keeps it until they change it:
 their Profile asks them to, and the summary's `shirtCheck` lists them.
 
@@ -959,8 +979,8 @@ a Yes on another day stays, a locked day shows the plain row.
 
 ```
 node dev/server.js            # http://localhost:8790, real backend on an in-memory fake sheet
-node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up + T-Shirts only + walkthrough + finisher, skill work and mobility days + six weeks of workouts and skill sessions tests (314)
-node tests/e2e.js             # browser walkthrough (435 checks) + screenshots (needs the dev server;
+node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up + T-Shirts only + shirt styles + walkthrough + finisher, skill work and mobility days + six weeks of workouts and skill sessions tests (319)
+node tests/e2e.js             # browser walkthrough (443 checks) + screenshots (needs the dev server;
                               #   E2E_BASE=http://localhost:<port> for another port)
 node tests/endbeta-cli.js     # live.js end-beta / purge-tests / beta against the dev server (resets it; 45 checks)
 node tests/email-cli.js       # live.js gyms / gym-set / email-* / addons-* / welcome-resend commands against the dev server (95 checks)
@@ -1012,6 +1032,17 @@ the sheet up to the new code (new columns, setting descriptions, one-time fixes 
 11/10 change of bonus tasks from 4 points to 1). Check the backend version with
 `…/exec?action=res27Health`; `setup` checks it too, and stops if the live backend isn't 1.16 yet
 (an `update-deployment` that pointed at the wrong version), before anything changes.
+
+**1.17.0 (Cropped Muscle Tank, sizes by blank) deploy order:** suites green; `dev/install-backend.js`,
+diff, push, version, deploy; check the version; push the front end; `gym-set native "T-Shirt Only" TRUE`.
+No `setup`: there are no new settings or columns. The backend goes first: it decides the sizes, and the
+1.12.0 page shows the third style only once the backend takes it. Push the page right after the backend:
+until then the 1.11 page shows the two styles it knows, and one opened before the deploy keeps its old
+sizes (an XS T-Shirt is turned down on the last step, with the sizes there are), while one opened after it
+lists S to 4XL at a T-Shirts-only gym too (4XL is turned down there). **Rolling it back:** point the deployment back at the 1.16.0 version
+and push its file (`git show da8e91a:apps-script/Resolutions27.js`); the 1.12.0 page can stay and goes
+back to two styles. The sheet keeps anyone's Cropped Muscle Tank, but the app calls it a T-Shirt until
+1.17.0 is back.
 
 **1.16.0 (assistant coaches) deploy order:** suites green; `dev/install-backend.js`, diff, push,
 version, deploy; check the version; `setup`, once, at a quiet time (it adds the Assistant Coaches
