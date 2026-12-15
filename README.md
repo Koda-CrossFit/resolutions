@@ -429,7 +429,7 @@ that team is just left out. `live.js gyms` prints each head coach's assistants a
 
 Kevin, 12/15/2026: "add a 3rd apparel option for 'Cropped Muscle Tank'". Sign-up's About you step and
 Profile › Shirt show the three styles side by side, each with a plain drawing of its blank; a gym that
-does T-Shirts only (Tulsa, Native) has no styles to choose and no drawings. The blanks he picked, and
+does T-Shirts only (Tulsa, Native, Norman) has no styles to choose and no drawings. The blanks he picked, and
 the sizes each is made in (1.17.0: `RES27_SIZES` in the backend, which the page reads):
 
 | Style | Blank | Sizes |
@@ -448,7 +448,7 @@ lists them.
 
 Kevin, 12/11/2026: "koda tulsa would not like to offer a tank top option- just a shirt". `T-Shirt
 Only` = TRUE on a gym's row (1.13.0; `node dev/live.js gym-set tulsa "T-Shirt Only" TRUE`, FALSE or
-blank turns it off; Native too since 12/15/2026) takes both tanks away there: sign-up and the Profile
+blank turns it off; Native and Norman too since 12/15/2026) takes both tanks away there: sign-up and the Profile
 only ask for a T-Shirt size, the page says "challenge T-shirt", and the backend turns either tank
 down. Someone with a tank who moves to that gym picks a T-Shirt size as part of the move (after `shirt_changes_until` they keep the
 tank, since it's been ordered). Anyone who already had a tank there keeps it until they change it:
