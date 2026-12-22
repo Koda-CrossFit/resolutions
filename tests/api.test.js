@@ -49,6 +49,7 @@ function register(post, extra) {
     first: 'Casey',
     last: 'Lane',
     email: 'Casey.Lane@Example.com ',
+    phone: '303-555-0123',
     password: 'secret1',
     shirt: 'tank',
     size: 'S',
@@ -355,13 +356,13 @@ test('an empty Check-ins tab drops Max Points for the new columns; other tabs ke
   sheet.getRange(1, 1, 1, sheet.getLastColumn()).clearContent();
   sheet.getRange(1, 1, 1, old.length).setValues([old]);
   const people = gas.sheet('Participants');
-  people.getRange(1, people.getLastColumn() + 1).setValue('Phone'); // no participants yet
+  people.getRange(1, people.getLastColumn() + 1).setValue('Birthday'); // no participants yet
   assert.equal(post({ action: 'adminSetup', key: ADMIN }).ok, true);
   const now = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].filter(Boolean);
   // (Gym after Team since the six gyms, 11/23/2026.)
   assert.deepEqual(now, ['Key', 'ID', 'Name', 'Team', 'Gym', 'Date', 'Day', 'Done', 'Of', 'Score', 'Bonus', 'Points', 'Answers', 'Updated', 'Coach Notes']);
   const head = people.getRange(1, 1, 1, people.getLastColumn()).getValues()[0].filter(Boolean);
-  assert.ok(head.includes('Phone'), 'an added column on an empty tab survives setup');
+  assert.ok(head.includes('Birthday'), 'an added column on an empty tab survives setup');
   register(post);
   assert.equal(post({ action: 'adminSetup', key: ADMIN }).ok, true);
   assert.deepEqual(people.getRange(1, 1, 1, people.getLastColumn()).getValues()[0].filter(Boolean), head, 'a tab with rows keeps its columns');

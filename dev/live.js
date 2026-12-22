@@ -341,8 +341,9 @@ function printGym(g, counts) {
     // and the Gyms tab's Member Price, Member Billing and Spouse Discount; 1.10.0: the Gyms tab's
     // Pay Link, Pay Note and One Team, Participants' Add-ons, and the Add-ons and Add-on Requests
     // tabs; 1.11.0: the Gyms tab's Spouse Card URL; 1.13.0: its T-Shirt Only, and Settings'
-    // tour_email; 1.16.0: the Gyms tab's Assistant Coaches), and the page would then go out against it.
-    await needVersion(1, 16, 'setup for this front end (the assistants under each head coach)');
+    // tour_email; 1.16.0: the Gyms tab's Assistant Coaches; 1.18.0: Participants' Phone), and the page
+    // would then go out against it.
+    await needVersion(1, 18, 'setup for this front end (the phone number on the sign-up)');
     const settings = flags['--welcome'] !== undefined ? { welcome_email: /^true$/i.test(flags['--welcome']) } : undefined;
     out = await post({ action: 'adminSetup', key, settings });
   } else if (cmd === 'setting') {

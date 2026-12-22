@@ -6,7 +6,7 @@
   var C = window.RES27_CONTENT;
   var PROD_API_URL = 'https://script.google.com/macros/s/AKfycbwWjHrhE6k3vVPDXD4qi3VLxZVAXMykAFIKocoUiq0BtXdv2XLy7Oo0GRfrP48fHytnyw/exec';
   var API_URL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '/api' : PROD_API_URL;
-  var APP_VERSION = '1.12.0';
+  var APP_VERSION = '1.13.0';
 
   /* ============================================================ small helpers */
 
@@ -159,6 +159,20 @@
   function nameError(v, max, blank) {
     var name = cleanName(v, max);
     return !name ? blank : nameHasLink(name) ? NAME_RULE : '';
+  }
+  /**
+   * A phone number as the server keeps it (res27CleanPhone_, the same rule: change them together),
+   * "(303) 555-0123", or '' when it isn't one (1.13.0, Kevin 12/22/2026: "I'd like to have phone number
+   * in the registration"). From outside the US and Canada it starts with + and the country code (but one
+   * from around our gyms with a stray + and no 1 is still ours).
+   */
+  function cleanPhone(v) {
+    var text = String(v === null || v === undefined ? '' : v).slice(0, 100).normalize('NFKC').replace(HIDDEN_CHARS, '').trim();
+    if (text.length > 30 || !/^\+?[0-9\s().\/\u2010-\u2015\u2212-]+$/.test(text)) return '';
+    var digits = text.replace(/[^0-9]/g, '');
+    if (text.charAt(0) === '+' && digits.charAt(0) !== '1' && !/^(?:303|720|405|918)[2-9][0-9]{6}$/.test(digits)) return /^[2-9][0-9]{7,14}$/.test(digits) ? '+' + digits : '';
+    if (digits.length === 11) digits = digits.replace(/^1/, '');
+    return /^[2-9][0-9]{2}[2-9][0-9]{6}$/.test(digits) ? '(' + digits.slice(0, 3) + ') ' + digits.slice(3, 6) + '-' + digits.slice(6) : '';
   }
   /**
    * An address typed to find an account that's already there (sign-in, Forgot password): the looser
@@ -652,7 +666,7 @@
     return {
       // The gym (11/23/2026): the sign-up's first step, picked from the link's or remembered gym.
       gym: '',
-      memberType: '', payment: '', first: '', last: '', email: '', shirt: '', size: '',
+      memberType: '', payment: '', first: '', last: '', phone: '', email: '', shirt: '', size: '',
       // The spouse discount (12/5/2026): off unless they choose it and name their spouse.
       spouse: false, spouseName: '',
       // Recommended habits start on Yes (the goal's own too, once it's picked: applyGoalPresets); the
@@ -1036,7 +1050,7 @@
     }
   }
 
-  /** New page (or a new sign-up step): start at the top and focus its first field. Re-renders of the same page don't. */
+  /** New page (or a new sign-up step): start at the top and focus its first field, or the one to fix. Re-renders of the same page don't. */
   function afterRender(r) {
     if (S.sheet && !document.getElementById('sheet')) openSheet(S.sheet.html);
     var key = location.hash + '|' + (r.name === 'forgot' ? S.resetStage : '');
@@ -1046,8 +1060,13 @@
     S.scrollToError = false;
     if (fix && fix.scrollIntoView) fix.scrollIntoView({ block: 'center' });
     else window.scrollTo(0, 0);
-    var focus = app.querySelector('[data-autofocus]');
-    if (focus && !('ontouchstart' in window)) focus.focus({ preventScroll: true });
+    // The box to fix gets the cursor, with what's in it selected so typing replaces it. When what's
+    // missing isn't a box (a shirt size), none does: a letter would go into First name, out of sight.
+    var focus = fix ? (fix.matches('input') ? fix : null) : app.querySelector('[data-autofocus]');
+    if (focus && !('ontouchstart' in window)) {
+      focus.focus({ preventScroll: true });
+      if (focus === fix) focus.select();
+    }
   }
 
   /* ============================================================ shell */
@@ -1867,6 +1886,9 @@
         '<label class="field"><span class="label">First name</span><input class="input' + (S.errors.first ? ' is-invalid' : '') + '" data-field="first" value="' + esc(d.first) + '" autocomplete="given-name" autocapitalize="words" data-autofocus>' + fieldErr('first') + '</label>' +
         '<label class="field"><span class="label">Last name</span><input class="input' + (S.errors.last ? ' is-invalid' : '') + '" data-field="last" value="' + esc(d.last) + '" autocomplete="family-name" autocapitalize="words">' + fieldErr('last') + '</label>' +
       '</div>' +
+      // (Above the email, which stays right before the password: that's the box a phone saves as the username.)
+      '<label class="field"><span class="label">Phone number</span><input class="input' + (S.errors.phone ? ' is-invalid' : '') + '" type="tel" inputmode="tel" data-field="phone" value="' + esc(d.phone) + '" autocomplete="tel">' +
+        (S.errors.phone ? fieldErr('phone') : '<span class="hint">So your gym can reach you about the challenge.</span>') + '</label>' +
       '<label class="field"><span class="label">Email</span><input class="input' + (S.errors.email ? ' is-invalid' : '') + '" type="email" inputmode="email" data-field="email" value="' + esc(d.email) + '" autocomplete="email" autocapitalize="off" spellcheck="false">' + fieldErr('email') +
         (S.emailTaken ? '<span class="error">This email is already signed up. <a href="#/signin">Sign in instead</a></span>' : '') + '</label>' +
       '<label class="field"><span class="label">Create a password</span><span class="input-wrap"><input class="input' + (S.errors.password ? ' is-invalid' : '') + '" type="password" data-field="password" value="' + esc(S.password) + '" autocomplete="new-password" minlength="6"><button class="icon-btn reveal" type="button" data-act="reveal" aria-label="Show password">' + icon('eye') + '</button></span>' +
@@ -2179,7 +2201,7 @@
       : due ? 'Current Koda member<span class="sub">' + esc(money(due)) + ' · charged to the card on file in your ' + esc(billingName(g)) + ' account</span>' + spouseSub
       : 'Current Koda member';
     var rows = [
-      ['You', esc(d.first + ' ' + d.last) + '<span class="sub">' + esc(d.email) + '</span>', 'about'],
+      ['You', esc(d.first + ' ' + d.last) + '<span class="sub">' + esc(d.email) + '</span><span class="sub">' + esc(cleanPhone(d.phone) || 'Add your phone number') + '</span>', 'about'],
       ['Gym', esc(g.name) + '<span class="sub">' + esc(g.city) + '</span>', 'gym'],
       ['Joining as', joining, hasPriceStep(d) ? 'payment' : ''],
       ['Shirt', esc(!d.shirt ? 'Choose your shirt' : shirtName(d.shirt) + ' · ' + (d.size || 'choose your size')), 'about'],
@@ -2216,6 +2238,7 @@
     if (step === 'about') {
       if ((bad = nameError(d.first, 40, 'Enter your first name.'))) e.first = bad;
       if ((bad = nameError(d.last, 40, 'Enter your last name.'))) e.last = bad;
+      if (!cleanPhone(d.phone)) e.phone = String(d.phone || '').trim() ? 'Check your phone number: 10 digits, starting with the area code. Outside the US, start with + and the country code.' : 'Enter your phone number.';
       if (!validEmail(d.email)) e.email = 'Enter a valid email.';
       if (String(S.password).length < 6) e.password = 'Use at least 6 characters.';
       if (!d.shirt) e.shirt = 'Choose a shirt or tank.';
@@ -2267,10 +2290,11 @@
     }
     // Never an account with an unanswered habit or one missing its details (12/7/2026).
     if (step === 'review' && habitsIncomplete(d)) { S.returnToReview = true; toHabits(d, false); return; }
-    // Nor one with no shirt size (1.8.0: a tank picked before the gym went to T-Shirts only).
+    // Nor one with no shirt size (1.8.0: a tank picked before the gym went to T-Shirts only), or no phone
+    // number (1.13.0: answers saved on this phone before it was asked for).
     if (step === 'review') {
       fitShirt(d, gymInfo(d.gym));
-      if (!d.shirt || !d.size) { saveDraft(); S.errors = validateStep('about', d); S.scrollToError = true; S.returnToReview = true; go('#/join/about'); return; }
+      if (!d.shirt || !d.size || !cleanPhone(d.phone)) { saveDraft(); S.errors = validateStep('about', d); S.scrollToError = true; S.returnToReview = true; go('#/join/about'); return; }
     }
     if (step === 'review') return submitRegistration();
     // A sign-up from before the gym step: back to where it was (by way of choosing how to pay, if this
@@ -2325,7 +2349,7 @@
       // The beta link's flag goes as is (or the beta this page showed everyone): the server knows
       // whether a beta is open, and stops a beta sign-up that comes after it ended instead of making
       // it a real one.
-      email: d.email.trim(), password: S.password, shirt: d.shirt, size: d.size, setup: setupFromDraft(d), beta: !!store.get('res27.beta', false) || !!betaInfo() || !!d.sawBeta,
+      phone: cleanPhone(d.phone), email: d.email.trim(), password: S.password, shirt: d.shirt, size: d.size, setup: setupFromDraft(d), beta: !!store.get('res27.beta', false) || !!betaInfo() || !!d.sawBeta,
       // The add-ons picked (1.10.0): request ones still offered to them, which the server sends on.
       addOns: pickedAddOns(d).map(function (a) { return a.key; }),
     }).then(function (r) {
@@ -2349,7 +2373,8 @@
       if (e.code === 'exists') { S.emailTaken = true; go('#/join/about'); return; }
       // A name the server won't take (1.7.1: it has a web link in it): back to where it's typed, then
       // to Review again. (The About step says so first: only an answer saved before this gets here.)
-      if (e.code === 'name') { S.errors = validateStep('about', d); S.scrollToError = true; S.returnToReview = true; go('#/join/about'); return; }
+      // (1.13.0) And a phone number it won't take.
+      if (e.code === 'name' || e.code === 'phone') { S.errors = validateStep('about', d); S.scrollToError = true; S.returnToReview = true; go('#/join/about'); return; }
       if (e.code === 'gym') { go('#/join/gym'); return; }
       // The gym went to T-Shirts only since this page loaded (1.8.0), or its sizes changed (1.12.0): its
       // fresh details, then their size on the About step, then Review.
@@ -2499,6 +2524,24 @@
       '<p class="auth-alt"><a href="#/signin">Back to sign in</a></p></form></div>' + toastHtml();
   }
 
+  /**
+   * Someone who started a sign-up and signed in instead (they already had an account): what they typed
+   * goes, as after a sign-up (1.13.0). On a shared tablet the next person would find their phone number
+   * filled in. Theirs is one with their email or, stopped before the email, their first name; a half-done
+   * sign-up of someone else's (a spouse's) stays.
+   */
+  function dropOwnDraft(email) {
+    var low = function (v) { return String(v || '').trim().toLowerCase(); };
+    var typed = low(S.draft.email), first = low(S.draft.first), me = (S.me && S.me.person) || {};
+    if (typed ? typed !== low(email) : first && first !== low(me.first)) return;
+    S.draft = newDraft();
+    S.password = '';
+    S.askPassword = false;
+    S.emailTaken = false;
+    S.returnToReview = false;
+    store.del('res27.draft');
+  }
+
   function submitSignIn(form) {
     var email = form.email.value.trim(), password = form.password.value;
     S.resetEmail = email;
@@ -2510,6 +2553,7 @@
       store.set('res27.token', r.token);
       S.me = safeMe(r.me); S.loadedDay = r.me.sentDay || localToday();
       cacheMe();
+      dropOwnDraft(email);
       // Signed in on the page the link asked for, the hash doesn't change: start it at the top anyway.
       S.lastRouteKey = '';
       go(takeAfter());
@@ -2540,6 +2584,7 @@
       S.busy = false; S.resetStage = 'email';
       S.token = r.token; store.set('res27.token', r.token);
       S.me = safeMe(r.me); S.loadedDay = r.me.sentDay || localToday(); cacheMe();
+      dropOwnDraft(S.resetEmail);
       toast('Password updated. You’re signed in.');
       S.lastRouteKey = '';
       go(takeAfter());

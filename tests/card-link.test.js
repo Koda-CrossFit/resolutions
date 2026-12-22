@@ -45,7 +45,7 @@ function ironView(post, cells) {
 
 function signUp(post, first, extra) {
   const r = post(Object.assign({
-    action: 'register', gym: 'ironview', memberType: 'remote', payment: 'card', first, last: 'Card', email: first.toLowerCase() + '@example.com', password: 'secret1',
+    action: 'register', gym: 'ironview', memberType: 'remote', payment: 'card', first, last: 'Card', email: first.toLowerCase() + '@example.com', phone: '303-555-0123', password: 'secret1',
     shirt: 'tee', size: 'M', setup: SETUP, price: 99,
   }, extra || {}));
   assert.equal(r.ok, true, first + ': ' + r.error);

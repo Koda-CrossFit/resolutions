@@ -22,7 +22,7 @@ Columns are found by their header, so they can be moved. Don't rename headers.
 
 | Tab | What it holds | Who edits it |
 |---|---|---|
-| Participants | One row per person: their **Gym**, what they owe (**Payment**, **Paid**, **Price**, **Spouse**: see [Member price and spouse discount](#member-price-and-spouse-discount)), the **Add-ons** they asked for (1.10.0), intake answers in readable columns, points, days logged, whether the welcome email went out, **Daily Email** (On/Off: it's on only when blank, On, Yes, Y, TRUE or 1, so anything else typed there, like "Off (asked 1/20)", stops it) | Kevin edits **Paid**, **Coach**, **Team**, **Status**, **Type**, **Gym** (before Day 1; `live.js set-gym` after), **Daily Email**, **Notes**. Change Gym or Type with `set-gym` / `set-type`: they re-price what's owed, a hand edit doesn't (most show on the summary's `priceCheck`). **Add-ons** is the app's: it rewrites it from the Add-on Requests tab. Sort and filter it freely |
+| Participants | One row per person: their **Phone** (1.18.0: see [Phone numbers](#phone-numbers)), their **Gym**, what they owe (**Payment**, **Paid**, **Price**, **Spouse**: see [Member price and spouse discount](#member-price-and-spouse-discount)), the **Add-ons** they asked for (1.10.0), intake answers in readable columns, points, days logged, whether the welcome email went out, **Daily Email** (On/Off: it's on only when blank, On, Yes, Y, TRUE or 1, so anything else typed there, like "Off (asked 1/20)", stops it) | Kevin edits **Paid**, **Coach**, **Team**, **Status**, **Type**, **Gym** (before Day 1; `live.js set-gym` after), **Daily Email**, **Notes**. Change Gym or Type with `set-gym` / `set-type`: they re-price what's owed, a hand edit doesn't (most show on the summary's `priceCheck`). **Add-ons** is the app's: it rewrites it from the Add-on Requests tab. Sort and filter it freely |
 | Gyms | One row per gym: name, city, address, time zone, **contact email** (its owner's: see [Gym owners](#gym-owners)), coaches, their **assistant coaches** (1.16.0: see [Head coaches and their assistants](#head-coaches-and-their-assistants)) and coach emails, Venmo / Zelle / card link, remote price, **member price**, **member billing** system and **spouse discount** (1.9.0), **Pay Link**, **Pay Note** and **One Team** (1.10.0: see [Pay links](#pay-links-pushpress) and [One-team gyms](#one-team-gyms)), **T-Shirt Only** (1.13.0: see [T-Shirts only](#t-shirts-only)), **Spouse Card URL** (1.11.0: see [Card checkout](#card-checkout-iron-views-zen-planner-event)) | Kevin and each gym's owner (or `live.js gym-set`) |
 | Add-ons | Each gym's optional extras (1.10.0): Gym (an id, or All), Key, the name, price, who it's for, a Link (a link add-on) or none (a request add-on, or with the Price "Included" one that's only shown: 1.11.0), button, summary, details, **Notify Email** (who gets the requests; the gym's owner gets a copy), Show. See [Add-ons](#add-ons) | Nobody by hand: `live.js addons-load` replaces the whole tab from `content/private/addons-2027.json`, so hand edits are lost at the next load |
 | Add-on Requests | One row per request (1.10.0): when, who, their gym and type, the add-on and its price, where it was emailed (**Sent To**) and whether it went (**Emailed**) | The app. Kevin or the gym fills **Billed** (`Cancelled` cancels it: they can then ask again) and **Notes** |
@@ -117,6 +117,24 @@ Changes to Settings and Days show in the app within about a minute.
   `RES27_EMAIL_HINTS_PER_HOUR` and `RES27_EVEN_ANSWER_MS` at the top of `Resolutions27.js`; a
   "res27 even-out overran" warning in the Apps Script project's Executions means the last one needs
   raising.
+
+### Phone numbers
+
+Everyone signing up gives a phone number (1.18.0, Kevin 12/22/2026: "I'd like to have phone number in the
+registration for anyone signing up going forward"). The box is on the About you step, above the email
+(which stays right before the password: that's the box a phone saves as the username). It goes in the
+Participants **Phone** column, right after Email, written one way however it was typed:
+`(303) 555-0123`. One from outside the US and Canada starts with + and keeps its country code
+(`+447911123456`).
+
+- **It's only on the sheet.** It isn't in the app afterward (no box on the Profile), the emails, the Log
+  or `live.js summary`. The app never reads it, so a number can be fixed or added there by hand.
+- Everyone who signed up before it has a blank cell. Two people can have the same number.
+- A page opened before the update has no box for one. It could still sign people up that day, with a
+  blank cell; from 12/23/2026 (`RES27_PHONE_SINCE`) it asks them to reload.
+- A + in front of a number from around our gyms with no 1 (`+303 555 0123`) is taken as the slip it is.
+- The rule is `res27CleanPhone_` in `Resolutions27.js` and `cleanPhone` in `assets/app.js`: change both
+  together, and `tests/phone.test.js` checks that they agree.
 
 ### Junk sign-ups
 
@@ -979,8 +997,8 @@ a Yes on another day stays, a locked day shows the plain row.
 
 ```
 node dev/server.js            # http://localhost:8790, real backend on an in-memory fake sheet
-node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up + T-Shirts only + shirt styles + walkthrough + finisher, skill work and mobility days + six weeks of workouts and skill sessions tests (319)
-node tests/e2e.js             # browser walkthrough (443 checks) + screenshots (needs the dev server;
+node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up + phone numbers + T-Shirts only + shirt styles + walkthrough + finisher, skill work and mobility days + six weeks of workouts and skill sessions tests (327)
+node tests/e2e.js             # browser walkthrough (452 checks) + screenshots (needs the dev server;
                               #   E2E_BASE=http://localhost:<port> for another port)
 node tests/endbeta-cli.js     # live.js end-beta / purge-tests / beta against the dev server (resets it; 45 checks)
 node tests/email-cli.js       # live.js gyms / gym-set / email-* / addons-* / welcome-resend commands against the dev server (95 checks)
@@ -1030,8 +1048,23 @@ clasp update-deployment AKfycbwWjHrhE6k3vVPDXD4qi3VLxZVAXMykAFIKocoUiq0BtXdv2XLy
 Then, from this folder, run `node dev/live.js setup` **before** pushing the front end: it brings
 the sheet up to the new code (new columns, setting descriptions, one-time fixes such as the
 11/10 change of bonus tasks from 4 points to 1). Check the backend version with
-`…/exec?action=res27Health`; `setup` checks it too, and stops if the live backend isn't 1.16 yet
+`…/exec?action=res27Health`; `setup` checks it too, and stops if the live backend isn't 1.18 yet
 (an `update-deployment` that pointed at the wrong version), before anything changes.
+
+**1.18.0 (phone numbers) deploy order:** suites green; `dev/install-backend.js`, diff, push, version,
+deploy; check the version; `setup`, once, at a quiet time (it adds the Phone column after Email, so
+everything to its right moves over one, and nobody can sign up or save while it runs); push the front
+end. The setup goes before the page: until the column is there, a number would be dropped without a word.
+**All of it on one day, the page out by 11:45 PM Mountain:** from `RES27_PHONE_SINCE` (12/23/2026) on,
+1.18.0 turns away every sign-up from the page before it, and reloading can't help until the new one is
+out. If it won't make it, move that date first, to the day after the page goes out (and the dates in
+`tests/phone.test.js` and under [Phone numbers](#phone-numbers)).
+
+**Rolling 1.18.0 back:** the backend first (point the deployment back at the 1.17.0 version and push its
+file, `git show 74d3f1e:apps-script/Resolutions27.js`), then revert the front end. In between, the 1.13.0
+page still signs people up, but the numbers they type aren't kept. Never the page first or alone: 1.18.0
+refuses every sign-up from a page with no phone box. (To put back only the page, move
+`RES27_PHONE_SINCE` later and deploy the backend with it first.) The column and its numbers can stay.
 
 **1.17.0 (Cropped Muscle Tank, sizes by blank) deploy order:** suites green; `dev/install-backend.js`,
 diff, push, version, deploy; check the version; push the front end; `gym-set native "T-Shirt Only" TRUE`.

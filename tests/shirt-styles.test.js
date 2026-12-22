@@ -36,7 +36,7 @@ function world(settings) {
 }
 
 function signUp(post, first, gym, shirt, size) {
-  return post({ action: 'register', gym, memberType: 'member', first, last: 'Style', email: first.toLowerCase() + '@example.com', password: 'secret1', shirt, size, setup: SETUP });
+  return post({ action: 'register', gym, memberType: 'member', first, last: 'Style', email: first.toLowerCase() + '@example.com', phone: '303-555-0123', password: 'secret1', shirt, size, setup: SETUP });
 }
 
 function joined(post, first, gym, shirt, size) {

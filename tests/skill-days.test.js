@@ -41,7 +41,7 @@ function world(day) {
 }
 
 function register(post, setup, email) {
-  return post({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Sam', last: 'Skill', email: email || 'sam@example.com', password: 'secret1', shirt: 'tee', size: 'M', setup });
+  return post({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Sam', last: 'Skill', email: email || 'sam@example.com', phone: '303-555-0123', password: 'secret1', shirt: 'tee', size: 'M', setup });
 }
 
 function join(post, setup, email) {

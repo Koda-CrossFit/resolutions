@@ -207,6 +207,7 @@ const stayLocal = (route) => {
   check('the About page says we keep you signed in on this device', /We’ll keep you signed in on this device\./.test(await page.textContent('.flow-body')));
   await page.fill('[data-field="first"]', 'Taylor');
   await page.fill('[data-field="last"]', 'Brooks');
+  await page.fill('[data-field="phone"]', '303-555-0123');
   await page.fill('[data-field="email"]', 'taylor.e2e@example.com');
   await page.fill('[data-field="password"]', 'koda2027');
   await page.click('[data-shirt="tank"]');
@@ -385,7 +386,7 @@ const stayLocal = (route) => {
   // up from a page that only knew "2 a week" (so Mon and Wed, the usual two), who did one on Friday anyway.
   await get('/dev/time?set=' + encodeURIComponent('2027-01-24T19:00:00-07:00'));
   const api = (body) => fetch(BASE + '/api', { method: 'POST', body: JSON.stringify(Object.assign({ type: 'res27' }, body)) }).then((r) => r.json());
-  const fin = await api({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Fin', last: 'Isher', email: 'fin.isher@example.com', password: 'koda2027', shirt: 'tee', size: 'M', setup: { goal: 'performance', track: { workout: true, finishers: true }, finishersPerWeek: 2, coaches: [] } });
+  const fin = await api({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Fin', last: 'Isher', email: 'fin.isher@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M', setup: { goal: 'performance', track: { workout: true, finishers: true }, finishersPerWeek: 2, coaches: [] } });
   check('finisher tester signs up (from a page that sends only how many a week): finishers on Mon and Wed, as our pick', fin.ok && fin.me.person.setup.finisherDays.join() === '1,3' && fin.me.person.setup.pickDays === true, fin.error || JSON.stringify(fin.me.person.setup));
   const friday = await api({ action: 'save', token: fin.token, date: '2027-01-22', answers: { video: 1, workout: 1, finisher: 1 } });
   check('a finisher done on Friday, not one of their days, is kept', friday.ok && friday.entry.a.finisher === 1 && friday.entry.u.some((u) => u[0] === 'finisher'), friday.error || JSON.stringify(friday.entry));
@@ -452,7 +453,7 @@ const stayLocal = (route) => {
   await p5.goto(BASE + '/dev/blank?to=' + encodeURIComponent('#/'));
   await p5.waitForSelector('[data-type="member"]');
   await p5.evaluate(() => localStorage.setItem('res27.draft', JSON.stringify({
-    memberType: 'member', first: 'Old', last: 'Draft', email: 'old@example.com', shirt: 'tee', size: 'M', goal: 'health',
+    memberType: 'member', first: 'Old', last: 'Draft', phone: '(303) 555-0123', email: 'old@example.com', shirt: 'tee', size: 'M', goal: 'health',
     track: { nutrition: true, workout: true, sleep: true, finishers: true, hydration: false, skill: false, mobility: false, other: false },
     sleepHours: 6, finishersPerWeek: 5, other: ['a', 'b'], coaches: [], agree: true,
   })));
@@ -537,6 +538,7 @@ const stayLocal = (route) => {
   await b7.waitForSelector('[data-field="first"]');
   await b7.fill('[data-field="first"]', 'Kevin');
   await b7.fill('[data-field="last"]', 'Beta');
+  await b7.fill('[data-field="phone"]', '303-555-0123');
   await b7.fill('[data-field="email"]', 'beta.e2e@example.com');
   await b7.fill('[data-field="password"]', 'koda2027');
   await b7.click('[data-shirt="tee"]');
@@ -605,7 +607,7 @@ const stayLocal = (route) => {
   check('old #/progress links open the Leaderboard; no teams yet says so', lb0.title === 'Leaderboard' && /Beta/.test(lb0.you) && /day streak/.test(lb0.you) && /Teams aren’t set yet/.test(lb0.board), JSON.stringify(lb0).slice(0, 300));
   // Two teams of 3 and a team of 1 (no score: it would be that person's own).
   const tester = async (first, team) => {
-    const r = await api({ action: 'register', gym: 'ironview', memberType: 'member', first, last: 'Mate', email: first.toLowerCase() + '.beta@example.com', password: 'koda2027', shirt: 'tee', size: 'M', setup: { goal: 'health', track: { nutrition: true, workout: true, sleep: true }, plan: 'recommended', sleepHours: 7, coaches: [] }, beta: true });
+    const r = await api({ action: 'register', gym: 'ironview', memberType: 'member', first, last: 'Mate', email: first.toLowerCase() + '.beta@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M', setup: { goal: 'health', track: { nutrition: true, workout: true, sleep: true }, plan: 'recommended', sleepHours: 7, coaches: [] }, beta: true });
     await get('/dev/cell?email=' + encodeURIComponent(first.toLowerCase() + '.beta@example.com') + '&col=Team&value=' + encodeURIComponent(team));
     return r;
   };
@@ -672,7 +674,7 @@ const stayLocal = (route) => {
   await b7.screenshot({ path: path.join(OUT, 'beta-05-today-after.png'), fullPage: true });
   // Dark mode and desktop, once each.
   const c8 = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, timezoneId: 'America/Denver', colorScheme: 'dark' });
-  await api({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Dark', last: 'Mode', email: 'dark.beta@example.com', password: 'koda2027', shirt: 'tee', size: 'M', setup: { goal: 'health', track: { nutrition: true, workout: true, sleep: true }, plan: 'recommended', sleepHours: 7, coaches: [] }, beta: true });
+  await api({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Dark', last: 'Mode', email: 'dark.beta@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M', setup: { goal: 'health', track: { nutrition: true, workout: true, sleep: true }, plan: 'recommended', sleepHours: 7, coaches: [] }, beta: true });
   const p8 = await c8.newPage();
   p8.on('pageerror', (e) => errors.push(e.message));
   await p8.goto(BASE + '/dev/as?email=dark.beta%40example.com&password=koda2027&to=' + encodeURIComponent('#/today'));
@@ -721,6 +723,7 @@ const stayLocal = (route) => {
   await p10e.waitForSelector('[data-field="first"]');
   await p10e.fill('[data-field="first"]', 'Plain');
   await p10e.fill('[data-field="last"]', 'Link');
+  await p10e.fill('[data-field="phone"]', '303-555-0123');
   await p10e.fill('[data-field="email"]', 'plain.link@example.com');
   await p10e.fill('[data-field="password"]', 'koda2027');
   await p10e.click('[data-shirt="tee"]');
@@ -830,6 +833,7 @@ const stayLocal = (route) => {
   await p10b.waitForSelector('[data-field="first"]');
   await p10b.fill('[data-field="first"]', 'Late');
   await p10b.fill('[data-field="last"]', 'Night');
+  await p10b.fill('[data-field="phone"]', '303-555-0123');
   await p10b.fill('[data-field="email"]', 'late.night@example.com');
   await p10b.fill('[data-field="password"]', 'koda2027');
   await p10b.click('[data-shirt="tee"]');
@@ -970,7 +974,7 @@ const stayLocal = (route) => {
   await gymCell('okc', 'Coaches', 'Avery, Blake, Casey');
   const GYM_SETUP = { goal: 'health', track: { nutrition: true, workout: true, sleep: true }, plan: 'recommended', sleepHours: 7, coaches: [] };
   const signUp = async (gym, first, email, team, setup) => {
-    const r = await api({ action: 'register', gym, memberType: 'member', first, last: 'Gymtest', email, password: 'koda2027', shirt: 'tee', size: 'M', setup: setup || GYM_SETUP });
+    const r = await api({ action: 'register', gym, memberType: 'member', first, last: 'Gymtest', email, phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M', setup: setup || GYM_SETUP });
     if (r.ok && team) await get('/dev/cell?email=' + encodeURIComponent(email) + '&col=Team&value=' + encodeURIComponent(team));
     return r;
   };
@@ -1110,6 +1114,7 @@ const stayLocal = (route) => {
   await p13.waitForSelector('[data-field="first"]');
   await p13.fill('[data-field="first"]', 'Olive');
   await p13.fill('[data-field="last"]', 'Kay');
+  await p13.fill('[data-field="phone"]', '303-555-0123');
   await p13.fill('[data-field="email"]', 'olive.okc@example.com');
   await p13.fill('[data-field="password"]', 'koda2027');
   await p13.click('[data-shirt="tank"]');
@@ -1332,6 +1337,7 @@ const stayLocal = (route) => {
   await p17.waitForSelector('[data-field="first"]');
   await p17.fill('[data-field="first"]', 'Nia');
   await p17.fill('[data-field="last"]', 'Native');
+  await p17.fill('[data-field="phone"]', '303-555-0123');
   await p17.fill('[data-field="password"]', 'koda2027');
   await p17.click('[data-shirt="tee"]');
   await p17.click('[data-size="M"]');
@@ -1438,6 +1444,7 @@ const stayLocal = (route) => {
     await px.waitForSelector('[data-field="first"]', { timeout: 20000 });
     await px.fill('[data-field="first"]', 'Olga');
     await px.fill('[data-field="last"]', 'Typo');
+    await px.fill('[data-field="phone"]', '303-555-0123');
     await px.fill('[data-field="password"]', 'koda2027');
     await px.click('[data-shirt="tee"]');
     await px.click('[data-size="M"]');
@@ -1460,7 +1467,7 @@ const stayLocal = (route) => {
 
   // (8b) A sign-up saved on a phone before the gym step: the link's gym is picked already, and one
   // saved on Review comes back to Review after choosing how to pay (it walked every step again).
-  const oldDraft = { memberType: 'member', first: 'Old', last: 'Draft', email: 'old.draft@example.com', shirt: 'tee', size: 'M', goal: 'health', track: { nutrition: true, workout: true, sleep: true, protein: false, hydration: false, finishers: false, skill: false, mobility: false, recovery: false, other: false }, plan: 'recommended', coaches: [] };
+  const oldDraft = { memberType: 'member', first: 'Old', last: 'Draft', phone: '(303) 555-0123', email: 'old.draft@example.com', shirt: 'tee', size: 'M', goal: 'health', track: { nutrition: true, workout: true, sleep: true, protein: false, hydration: false, finishers: false, skill: false, mobility: false, recovery: false, other: false }, plan: 'recommended', coaches: [] };
   await p17.goto(BASE + '/dev/blank?to=' + encodeURIComponent('#/'));
   await p17.waitForSelector('[data-type="member"]');
   await p17.evaluate((d) => localStorage.setItem('res27.draft', JSON.stringify(d)), oldDraft);
@@ -1517,7 +1524,7 @@ const stayLocal = (route) => {
 
   // (8c) Before Day 1: the Profile's gym picker, a gym change, and the Daily email switch.
   await get('/dev/time?set=' + encodeURIComponent('2026-12-20T10:00:00-07:00'));
-  const remy = await api({ action: 'register', gym: 'ironview', memberType: 'remote', payment: 'venmo', first: 'Remy', last: 'Remote', email: 'remy.remote@example.com', password: 'koda2027', shirt: 'tee', size: 'M', setup: GYM_SETUP });
+  const remy = await api({ action: 'register', gym: 'ironview', memberType: 'remote', payment: 'venmo', first: 'Remy', last: 'Remote', email: 'remy.remote@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M', setup: GYM_SETUP });
   const c18 = await phone();
   const p18 = watch(await c18.newPage());
   await p18.goto(asUrl('remy.remote@example.com', '#/edit/gym'));
@@ -1605,7 +1612,7 @@ const stayLocal = (route) => {
     });
     return { today, profile };
   };
-  const tara = await api({ action: 'register', gym: 'tulsa', memberType: 'remote', payment: 'card', first: 'Tara', last: 'Card', email: 'tara.tulsa@example.com', password: 'koda2027', shirt: 'tee', size: 'M', setup: GYM_SETUP });
+  const tara = await api({ action: 'register', gym: 'tulsa', memberType: 'remote', payment: 'card', first: 'Tara', last: 'Card', email: 'tara.tulsa@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M', setup: GYM_SETUP });
   const taraPay = await payView('tara.tulsa@example.com');
   await p18.screenshot({ path: path.join(OUT, 'fix-card-later-profile.png'), fullPage: true });
   check('a card at a gym with no checkout link yet (Tulsa): Today and the Profile say “Send $99 by card — watch your email for a secure link”, with no card button',
@@ -1627,7 +1634,7 @@ const stayLocal = (route) => {
   const nativeSub = await p18.textContent('[data-method="card"] .o-sub');
   await p18.click('[data-method="card"]');
   const nativeDetail = await p18.evaluate(() => ({ text: document.querySelector('.pay-detail').textContent, links: document.querySelectorAll('.pay-detail a').length, outside: document.querySelectorAll('.flow-body a[target="_blank"]').length, later: !!document.querySelector('.card-later') }));
-  const nate = await api({ action: 'register', gym: 'native', memberType: 'remote', payment: 'card', first: 'Nate', last: 'Card', email: 'nate.native@example.com', password: 'koda2027', shirt: 'tee', size: 'M', setup: GYM_SETUP });
+  const nate = await api({ action: 'register', gym: 'native', memberType: 'remote', payment: 'card', first: 'Nate', last: 'Card', email: 'nate.native@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M', setup: GYM_SETUP });
   const nateMail = (await get('/dev/emails')).filter((m) => m.to === 'nate.native@example.com').pop() || {};
   const natePay = await payView('nate.native@example.com');
   await gymCell('native', 'Card URL', '');
@@ -1825,6 +1832,7 @@ const stayLocal = (route) => {
   await pmp.waitForSelector('[data-field="first"]');
   await pmp.fill('[data-field="first"]', 'Sally');
   await pmp.fill('[data-field="last"]', 'Spouse');
+  await pmp.fill('[data-field="phone"]', '303-555-0123');
   await pmp.fill('[data-field="email"]', 'sally.spouse@example.com');
   await pmp.fill('[data-field="password"]', 'koda2027');
   await pmp.click('[data-shirt="tank"]');
@@ -1886,7 +1894,7 @@ const stayLocal = (route) => {
   await get('/dev/cell?email=' + encodeURIComponent('sally.spouse@example.com') + '&col=Paid&value=');
   // (2nd review) A comped remote's Today before Day 1: all set, nothing to pay (nothing was received);
   // TRUE still says "Payment received".
-  const remyComp = await api({ action: 'register', gym: 'ironview', memberType: 'remote', payment: 'venmo', price: 99, first: 'Remy', last: 'Comp', email: 'remy.comp@example.com', password: 'koda2027', shirt: 'tee', size: 'M', setup: { goal: 'health', track: { workout: true }, coaches: [] } });
+  const remyComp = await api({ action: 'register', gym: 'ironview', memberType: 'remote', payment: 'venmo', price: 99, first: 'Remy', last: 'Comp', email: 'remy.comp@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M', setup: { goal: 'health', track: { workout: true }, coaches: [] } });
   check('a remote at Iron View signs up (for the comped Today check)', remyComp.ok, remyComp.error);
   const todayPay = async () => { await pmp.goto(asUrl('remy.comp@example.com', '#/today')); await pmp.waitForSelector('.hero'); return (await pmp.$eval('.hero ~ .callout', (n) => n.textContent).catch(() => '')).trim(); };
   await get('/dev/cell?email=' + encodeURIComponent('remy.comp@example.com') + '&col=Paid&value=comp');
@@ -1928,7 +1936,7 @@ const stayLocal = (route) => {
   check('a remote spouse picking the card: a secure link by email until Iron View has its links, then “Secure online checkout” and the button once the account is made',
     /^We’ll email you a secure link to pay \$49\.50 by card\./.test(noSpouseLink) && zpStep.sub === 'Secure online checkout' && zpStep.outside === 0 &&
     zpStep.text === 'Pay $49.50 by cardYou’ll get the button to our secure checkout as soon as you create your account.', JSON.stringify({ noSpouseLink, zpStep }));
-  const zpDraft = { gym: 'ironview', memberType: 'remote', payment: 'card', last: 'Event', password: 'koda2027', shirt: 'tee', size: 'M', setup: GYM_SETUP };
+  const zpDraft = { gym: 'ironview', memberType: 'remote', payment: 'card', last: 'Event', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M', setup: GYM_SETUP };
   const zpView = async () => pmp.evaluate(() => {
     const c = document.querySelector('.callout-warn') || document.createElement('i');
     return { text: c.textContent, links: Array.from(c.querySelectorAll('a')).map((a) => a.getAttribute('href') + ' ' + a.textContent.trim() + ' ' + a.target + ' ' + a.rel) };
@@ -1990,6 +1998,7 @@ const stayLocal = (route) => {
   await pmp.waitForSelector('[data-field="first"]');
   await pmp.fill('[data-field="first"]', 'Oki');
   await pmp.fill('[data-field="last"]', 'Member');
+  await pmp.fill('[data-field="phone"]', '303-555-0123');
   await pmp.fill('[data-field="email"]', 'oki.member@example.com');
   await pmp.fill('[data-field="password"]', 'koda2027');
   await pmp.click('[data-shirt="tee"]');
@@ -2030,6 +2039,7 @@ const stayLocal = (route) => {
   await pb.waitForSelector('[data-field="first"]');
   await pb.fill('[data-field="first"]', 'Bea');
   await pb.fill('[data-field="last"]', 'Price');
+  await pb.fill('[data-field="phone"]', '303-555-0123');
   await pb.fill('[data-field="email"]', 'bea.price.beta@example.com');
   await pb.fill('[data-field="password"]', 'koda2027');
   await pb.click('[data-shirt="tee"]');
@@ -2123,6 +2133,7 @@ const stayLocal = (route) => {
     await pg.waitForSelector('[data-field="first"]');
     await pg.fill('[data-field="first"]', first);
     await pg.fill('[data-field="last"]', 'Goals');
+    await pg.fill('[data-field="phone"]', '303-555-0123');
     await pg.fill('[data-field="email"]', email);
     await pg.fill('[data-field="password"]', 'koda2027');
     await pg.click('[data-shirt="tee"]');
@@ -2195,7 +2206,7 @@ const stayLocal = (route) => {
   await pg.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=okc#/'));
   await pg.waitForSelector('[data-type="member"]');
   await pg.evaluate(() => localStorage.setItem('res27.draft', JSON.stringify({
-    gym: 'okc', memberType: 'member', first: 'Vera', last: 'Before', email: 'vera.before@example.com', shirt: 'tee', size: 'M', goal: 'fatloss',
+    gym: 'okc', memberType: 'member', first: 'Vera', last: 'Before', phone: '(303) 555-0123', email: 'vera.before@example.com', shirt: 'tee', size: 'M', goal: 'fatloss',
     track: { nutrition: true, workout: true, sleep: true, protein: false, hydration: null, finishers: null, skill: null, mobility: null, recovery: null, other: null },
     other: [''], coaches: [],
   })));
@@ -2402,7 +2413,7 @@ const stayLocal = (route) => {
     await pl.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=okc#/'));
     await pl.waitForSelector('[data-type="member"]');
     await pl.evaluate(() => localStorage.setItem('res27.draft', JSON.stringify({
-      gym: 'okc', memberType: 'member', first: 'Lana', last: 'Late', email: 'lana.late@example.com', shirt: 'tee', size: 'M', goal: 'muscle', plan: 'macros',
+      gym: 'okc', memberType: 'member', first: 'Lana', last: 'Late', phone: '(303) 555-0123', email: 'lana.late@example.com', shirt: 'tee', size: 'M', goal: 'muscle', plan: 'macros',
       track: { nutrition: true, workout: true, sleep: true, protein: true, hydration: false, finishers: false, skill: false, mobility: false, recovery: false, other: false },
       other: [''], coaches: [],
     })));
@@ -2456,6 +2467,7 @@ const stayLocal = (route) => {
     await p.waitForSelector('[data-field="first"]');
     await p.fill('[data-field="first"]', first);
     await p.fill('[data-field="last"]', 'Paylink');
+    await p.fill('[data-field="phone"]', '303-555-0123');
     await p.fill('[data-field="email"]', email);
     await p.fill('[data-field="password"]', 'koda2027');
     await p.click('[data-shirt="tee"]');
@@ -2892,7 +2904,7 @@ const stayLocal = (route) => {
 
   // (7) A remote spot at Downtown doesn't see its Members-only add-on; a member moving to Downtown
   // from Iron View is told its price there and that they're on Team Downtown.
-  const rae = await api({ action: 'register', gym: 'downtown', memberType: 'remote', payment: 'pushpress', price: 99, first: 'Rae', last: 'Paylink', email: 'rae.paylink@example.com', password: 'koda2027', shirt: 'tee', size: 'M', setup: GYM_SETUP });
+  const rae = await api({ action: 'register', gym: 'downtown', memberType: 'remote', payment: 'pushpress', price: 99, first: 'Rae', last: 'Paylink', email: 'rae.paylink@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M', setup: GYM_SETUP });
   await signUp('ironview', 'Milo', 'milo.paylink@example.com', 'Thunder');
   const c25 = await phone();
   const p25 = watch(await c25.newPage());
@@ -2969,6 +2981,7 @@ const stayLocal = (route) => {
   await p27.waitForSelector('[data-field="first"]');
   await p27.fill('[data-field="first"]', 'Win a prize: evil.com');
   await p27.fill('[data-field="last"]', 'Call 800-555-1234');
+  await p27.fill('[data-field="phone"]', '303-555-0123');
   await p27.fill('[data-field="email"]', 'junie.names@example.com');
   await p27.fill('[data-field="password"]', 'koda2027');
   await p27.click('[data-shirt="tee"]');
@@ -3041,6 +3054,7 @@ const stayLocal = (route) => {
   await p28.setViewportSize({ width: 375, height: 667 });
   await p28.fill('[data-field="first"]', 'Noor');
   await p28.fill('[data-field="last"]', 'Names');
+  await p28.fill('[data-field="phone"]', '303-555-0123');
   await p28.fill('[data-field="email"]', 'noor.names@example.com');
   await p28.fill('[data-field="password"]', 'koda2027');
   await p28.click('[data-shirt="tee"]');
@@ -3090,6 +3104,222 @@ const stayLocal = (route) => {
   check('…and the sign-up goes through, with the spouse discount', noor['First Name'] === 'Noor' && noor.Spouse === 'Sam Names' && Number(noor.Price) === 49.5, JSON.stringify([noor['First Name'], noor.Spouse, noor.Price]));
   await c28.close();
 
+  // ---------------------------------------------------------------- a phone number on the sign-up (1.18.0, 12/22/2026)
+  // Kevin, 12/22/2026: "I'd like to have phone number in the registration for anyone signing up going forward".
+  {
+    const ASK = 'Enter your phone number.', TEN = 'Check your phone number: 10 digits, starting with the area code. Outside the US, start with + and the country code.';
+    const phoneBox = (p) => p.evaluate(() => {
+      const el = document.querySelector('[data-field="phone"]'), field = el.closest('.field'), note = field.querySelector('.error'), mail = document.querySelector('[data-field="email"]');
+      const next = document.querySelector('[data-act="next"]'), at = el.getBoundingClientRect();
+      return {
+        hash: location.hash, label: field.querySelector('.label').textContent, kind: [el.type, el.inputMode, el.autocomplete].join(), value: el.value, hint: (field.querySelector('.hint') || {}).textContent || '', note: note ? note.textContent : '',
+        marked: Array.from(document.querySelectorAll('.is-invalid')).map((x) => x.dataset.field).join(), order: Array.from(document.querySelectorAll('.flow-body input')).map((x) => x.dataset.field).join(),
+        seen: at.top >= 0 && (note || el).getBoundingClientRect().bottom <= next.getBoundingClientRect().top, tall: at.height >= 44, even: Math.abs(at.width - mail.getBoundingClientRect().width) < 1,
+        wide: document.documentElement.scrollWidth > window.innerWidth, said: (document.querySelector('.form-error') || {}).textContent || '', next: next.textContent, pass: document.querySelector('[data-field="password"]').value.length,
+      };
+    });
+    const youRow = (p) => p.evaluate(() => ({ hash: location.hash, you: Array.from(document.querySelectorAll('.review-row')).find((r) => r.querySelector('.k').textContent === 'You').querySelector('.v').innerText.split('\n').map((s) => s.trim()).filter(Boolean).join('|') }));
+    const cPh = await phone();
+    const pPh = watch(await cPh.newPage());
+    await pPh.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=okc#/'));
+    await pPh.waitForSelector('[data-type="member"]');
+    await pPh.click('[data-type="member"]');
+    await gymStep(pPh, 'okc');
+    await pPh.waitForSelector('[data-field="phone"]');
+    const asked = await phoneBox(pPh);
+    await pPh.screenshot({ path: path.join(OUT, 'phone-number.png'), fullPage: true });
+    check('About you asks for a phone number: between the names and the email (which stays right before the password), a phone keypad, filled in by the phone, and why we ask',
+      asked.label === 'Phone number' && asked.kind === 'tel,tel,tel' && asked.order === 'first,last,phone,email,password' && asked.hint === 'So your gym can reach you about the challenge.' && !asked.note && asked.tall && asked.even && !asked.wide, JSON.stringify(asked));
+    await pPh.fill('[data-field="first"]', 'Robin');
+    await pPh.fill('[data-field="last"]', 'Ringer');
+    await pPh.fill('[data-field="email"]', 'robin.ringer@example.com');
+    await pPh.fill('[data-field="password"]', 'koda2027');
+    await pPh.click('[data-shirt="tee"]');
+    await pPh.click('[data-size="M"]');
+    await pPh.click('[data-act="next"]');
+    await wait(500); // (it scrolls to the box)
+    const none = await phoneBox(pPh);
+    await pPh.fill('[data-field="phone"]', '555-0123');
+    const typing = await phoneBox(pPh);
+    await pPh.click('[data-act="next"]');
+    await wait(500);
+    const short = await phoneBox(pPh);
+    await pPh.screenshot({ path: path.join(OUT, 'phone-number-short.png') });
+    check('Continue without one, or with one missing its area code, stays there: that box marked and nothing else, what to type under it, on screen; typing clears it',
+      none.hash === '#/join/about' && none.note === ASK && none.marked === 'phone' && none.seen && !typing.note && !typing.marked && short.hash === '#/join/about' && short.note === TEN && short.marked === 'phone' && short.value === '555-0123' && short.seen && !short.wide, JSON.stringify([none, typing, short]));
+    const toReview = async (p) => {
+      await p.waitForSelector('[data-goal="health"]');
+      await p.click('[data-goal="health"]');
+      await p.click('[data-act="next"]');
+      await p.waitForSelector('[data-act="track"]');
+      for (const id of ['protein', 'hydration', 'finishers', 'skill', 'mobility', 'recovery', 'other']) await p.click(`[data-act="track"][data-id="${id}"][data-val="0"]`);
+      await p.click('[data-act="next"]');
+      await p.waitForSelector('[data-plan="recommended"]');
+      await p.click('[data-plan="recommended"]');
+      for (let i = 0; i < 4 && !(await p.$('.review-sec')); i++) { await p.click('[data-act="next"]'); await wait(250); }
+      await p.waitForSelector('.review-sec');
+    };
+    await pPh.fill('[data-field="phone"]', '1 303.555.0123');
+    await pPh.click('[data-act="next"]');
+    await toReview(pPh);
+    const seenOnce = await youRow(pPh);
+    await pPh.screenshot({ path: path.join(OUT, 'phone-number-review.png'), fullPage: true });
+    await pPh.click('[data-act="jump"][data-step="about"]');
+    await pPh.waitForSelector('[data-field="phone"]');
+    const kept = await phoneBox(pPh);
+    await pPh.fill('[data-field="phone"]', '+44 7911 123456');
+    await pPh.click('[data-act="next"]');
+    await pPh.waitForSelector('.review-sec');
+    const seenTwice = await youRow(pPh);
+    check('Review shows it under the email, written one way; Edit goes back to it as typed, and one from outside the US is fine with its +',
+      seenOnce.you === 'Robin Ringer|robin.ringer@example.com|(303) 555-0123' && kept.value === '1 303.555.0123' && kept.next === 'Back to review' && seenTwice.you === 'Robin Ringer|robin.ringer@example.com|+447911123456', JSON.stringify([seenOnce, kept.value, kept.next, seenTwice]));
+    // The server has the last word (a page from before a change to the rule).
+    let phoneNo = 0;
+    await pPh.route('**/api', async (route) => {
+      if (phoneNo || !/"action":"register"/.test(route.request().postData() || '')) return route.fallback();
+      phoneNo += 1;
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, code: 'phone', error: 'Please check your phone number: 10 digits, starting with the area code.' }) });
+    });
+    await pPh.click('[data-act="next"]');
+    await pPh.waitForSelector('[data-field="phone"]');
+    const back = await phoneBox(pPh);
+    await pPh.fill('[data-field="phone"]', '(405) 555-0199');
+    await pPh.click('[data-act="next"]');
+    await pPh.waitForSelector('.review-sec');
+    await pPh.click('[data-act="next"]');
+    await pPh.waitForSelector('#sheet', { timeout: 15000 });
+    const robin = await row('robin.ringer@example.com');
+    const leftOn = await pPh.evaluate(() => Object.keys(localStorage).filter((k) => /555.{0,2}0199|5550199/.test(localStorage.getItem(k))).join());
+    check('a number the server won’t take comes back to About you with its reason and every answer kept; the next one signs up, is on the sheet, and isn’t kept on their phone',
+      phoneNo === 1 && back.hash === '#/join/about' && back.said === 'Please check your phone number: 10 digits, starting with the area code.' && back.value === '+44 7911 123456' && back.pass === 8 && back.next === 'Back to review' && robin.Phone === '(405) 555-0199' && robin.Email === 'robin.ringer@example.com' && robin.Type === 'Member' && leftOn === '', JSON.stringify([phoneNo, back, robin.Phone, robin.Type, leftOn]));
+    await cPh.close();
+    // Answers saved on a phone before it was asked for: Review says so, and Create my account opens
+    // the box to fill in, on a small phone too, with everything else kept.
+    const cPb = await browser.newContext({ viewport: { width: 375, height: 667 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+    const pPb = watch(await cPb.newPage());
+    await pPb.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=okc#/'));
+    await pPb.waitForSelector('[data-type="member"]');
+    await pPb.evaluate((d) => localStorage.setItem('res27.draft', JSON.stringify(d)), Object.assign({}, oldDraft, { gym: 'okc', first: 'Saved', last: 'Before', email: 'saved.before@example.com', phone: undefined }));
+    await pPb.goto(BASE + '/?gym=okc&restored=ph#/join/review');
+    await pPb.waitForSelector('[data-field="password"]');
+    const asks = await youRow(pPb);
+    await pPb.fill('[data-field="password"]', 'koda2027');
+    await pPb.click('[data-act="next"]');
+    await pPb.waitForSelector('[data-field="phone"]');
+    await wait(400);
+    const sent = await phoneBox(pPb);
+    await pPb.screenshot({ path: path.join(OUT, 'phone-number-saved-before.png') });
+    await pPb.fill('[data-field="phone"]', '3035550123');
+    await pPb.click('[data-act="next"]');
+    await pPb.waitForSelector('.review-sec');
+    const then = await youRow(pPb);
+    await pPb.click('[data-act="next"]');
+    await pPb.waitForSelector('#sheet', { timeout: 15000 });
+    const before = await row('saved.before@example.com');
+    check('a sign-up saved before this: Review says “Add your phone number”, and Create my account goes to the box, marked and on screen on a small phone; then back to Review and signed up',
+      asks.you === 'Saved Before|saved.before@example.com|Add your phone number' && sent.hash === '#/join/about' && sent.note === ASK && sent.marked === 'phone' && sent.seen && sent.pass === 8 && sent.next === 'Back to review' && then.you === 'Saved Before|saved.before@example.com|(303) 555-0123' && before.Phone === '(303) 555-0123', JSON.stringify([asks, sent, then, before.Phone]));
+    await cPb.close();
+    // On a computer the cursor goes in the box to fix, not in First name (review, 12/22/2026).
+    const cDesk = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const pDesk = watch(await cDesk.newPage());
+    await pDesk.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=okc#/'));
+    await pDesk.waitForSelector('[data-type="member"]');
+    await pDesk.evaluate((d) => localStorage.setItem('res27.draft', JSON.stringify(d)), Object.assign({}, oldDraft, { gym: 'okc', first: 'Dee', last: 'Desk', email: 'dee.desk@example.com', phone: undefined }));
+    await pDesk.goto(BASE + '/?gym=okc&restored=desk#/join/review');
+    await pDesk.waitForSelector('[data-field="password"]');
+    await pDesk.fill('[data-field="password"]', 'koda2027');
+    await pDesk.click('[data-act="next"]');
+    await pDesk.waitForSelector('[data-field="phone"]');
+    await wait(300);
+    await pDesk.keyboard.type('303 555 0123');
+    const typedAt = await pDesk.evaluate(() => ({ at: document.activeElement.dataset.field, first: document.querySelector('[data-field="first"]').value, phone: document.querySelector('[data-field="phone"]').value }));
+    await pDesk.keyboard.press('Enter');
+    await pDesk.waitForSelector('.review-sec');
+    const deskYou = await youRow(pDesk);
+    check('on a computer, sent back for a phone number, the cursor is in that box: type it, Enter, and back on Review', typedAt.at === 'phone' && typedAt.first === 'Dee' && typedAt.phone === '303 555 0123' && deskYou.hash === '#/join/review' && deskYou.you === 'Dee Desk|dee.desk@example.com|(303) 555-0123', JSON.stringify([typedAt, deskYou]));
+    // (review 2) A wrong number already in the box: it's selected, so typing the right one replaces it.
+    await pDesk.click('[data-act="jump"][data-step="about"]');
+    await pDesk.waitForSelector('[data-field="phone"]');
+    await pDesk.fill('[data-field="phone"]', '303-555-012');
+    await pDesk.goBack();
+    await pDesk.waitForSelector('.review-sec');
+    await pDesk.click('[data-act="next"]');
+    await pDesk.waitForSelector('[data-field="phone"].is-invalid');
+    await wait(300);
+    await pDesk.keyboard.type('720 555 0144');
+    const replaced = await pDesk.inputValue('[data-field="phone"]');
+    await pDesk.keyboard.press('Enter');
+    await pDesk.waitForSelector('.review-sec');
+    const deskAgain = await youRow(pDesk);
+    // A missing shirt size isn't a box: no cursor anywhere, so a letter doesn't land in First name.
+    await pDesk.evaluate(() => { const d = JSON.parse(localStorage.getItem('res27.draft')); d.size = ''; localStorage.setItem('res27.draft', JSON.stringify(d)); });
+    await pDesk.goto(BASE + '/?gym=okc&restored=desk2#/join/review');
+    await pDesk.waitForSelector('[data-field="password"]');
+    await pDesk.fill('[data-field="password"]', 'koda2027');
+    await pDesk.click('[data-act="next"]');
+    await pDesk.waitForSelector('[data-field="phone"]');
+    await wait(300);
+    await pDesk.keyboard.type('L');
+    const noBox = await pDesk.evaluate(() => ({ at: (document.activeElement && document.activeElement.dataset && document.activeElement.dataset.field) || '', first: document.querySelector('[data-field="first"]').value, says: Array.from(document.querySelectorAll('.flow-body .error')).map((e) => e.textContent).join('|') }));
+    check('on a computer, a wrong number in the box is selected, so typing replaces it; sent back for a shirt size, no box has the cursor and a typed letter goes nowhere', replaced === '720 555 0144' && deskAgain.you === 'Dee Desk|dee.desk@example.com|(720) 555-0144' && noBox.at === '' && noBox.first === 'Dee' && /size/i.test(noBox.says), JSON.stringify([replaced, deskAgain, noBox]));
+    await cDesk.close();
+    // A shared tablet: someone already signed up starts over, signs in instead and signs out. The next
+    // person's boxes are empty; a half-done sign-up with another email (a spouse's) is still there. So too
+    // when they stopped before the email: theirs if the first name is, a spouse's if not.
+    const cTab = await browser.newContext({ viewport: { width: 768, height: 1024 }, isMobile: true, hasTouch: true });
+    const pTab = watch(await cTab.newPage());
+    const shared = async (email, first) => {
+      await pTab.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=okc#/'));
+      await pTab.waitForSelector('[data-type="member"]');
+      await pTab.click('[data-type="member"]');
+      await gymStep(pTab, 'okc');
+      await pTab.waitForSelector('[data-field="phone"]');
+      for (const [f, v] of [['first', first || 'Al'], ['last', 'Ready'], ['phone', '405 555 0199'], ['email', email]]) await pTab.fill('[data-field="' + f + '"]', v);
+      await pTab.press('[data-field="email"]', 'Tab');
+      if (email === 'robin.ringer@example.com') await pTab.click('.flow-body a[href="#/signin"]'); // (already signed up: Sign in instead)
+      else await pTab.evaluate(() => { location.hash = '#/signin'; });
+      await pTab.waitForSelector('form[data-form="signin"]');
+      await pTab.fill('form[data-form="signin"] [name="email"]', 'Robin.Ringer@example.com');
+      await pTab.fill('form[data-form="signin"] [name="password"]', 'koda2027');
+      await pTab.click('form[data-form="signin"] button[type="submit"]');
+      await pTab.waitForFunction(() => /^#\/today/.test(location.hash));
+      await pTab.evaluate(() => { location.hash = '#/profile'; });
+      await pTab.waitForSelector('button[data-act="signout"]');
+      await pTab.click('button[data-act="signout"]');
+      await pTab.waitForSelector('[data-type="member"]');
+      await pTab.click('[data-type="member"]');
+      await gymStep(pTab, 'okc');
+      await pTab.waitForSelector('[data-field="phone"]');
+      return pTab.evaluate(() => ({ boxes: ['first', 'last', 'phone', 'email', 'password'].map((f) => document.querySelector('[data-field="' + f + '"]').value).join('|'), errors: Array.from(document.querySelectorAll('.flow-body .error')).map((e) => e.textContent).join('|'), next: document.querySelector('[data-act="next"]').textContent }));
+    };
+    const nextPerson = await shared('robin.ringer@example.com');
+    const spouseKept = await shared('sam.ringer@example.com');
+    const noEmail = await shared('', 'Robin');
+    const noEmailSpouse = await shared('', 'Sam');
+    check('shared tablet: after “Sign in instead” and Sign out, the next person’s boxes are empty (no phone number left in them); a half-done sign-up with another email is kept; stopped before the email, theirs goes and a spouse’s stays',
+      nextPerson.boxes === '||||' && nextPerson.errors === '' && nextPerson.next === 'Continue' && spouseKept.boxes.indexOf('Al|Ready|405 555 0199|sam.ringer@example.com|') === 0 && spouseKept.errors === '' && noEmail.boxes === '||||' && noEmailSpouse.boxes === 'Sam|Ready|405 555 0199||', JSON.stringify([nextPerson, spouseKept, noEmail, noEmailSpouse]));
+    await cTab.close();
+    // The smallest phone (dark), and a laptop: the box fits, as wide as the email's, with its error too.
+    const fits = [];
+    for (const [name, opts] of [['320-dark', { viewport: { width: 320, height: 568 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark' }], ['laptop', { viewport: { width: 1280, height: 800 } }]]) {
+      const cx = await browser.newContext(opts);
+      const px = watch(await cx.newPage());
+      await px.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=okc#/'));
+      await px.waitForSelector('[data-type="member"]');
+      await px.click('[data-type="member"]');
+      await gymStep(px, 'okc');
+      await px.waitForSelector('[data-field="phone"]');
+      await px.fill('[data-field="phone"]', '303-555-012');
+      await px.press('[data-field="phone"]', 'Enter');
+      await wait(500);
+      const at = await phoneBox(px);
+      fits.push([name, at.hash, at.note === TEN, at.tall, at.even, at.wide].join());
+      await px.screenshot({ path: path.join(OUT, 'phone-number-' + name + '.png'), fullPage: true });
+      await cx.close();
+    }
+    check('on a 320px phone (dark) and a laptop the phone box is as wide as the email box, nothing scrolls sideways, and Enter in it is Continue', fits.join(' ') === '320-dark,#/join/about,true,true,true,false laptop,#/join/about,true,true,true,false', fits.join(' '));
+  }
+
   // ---------------------------------------------------------------- T-Shirts only (1.13.0, 12/11/2026)
   // Kevin, 12/11/2026: "koda tulsa would not like to offer a tank top option- just a shirt". The dev
   // world's extras turn T-Shirt Only on for Tulsa, and make film+tour@example.com a walkthrough account.
@@ -3111,6 +3341,7 @@ const stayLocal = (route) => {
     await p.waitForSelector('[data-field="first"]');
     await p.fill('[data-field="first"]', first);
     await p.fill('[data-field="last"]', last);
+    await p.fill('[data-field="phone"]', '303-555-0123');
     await p.fill('[data-field="email"]', email);
     await p.fill('[data-field="password"]', 'koda2027');
   };
@@ -3213,7 +3444,7 @@ const stayLocal = (route) => {
   // (4) From the Profile: moving to Tulsa with a tank picks a T-Shirt size in the same save; its own
   // members see sizes only; someone there with a tank from before is asked, and can still change the rest.
   const tankAt = async (first, gym) => {
-    const r = await api({ action: 'register', gym, memberType: 'member', first, last: 'Tank', email: first.toLowerCase() + '.tank@example.com', password: 'koda2027', shirt: 'tank', size: 'M',
+    const r = await api({ action: 'register', gym, memberType: 'member', first, last: 'Tank', email: first.toLowerCase() + '.tank@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tank', size: 'M',
       setup: { goal: 'health', track: { nutrition: true, workout: true, sleep: true }, plan: 'recommended', sleepHours: 7, coaches: [] } });
     if (!r.ok) throw new Error('tankAt: ' + r.error);
   };
@@ -3369,7 +3600,7 @@ const stayLocal = (route) => {
     await get('/dev/cell?email=cass.crop%40example.com&col=Status&value=Removed'); // (the counts below start at none)
 
     // A move to a gym whose shirt isn't made in their size: their Profile says so, and the shirt page too.
-    const mo = await api({ action: 'register', gym: 'okc', memberType: 'member', first: 'Mo', last: 'Moved', email: 'mo.moved@example.com', password: 'koda2027', shirt: 'tee', size: '4XL',
+    const mo = await api({ action: 'register', gym: 'okc', memberType: 'member', first: 'Mo', last: 'Moved', email: 'mo.moved@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: '4XL',
       setup: { goal: 'health', track: { nutrition: true, workout: true, sleep: true }, plan: 'recommended', sleepHours: 7, coaches: [] } });
     if (!mo.ok) throw new Error('mo.moved: ' + mo.error);
     const cM = await phone();
@@ -3404,7 +3635,7 @@ const stayLocal = (route) => {
       if (oldSizes && body.config) body.config.sizes = { tee: ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'], tank: ['XS', 'S', 'M', 'L', 'XL', '2XL'] };
       await route.fulfill({ response: res, json: body });
     });
-    let oldPick = { gym: 'ironview', memberType: 'member', first: 'Xan', last: 'Small', email: 'xan.small@example.com', shirt: 'tee', size: 'XS', goal: 'health', plan: 'recommended', coaches: [],
+    let oldPick = { gym: 'ironview', memberType: 'member', first: 'Xan', last: 'Small', phone: '(303) 555-0123', email: 'xan.small@example.com', shirt: 'tee', size: 'XS', goal: 'health', plan: 'recommended', coaches: [],
       track: { nutrition: true, workout: true, sleep: true, protein: false, hydration: false, finishers: false, skill: false, mobility: false, recovery: false, other: false } };
     const openWith = async (n, hash) => {
       await pO.goto(BASE + '/dev/blank?to=' + encodeURIComponent('#/'));
@@ -3462,7 +3693,7 @@ const stayLocal = (route) => {
     const pT = watch(await cT.newPage());
     await pT.goto(BASE + '/dev/blank?to=' + encodeURIComponent('#/'));
     await pT.waitForSelector('[data-type="member"]');
-    await pT.evaluate(() => localStorage.setItem('res27.draft', JSON.stringify({ gym: 'ironview', memberType: 'member', first: 'Asa', last: 'Team', email: 'asa.team@example.com', shirt: 'tee', size: 'M', goal: 'health', plan: 'recommended', coaches: [],
+    await pT.evaluate(() => localStorage.setItem('res27.draft', JSON.stringify({ gym: 'ironview', memberType: 'member', first: 'Asa', last: 'Team', phone: '(303) 555-0123', email: 'asa.team@example.com', shirt: 'tee', size: 'M', goal: 'health', plan: 'recommended', coaches: [],
       track: { nutrition: true, workout: true, sleep: true, protein: false, hydration: false, finishers: false, skill: false, mobility: false, recovery: false, other: false } })));
     let loads = 0;
     const toCoaches = async () => { await pT.goto(BASE + '/?restored=' + (++loads) + '#/join/coaches'); await pT.waitForSelector('[data-act="coach"]'); return cards(pT); };
@@ -3488,7 +3719,7 @@ const stayLocal = (route) => {
     const picked = await pT.evaluate(() => JSON.parse(localStorage.getItem('res27.draft')).coaches.join());
     check('…a tap anywhere on the card, an assistant’s name too, ranks that head coach; two cards to a row at every width',
       ranked.cards[1] === '1|Riley|Head coach · 1st choice|Assistant coaches|Blake C|Casey D' && ranked.cards[0] === '2|Kevin|Head coach · 2nd choice|Assistant coach|Avery B' && !ranked.wide && phoneWide.length === 0 && picked === 'Riley,Kevin', JSON.stringify([ranked, phoneWide, picked]));
-    const asa = await api({ action: 'register', gym: 'ironview', memberType: 'member', price: 99, first: 'Asa', last: 'Team', email: 'asa.team@example.com', password: 'koda2027', shirt: 'tee', size: 'M',
+    const asa = await api({ action: 'register', gym: 'ironview', memberType: 'member', price: 99, first: 'Asa', last: 'Team', email: 'asa.team@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M',
       setup: { goal: 'health', track: { nutrition: true, workout: true, sleep: true }, plan: 'recommended', sleepHours: 7, coaches: ['Riley'] } });
     if (!asa.ok) throw new Error('asa.team: ' + asa.error);
     await pT.goto(asUrl('asa.team@example.com', '#/edit/coaches'));
@@ -3838,7 +4069,7 @@ const stayLocal = (route) => {
   // before 1.9.0, 12/11/2026; trimmed to what the page reads from it: its days and settings come from the server here).
   const OLD_COPY = {"person":{"id":"RESVR9M","first":"Saved","last":"Looker","email":"saved.look@example.com","type":"Member","payment":"","paid":null,"payState":"none","price":0,"spouse":"","spouseApplied":false,"shirt":"tee","size":"M","coach":"","team":"","gym":"ironview","dailyEmail":true,"setup":{"goal":"fatloss","track":{"nutrition":true,"workout":true,"sleep":true,"protein":false,"hydration":false,"finishers":true,"skill":false,"mobility":true,"recovery":false,"other":true},"plan":"recommended","planOther":"","macros":null,"sleepHours":7,"proteinG":0,"hydrationOz":0,"finishersPerWeek":2,"skill":"","mobility":"Hips and ankles","other":["No alcohol"],"coaches":[]},"askToCoach":false,"addOns":[]},"program":{"start":"2027-01-11","end":"2027-02-21","length":42,"today":"2027-01-20","dayNumber":10,"phase":"during","week":2,"editFrom":"2027-01-18","editTo":"2027-01-20","preview":false,"beta":false},"history":{"2027-01-11":{"a":{"video":1,"workout":1,"finisher":1,"mobility":1},"u":[["video",1,0],["nutrition:m1",1,0],["nutrition:m2",1,0],["nutrition:m3",1,0],["nutrition:snack",1,0],["workout",2,0],["sleep",2,0],["finisher",1,1,2],["mobility",1,0],["other1",1,0],["bonus",1,2]],"d":3,"n":6,"s":4.2,"b":0,"p":4.2,"e":5,"m":12,"f":0,"t":1799712000000},"2027-01-13":{"a":{"video":1,"workout":1,"other1":1},"u":[["video",1,0],["nutrition:m1",1,0],["nutrition:m2",1,0],["nutrition:m3",1,0],["nutrition:snack",1,0],["workout",2,0],["sleep",2,0],["finisher",1,1,2],["mobility",1,0],["other1",1,0],["bonus",1,2]],"d":3,"n":6,"s":3.6,"b":0,"p":3.6,"e":4,"m":11,"f":0,"t":1799884800000},"2027-01-15":{"a":{"video":1,"workout":1,"other1":1},"u":[["video",1,0],["nutrition:m1",1,0],["nutrition:m2",1,0],["nutrition:m3",1,0],["nutrition:snack",1,0],["workout",2,0],["sleep",2,0],["finisher",1,1,2],["mobility",1,0],["other1",1,0]],"d":3,"n":6,"s":3.6,"b":0,"p":3.6,"e":4,"m":11,"f":0,"t":1800057600000},"2027-01-17":{"a":{"video":1,"workout":1,"other1":1},"u":[["video",1,0],["nutrition:m1",1,0],["nutrition:m2",1,0],["nutrition:m3",1,0],["nutrition:snack",1,0],["workout",2,0],["sleep",2,0],["finisher",1,1,2],["mobility",1,0],["other1",1,0],["bonus",1,2]],"d":3,"n":6,"s":3.3,"b":0,"p":3.3,"e":4,"m":12,"f":1,"t":1800230400000},"2027-01-20":{"a":{"video":1,"finisher":1},"u":[["video",1,0],["nutrition:m1",1,0],["nutrition:m2",1,0],["nutrition:m3",1,0],["nutrition:snack",1,0],["workout",2,0],["sleep",2,0],["finisher",1,1,2],["mobility",1,0],["other1",1,0]],"d":1,"n":6,"s":1.7,"b":0,"p":1.7,"e":2,"m":12,"f":0,"t":1800489600000}},"checklists":{"2027-01-18":[{"id":"video","label":"Watched the daily video","sub":"Build Your Plate by Hand","icon":"play","units":[["video",1,0]]},{"id":"nutrition","label":"Followed my nutrition plan","sub":"Resolutions Recommended Plan","icon":"plate","kind":"meals","units":[["nutrition:m1",1,0,"Breakfast"],["nutrition:m2",1,0,"Lunch"],["nutrition:m3",1,0,"Dinner"],["nutrition:snack",1,0,"Snacks or none"]]},{"id":"workout","label":"Daily workout","sub":"Koda Workout, run, bike, swim, walk, hike, sports…","icon":"dumbbell","units":[["workout",2,0]]},{"id":"sleep","label":"Slept 7+ hours","sub":"Time in bed","icon":"moon","units":[["sleep",2,0]]},{"id":"finisher","label":"Finisher workout","sub":"Goal: 2 a week · counts on the days you do one","icon":"bolt","units":[["finisher",1,1,2]]},{"id":"mobility","label":"Mobility","sub":"Hips and ankles","icon":"stretch","units":[["mobility",1,0]]},{"id":"other1","label":"No alcohol","sub":"","icon":"star","units":[["other1",1,0]]}],"2027-01-19":[{"id":"video","label":"Watched the daily video","sub":"Protein First: Your Target and 7 Rules","icon":"play","units":[["video",1,0]]},{"id":"nutrition","label":"Followed my nutrition plan","sub":"Resolutions Recommended Plan","icon":"plate","kind":"meals","units":[["nutrition:m1",1,0,"Breakfast"],["nutrition:m2",1,0,"Lunch"],["nutrition:m3",1,0,"Dinner"],["nutrition:snack",1,0,"Snacks or none"]]},{"id":"workout","label":"Daily workout","sub":"Koda Workout, run, bike, swim, walk, hike, sports…","icon":"dumbbell","units":[["workout",2,0]]},{"id":"sleep","label":"Slept 7+ hours","sub":"Time in bed","icon":"moon","units":[["sleep",2,0]]},{"id":"finisher","label":"Finisher workout","sub":"Goal: 2 a week · counts on the days you do one","icon":"bolt","units":[["finisher",1,1,2]]},{"id":"mobility","label":"Mobility","sub":"Hips and ankles","icon":"stretch","units":[["mobility",1,0]]},{"id":"other1","label":"No alcohol","sub":"","icon":"star","units":[["other1",1,0]]}],"2027-01-20":[{"id":"video","label":"Watched the daily video","sub":"Wig Wednesday: Week 1 Standings","icon":"play","units":[["video",1,0]]},{"id":"nutrition","label":"Followed my nutrition plan","sub":"Resolutions Recommended Plan","icon":"plate","kind":"meals","units":[["nutrition:m1",1,0,"Breakfast"],["nutrition:m2",1,0,"Lunch"],["nutrition:m3",1,0,"Dinner"],["nutrition:snack",1,0,"Snacks or none"]]},{"id":"workout","label":"Daily workout","sub":"Koda Workout, run, bike, swim, walk, hike, sports…","icon":"dumbbell","units":[["workout",2,0]]},{"id":"sleep","label":"Slept 7+ hours","sub":"Time in bed","icon":"moon","units":[["sleep",2,0]]},{"id":"finisher","label":"Finisher workout","sub":"Goal: 2 a week · counts on the days you do one","icon":"bolt","units":[["finisher",1,1,2]]},{"id":"mobility","label":"Mobility","sub":"Hips and ankles","icon":"stretch","units":[["mobility",1,0]]},{"id":"other1","label":"No alcohol","sub":"","icon":"star","units":[["other1",1,0]]}]},"totals":{"points":16.4,"days":5}};
   // …and a sign-up left half-done on a phone by that app (3 finishers a week, the mobility words, one habit of its own).
-  const OLD_DRAFT = {"gym":"ironview","memberType":"member","payment":"","first":"Draft","last":"Old","email":"draft.old@example.com","shirt":"tee","size":"M","spouse":false,"spouseName":"","goal":"fatloss","track":{"nutrition":true,"workout":true,"sleep":true,"protein":false,"hydration":false,"finishers":true,"skill":false,"mobility":true,"recovery":false,"other":true},"touched":{"hydration":true,"protein":true,"finishers":true,"skill":true,"mobility":true,"recovery":true,"otherText":true,"other":true},"plan":"recommended","planOther":"","macros":{"protein":"","carbs":"","fat":"","calories":"","wantHelp":false},"sleepHours":7,"proteinG":"","bodyweight":"","hydrationOz":"","hydrationMode":"weight","finishersPerWeek":3,"skill":"","mobility":"Hips and ankles","other":["Read 10 pages"],"coaches":[],"addOns":[],"sawBeta":false};
+  const OLD_DRAFT = {"gym":"ironview","memberType":"member","payment":"","first":"Draft","last":"Old","phone":"(303) 555-0123","email":"draft.old@example.com","shirt":"tee","size":"M","spouse":false,"spouseName":"","goal":"fatloss","track":{"nutrition":true,"workout":true,"sleep":true,"protein":false,"hydration":false,"finishers":true,"skill":false,"mobility":true,"recovery":false,"other":true},"touched":{"hydration":true,"protein":true,"finishers":true,"skill":true,"mobility":true,"recovery":true,"otherText":true,"other":true},"plan":"recommended","planOther":"","macros":{"protein":"","carbs":"","fat":"","calories":"","wantHelp":false},"sleepHours":7,"proteinG":"","bodyweight":"","hydrationOz":"","hydrationMode":"weight","finishersPerWeek":3,"skill":"","mobility":"Hips and ankles","other":["Read 10 pages"],"coaches":[],"addOns":[],"sawBeta":false};
   const tokenOf = async (email) => (await api({ action: 'login', email, password: 'koda2027' })).token;
   const setupFor = async (token) => (await api({ action: 'me', token })).me.person.setup;
   /** A change to someone's setup made on "another phone" (the API), starting from what the server has. */
@@ -3982,6 +4213,7 @@ const stayLocal = (route) => {
   await p40.waitForSelector('[data-field="first"]');
   await p40.fill('[data-field="first"]', 'Pat');
   await p40.fill('[data-field="last"]', 'Picks');
+  await p40.fill('[data-field="phone"]', '303-555-0123');
   await p40.fill('[data-field="email"]', 'pat.picks@example.com');
   await p40.fill('[data-field="password"]', 'koda2027');
   await p40.click('[data-shirt="tee"]');
@@ -4118,7 +4350,7 @@ const stayLocal = (route) => {
     !!patRows['Finisher and mobility days'] && patRows['Finisher and mobility days'][0] === 'Finishers: Mon, Thu · Mobility: Hips and quads\u00a0+ Shoulders and upper back (Tue, Thu, Sat)' && patRows['Finisher and mobility days'][1] === DAYS_ROW_HREF,
     JSON.stringify(patRows));
   // A shirt saved on a page opened before a change on another phone changes only the shirt.
-  const sam = await api({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Sam', last: 'Stale', email: 'sam.stale@example.com', password: 'koda2027', shirt: 'tee', size: 'M',
+  const sam = await api({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Sam', last: 'Stale', email: 'sam.stale@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M',
     setup: { goal: 'health', track: { nutrition: true, workout: true, sleep: true, other: true }, plan: 'recommended', sleepHours: 7, own: ['Walk the dog', 'No phone in bed'], other: ['Walk the dog', 'No phone in bed'], coaches: [] } });
   const c41 = await phone();
   const p41 = watch(await c41.newPage());
@@ -4142,6 +4374,7 @@ const stayLocal = (route) => {
   await p48.waitForSelector('[data-field="first"]');
   await p48.fill('[data-field="first"]', 'Tia');
   await p48.fill('[data-field="last"]', 'Tiny');
+  await p48.fill('[data-field="phone"]', '303-555-0123');
   await p48.fill('[data-field="email"]', 'tia.tiny@example.com');
   await p48.fill('[data-field="password"]', 'koda2027');
   await p48.click('[data-shirt="tee"]');
@@ -4168,7 +4401,7 @@ const stayLocal = (route) => {
 
   // (4) Signed up before there were days (that page sent how many finishers a week and the mobility words): Today
   // asks them to pick, above the list, with the days we put them on, until they choose or keep them.
-  const before = (first, email, setup) => api({ action: 'register', gym: 'ironview', memberType: 'member', first, last: 'Before', email, password: 'koda2027', shirt: 'tee', size: 'M',
+  const before = (first, email, setup) => api({ action: 'register', gym: 'ironview', memberType: 'member', first, last: 'Before', email, phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M',
     setup: Object.assign({ goal: 'fatloss', plan: 'recommended', sleepHours: 7, coaches: [] }, setup) });
   const kim = await before('Kim', 'kim.before@example.com', { track: { nutrition: true, workout: true, sleep: true, finishers: true, mobility: true }, finishersPerWeek: 2, mobility: 'Hips' });
   const cole = await before('Cole', 'cole.before@example.com', { track: { nutrition: true, workout: true, sleep: true, finishers: true }, finishersPerWeek: 3 });
@@ -4327,7 +4560,7 @@ const stayLocal = (route) => {
   // only a Cancel), then opens with what was saved: its own Save can't undo the save, and nothing tapped there is lost (the
   // re-review let them edit that page, then made it again on the reply, which wiped what they'd typed). The gym's and the
   // password's saves too.
-  const member = (first, email, setup) => api({ action: 'register', gym: 'ironview', memberType: 'member', first, last: 'Again', email, password: 'koda2027', shirt: 'tee', size: 'M',
+  const member = (first, email, setup) => api({ action: 'register', gym: 'ironview', memberType: 'member', first, last: 'Again', email, phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M',
     setup: Object.assign({ goal: 'fatloss', track: { nutrition: true, workout: true, sleep: true }, plan: 'recommended', sleepHours: 7, coaches: [] }, setup) });
   const c51 = await phone();
   const p51 = watch(await c51.newPage());
@@ -5019,7 +5252,7 @@ const stayLocal = (route) => {
   // and an error Save put up (a tank from before Tulsa went T-Shirts only, Save with no size: "Choose your size.").
   const mya = await member('Mya', 'mya.most@example.com', { track: { nutrition: true, workout: true, sleep: true, finishers: true }, finishersPerWeek: 3, finisherDays: [1, 3, 5] });
   await get('/dev/gym?gym=tulsa&col=' + encodeURIComponent('T-Shirt Only') + '&value=');
-  const tea = await api({ action: 'register', gym: 'tulsa', memberType: 'member', first: 'Tea', last: 'Tank', email: 'tea.tank@example.com', password: 'koda2027', shirt: 'tank', size: 'M',
+  const tea = await api({ action: 'register', gym: 'tulsa', memberType: 'member', first: 'Tea', last: 'Tank', email: 'tea.tank@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tank', size: 'M',
     setup: { goal: 'health', track: { nutrition: true, workout: true, sleep: true }, plan: 'recommended', sleepHours: 7, coaches: [] } });
   const c59 = await phone();
   const p59 = watch(await c59.newPage());
@@ -5061,7 +5294,7 @@ const stayLocal = (route) => {
   const nora = await member('Nora', 'nora.most@example.com', FIN3);
   const noel = await member('Noel', 'noel.most@example.com', FIN3);
   await get('/dev/gym?gym=tulsa&col=' + encodeURIComponent('T-Shirt Only') + '&value=');
-  const tia = await api({ action: 'register', gym: 'tulsa', memberType: 'member', first: 'Tia', last: 'Tank', email: 'tia.tank@example.com', password: 'koda2027', shirt: 'tank', size: 'M',
+  const tia = await api({ action: 'register', gym: 'tulsa', memberType: 'member', first: 'Tia', last: 'Tank', email: 'tia.tank@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tank', size: 'M',
     setup: { goal: 'health', track: { nutrition: true, workout: true, sleep: true }, plan: 'recommended', sleepHours: 7, coaches: [] } });
   const c62 = await phone();
   const p62 = watch(await c62.newPage());
@@ -5440,7 +5673,7 @@ const stayLocal = (route) => {
 
   // (5) Day 1 (Mon Jan 11): Pat's finisher (Performance: the strength ones), by name and opened in its row.
   // Oona at OKC (Fat Loss: the lean ones) picked everything on the new page, with a long habit of her own.
-  const oona = await api({ action: 'register', gym: 'okc', memberType: 'member', first: 'Oona', last: 'Picks', email: 'oona.okc@example.com', password: 'koda2027', shirt: 'tee', size: 'M',
+  const oona = await api({ action: 'register', gym: 'okc', memberType: 'member', first: 'Oona', last: 'Picks', email: 'oona.okc@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M',
     setup: { goal: 'fatloss', track: { nutrition: true, workout: true, sleep: true, finishers: true, mobility: true, other: true }, plan: 'recommended', sleepHours: 7, finishersPerWeek: 3, finisherDays: [1, 3, 5],
       mobility: 'Hamstrings', mobilityAreas: ['hamstrings'], mobilityDays: [1, 3, 5], own: ['Ten thousand steps before lunch every day, rain or shine'], other: ['Ten thousand steps before lunch every day, rain or shine'], coaches: [] } });
   check('a sign-up at OKC with its days picked', oona.ok && oona.me.person.setup.pickDays === false, oona.error);
@@ -5837,7 +6070,7 @@ const stayLocal = (route) => {
   // (11) A copy saved on a phone by the app before this (OLD_COPY): its lists open with no server as they were (the
   // weekly finisher, the mobility words), and the server's fresh copy then brings the days, the workout and the card.
   await at('2027-01-20T19:00:00-07:00');
-  const looker = await api({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Saved', last: 'Looker', email: 'saved.look@example.com', password: 'koda2027', shirt: 'tee', size: 'M',
+  const looker = await api({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Saved', last: 'Looker', email: 'saved.look@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M',
     setup: { goal: 'fatloss', track: { nutrition: true, workout: true, sleep: true, finishers: true, mobility: true, other: true }, plan: 'recommended', sleepHours: 7, finishersPerWeek: 2, mobility: 'Hips and ankles', other: ['No alcohol'], coaches: [] } });
   const fresh = (await api({ action: 'me', token: looker.token })).me;
   const oldConfig = Object.assign({}, fresh.config);
@@ -5899,8 +6132,8 @@ const stayLocal = (route) => {
   // Choose my days opens just the skill card; the session opens in the row on its days only.
   await at('2027-01-20T19:00:00-07:00'); // Wed, Day 10
   const skSetup = (track, more) => Object.assign({ goal: 'performance', track: Object.assign({ nutrition: true, workout: true, sleep: true, skill: true }, track), plan: 'recommended', sleepHours: 7, coaches: [] }, more);
-  const skSam = await api({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Sam', last: 'Skill', email: 'sam.skill@example.com', password: 'koda2027', shirt: 'tee', size: 'M', setup: skSetup({}, { skill: 'Double-unders' }) });
-  const skKit = await api({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Kit', last: 'Skill', email: 'kit.skill@example.com', password: 'koda2027', shirt: 'tee', size: 'M', setup: skSetup({ finishers: true }, { skill: 'Pull-ups', finishersPerWeek: 2 }) });
+  const skSam = await api({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Sam', last: 'Skill', email: 'sam.skill@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M', setup: skSetup({}, { skill: 'Double-unders' }) });
+  const skKit = await api({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Kit', last: 'Skill', email: 'kit.skill@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M', setup: skSetup({ finishers: true }, { skill: 'Pull-ups', finishersPerWeek: 2 }) });
   const skOf = (r) => r.me ? [r.me.person.setup.skillDays.join(), r.me.person.setup.pickSkillDays, r.me.person.setup.pickDays] : r.error;
   check('skill days: two sign-ups from a page before them get Tue and Fri as our guess, on a flag of its own',
     JSON.stringify([skOf(skSam), skOf(skKit)]) === JSON.stringify([['2,5', true, false], ['2,5', true, true]]), JSON.stringify([skOf(skSam), skOf(skKit)]));

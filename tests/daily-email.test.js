@@ -41,7 +41,7 @@ function world(settings, at) {
 
 function join(post, first, gym, extra) {
   const r = post(Object.assign({
-    action: 'register', gym, memberType: 'member', first, last: 'Mailer', email: first.toLowerCase() + '@example.com', password: 'secret1',
+    action: 'register', gym, memberType: 'member', first, last: 'Mailer', email: first.toLowerCase() + '@example.com', phone: '303-555-0123', password: 'secret1',
     shirt: 'tee', size: 'M', setup: SETUP,
   }, extra || {}));
   assert.equal(r.ok, true, r.error);
@@ -861,7 +861,7 @@ test('a gym Name with a comma goes in quotes in From (unquoted it reads as two a
 
 test('sign-up refuses addresses an email service would turn down; one that got in before the stricter check still signs in, and its daily email is skipped rather than fail the gym', () => {
   const { gas, post } = world();
-  const base = { action: 'register', gym: 'okc', memberType: 'member', first: 'Nia', last: 'Noel', password: 'secret1', shirt: 'tee', size: 'M', setup: SETUP };
+  const base = { action: 'register', gym: 'okc', memberType: 'member', first: 'Nia', last: 'Noel', phone: '303-555-0123', password: 'secret1', shirt: 'tee', size: 'M', setup: SETUP };
   for (const email of ['jess@gmail.com.', 'jess@gmail.com,', 'jo..hn@gmail.com', 'john@gmail.com>', 'jöhn@gmail.com', 'john@gmail.c0m', 'jess.@gmail.com', '.jess@gmail.com', 'gee@gmail..com', 'a;b@gmail.com', 'a(b)@gmail.com', 'two@@gmail.com', 'x@-gmail.com', 'x@gmail']) {
     const r = post(Object.assign({}, base, { email }));
     assert.deepEqual([r.ok, r.error], [false, 'Please enter a valid email address.'], email);

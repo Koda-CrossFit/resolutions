@@ -34,7 +34,7 @@ const SETUP = {
 function register(post, extra) {
   return post(Object.assign({
     action: 'register', gym: 'ironview', memberType: 'remote', payment: 'venmo', first: 'Casey', last: 'Lane',
-    email: 'casey.lane@example.com', password: 'secret1', shirt: 'tank', size: 'S', setup: SETUP,
+    email: 'casey.lane@example.com', phone: '303-555-0123', password: 'secret1', shirt: 'tank', size: 'S', setup: SETUP,
   }, extra || {}));
 }
 

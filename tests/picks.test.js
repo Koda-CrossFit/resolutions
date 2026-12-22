@@ -46,7 +46,7 @@ function world(day, settings) {
 }
 
 function register(post, setup, extra) {
-  return post(Object.assign({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Pat', last: 'Picker', email: 'pat@example.com', password: 'secret1', shirt: 'tee', size: 'M', setup }, extra || {}));
+  return post(Object.assign({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Pat', last: 'Picker', email: 'pat@example.com', phone: '303-555-0123', password: 'secret1', shirt: 'tee', size: 'M', setup }, extra || {}));
 }
 
 /** Someone signed up, with their own calls. Each must work; send is the plain reply, for one that may not. */

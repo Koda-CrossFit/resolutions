@@ -44,7 +44,7 @@ function check(name, ok, detail) {
 }
 
 const SETUP = { goal: 'health', track: { nutrition: false, workout: true, sleep: true }, plan: 'recommended', sleepHours: 7, coaches: [] };
-const join = (email, gym, extra) => api(Object.assign({ action: 'register', gym, memberType: 'member', first: email.split('@')[0], last: 'Cli', email, password: 'secret1', shirt: 'tee', size: 'L', setup: SETUP }, extra || {}));
+const join = (email, gym, extra) => api(Object.assign({ action: 'register', gym, memberType: 'member', first: email.split('@')[0], last: 'Cli', email, phone: '303-555-0123', password: 'secret1', shirt: 'tee', size: 'L', setup: SETUP }, extra || {}));
 
 (async () => {
   const made = new Set(fs.existsSync(PREVIEWS) ? fs.readdirSync(PREVIEWS) : []);

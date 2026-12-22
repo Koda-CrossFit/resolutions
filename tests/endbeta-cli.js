@@ -47,7 +47,7 @@ const SETUP = {
   sleepHours: 7,
   coaches: [],
 };
-const join = (email, extra) => api(Object.assign({ action: 'register', gym: 'ironview', memberType: 'member', first: email.split('@')[0], last: 'Tester', email, password: 'secret1', shirt: 'tee', size: 'L', setup: SETUP }, extra || {}));
+const join = (email, extra) => api(Object.assign({ action: 'register', gym: 'ironview', memberType: 'member', first: email.split('@')[0], last: 'Tester', email, phone: '303-555-0123', password: 'secret1', shirt: 'tee', size: 'L', setup: SETUP }, extra || {}));
 const testers = async () => (await rows('Participants')).filter((p) => p.Type === 'Test').map((p) => p.Email).sort().join(',');
 
 (async () => {

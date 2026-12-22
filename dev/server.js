@@ -242,6 +242,7 @@ function addDemo(at) {
     first: 'Jordan',
     last: 'Rivera',
     email: 'demo@koda.test',
+    phone: '303-555-0123',
     password: 'koda2027',
     shirt: 'tee',
     size: 'M',

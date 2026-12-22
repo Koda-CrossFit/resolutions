@@ -39,7 +39,7 @@ function world(settings) {
 
 function signUp(post, first, extra) {
   return post(Object.assign({
-    action: 'register', gym: 'okc', memberType: 'member', first, last: 'Tester', email: first.toLowerCase().replace(/[^a-z0-9]+/g, '') + '@example.com', password: 'secret1',
+    action: 'register', gym: 'okc', memberType: 'member', first, last: 'Tester', email: first.toLowerCase().replace(/[^a-z0-9]+/g, '') + '@example.com', phone: '303-555-0123', password: 'secret1',
     shirt: 'tee', size: 'M', setup: SETUP,
   }, extra || {}));
 }

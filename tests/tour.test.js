@@ -41,7 +41,7 @@ function gymSet(post, gym, column, value) {
 }
 
 function signUp(post, email, extra) {
-  return post(Object.assign({ action: 'register', gym: 'ironview', memberType: 'member', price: 99, first: 'Film', last: 'Star', email: email || TOUR, password: 'secret1', shirt: 'tee', size: 'M', setup: SETUP }, extra || {}));
+  return post(Object.assign({ action: 'register', gym: 'ironview', memberType: 'member', price: 99, first: 'Film', last: 'Star', email: email || TOUR, phone: '303-555-0123', password: 'secret1', shirt: 'tee', size: 'M', setup: SETUP }, extra || {}));
 }
 
 function joined(post, email, extra) {

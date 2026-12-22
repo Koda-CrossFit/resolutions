@@ -81,6 +81,11 @@
  * signed up before it gets RES27_SKILL_DAYS, marked as our guess. That guess has its own flag
  * (pickSkillDays), so a page from before 1.15.0, which can't send skill days, never keeps asking.
  *
+ * Phone numbers (1.18.0, Kevin 12/22/2026: "I'd like to have phone number in the registration for anyone
+ * signing up going forward"): sign-up asks for one and it goes in the Participants Phone column, next to
+ * Email. It's only there: not in the app afterward, the emails or the Log. Everyone from before
+ * has a blank cell.
+ *
  * Data lives in its own spreadsheet, "Koda Resolutions 2027" (id in the script property
  * RES27_SHEET_ID), made by the adminSetup request. Columns are found by header name.
  *
@@ -97,7 +102,7 @@
  * everywhere") bumps Token Version, which ends every older token.
  */
 
-var RES27_VERSION = '1.17.0 (2026-12-15)';
+var RES27_VERSION = '1.18.0 (2026-12-22)';
 var RES27_TZ = 'America/Denver';
 var RES27_SHEET_PROP = 'RES27_SHEET_ID';
 var RES27_SECRET_PROP = 'RES27_SECRET';
@@ -236,17 +241,17 @@ var RES27_TABS = {
     // Payment is PushPress for members and remote people alike.
     // Add-ons (1.10.0): a read-only copy of the person's requests on the Add-on Requests tab, which
     // the app rewrites whenever they change ("Recovery pass ($99); Nutrition coaching ($125)").
-    headers: ['ID', 'Signed Up', 'First Name', 'Last Name', 'Email', 'Type', 'Gym', 'Payment', 'Paid', 'Price', 'Spouse', 'Add-ons', 'Shirt', 'Size', 'Goal',
+    headers: ['ID', 'Signed Up', 'First Name', 'Last Name', 'Email', 'Phone', 'Type', 'Gym', 'Payment', 'Paid', 'Price', 'Spouse', 'Add-ons', 'Shirt', 'Size', 'Goal',
       'Nutrition Plan', 'Plan Details', 'Daily Checklist', 'Coach Ranking', 'Coach', 'Team', 'Status', 'Points', 'Days Logged',
       'Last Seen', 'Welcome Email', 'Daily Email', 'Notes'],
     // A column added to a sheet that already has rows goes at the end, except these, which go next
     // to the column named (where Kevin looks for them).
-    after: { 'Gym': 'Type', 'Daily Email': 'Welcome Email', 'Price': 'Paid', 'Spouse': 'Price', 'Add-ons': 'Spouse' },
+    after: { 'Phone': 'Email', 'Gym': 'Type', 'Daily Email': 'Welcome Email', 'Price': 'Paid', 'Spouse': 'Price', 'Add-ons': 'Spouse' },
     dates: ['Signed Up', 'Last Seen'],
     numbers: ['Days Logged'],
     decimals: ['Points'],
     money: ['Price'],
-    widths: { 'ID': 80, 'First Name': 110, 'Last Name': 120, 'Email': 210, 'Gym': 90, 'Price': 80, 'Spouse': 140, 'Add-ons': 260, 'Daily Checklist': 320, 'Plan Details': 200, 'Coach Ranking': 180, 'Welcome Email': 140, 'Daily Email': 100, 'Notes': 200 },
+    widths: { 'ID': 80, 'First Name': 110, 'Last Name': 120, 'Email': 210, 'Phone': 120, 'Gym': 90, 'Price': 80, 'Spouse': 140, 'Add-ons': 260, 'Daily Checklist': 320, 'Plan Details': 200, 'Coach Ranking': 180, 'Welcome Email': 140, 'Daily Email': 100, 'Notes': 200 },
     hidden: [],
   },
   appdata: {
@@ -664,6 +669,28 @@ function res27CleanEmail_(value) {
   var at = email.indexOf('@');
   if (/^\.|\.\.|\.$/.test(email.slice(0, at))) return '';
   return /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(email.slice(at + 1)) ? email : '';
+}
+
+// Phone numbers (1.18.0). A page loaded before that day's update has no box for one: it still signed
+// people up that day, and from this date (Mountain time) it's asked to reload.
+var RES27_PHONE_SINCE = '2026-12-23';
+var RES27_PHONE_RULE = 'Please check your phone number: 10 digits, starting with the area code. Outside the US, start with + and the country code.';
+
+/**
+ * A phone number as it's kept, "(303) 555-0123", or '' when it isn't one. Typed any usual way, with or
+ * without the 1 in front, and as a phone fills it in (hidden characters, odd spaces and dashes). An
+ * area code and the three digits after it never start with 0 or 1, which catches most slips. From
+ * outside the US and Canada: + and the country code, 8 to 15 digits in all, kept as +447911123456. (A +
+ * in front of a number from around our gyms, without the 1, is a slip: +303 555 0123 isn't Greece's.) The
+ * app has the same cleaner (cleanPhone): change them together (tests/phone.test.js compares the two).
+ */
+function res27CleanPhone_(value) {
+  var text = String(value === null || value === undefined ? '' : value).slice(0, 100).normalize('NFKC').replace(RES27_HIDDEN_CHARS, '').trim();
+  if (text.length > 30 || !/^\+?[0-9\s().\/\u2010-\u2015\u2212-]+$/.test(text)) return '';
+  var digits = text.replace(/[^0-9]/g, '');
+  if (text.charAt(0) === '+' && digits.charAt(0) !== '1' && !/^(?:303|720|405|918)[2-9][0-9]{6}$/.test(digits)) return /^[2-9][0-9]{7,14}$/.test(digits) ? '+' + digits : '';
+  if (digits.length === 11) digits = digits.replace(/^1/, '');
+  return /^[2-9][0-9]{2}[2-9][0-9]{6}$/.test(digits) ? '(' + digits.slice(0, 3) + ') ' + digits.slice(3, 6) + '-' + digits.slice(6) : '';
 }
 
 /**
@@ -3123,6 +3150,11 @@ function res27Register_(d) {
   if (res27NameHasLink_(last)) res27Fail_('Please check your last name: ' + RES27_NAME_RULE, 'name');
   var email = res27CleanEmail_(d.email);
   if (!email) res27Fail_('Please enter a valid email address.');
+  // (1.18.0) Their phone number. Today's page won't go on without one; one from before it sends none
+  // and, once its day is over, shows this on its last step.
+  var phone = res27CleanPhone_(d.phone);
+  if (!phone && d.phone !== undefined) res27Fail_(RES27_PHONE_RULE, 'phone');
+  if (!phone && res27TodayKey_() >= RES27_PHONE_SINCE) res27Fail_('We ask for a phone number now. Reload this page, then tap Create my account again (your answers are saved).', 'old_page');
   var password = String(d.password || '');
   if (password.length < 6) res27Fail_('Your password needs at least 6 characters.');
   if (password.length > 128) res27Fail_('That password is too long.');
@@ -3229,6 +3261,7 @@ function res27Register_(d) {
       'First Name': first,
       'Last Name': last,
       'Email': email,
+      'Phone': phone,
       'Type': rowType,
       'Gym': gym.short,
       'Payment': tour ? '' : payment,

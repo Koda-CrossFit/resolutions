@@ -31,7 +31,7 @@ function world(settings, at) {
 
 function join(post, first, gym, extra) {
   const r = post(Object.assign({
-    action: 'register', gym, memberType: 'member', first, last: 'Gymmer', email: first.toLowerCase() + '@example.com', password: 'secret1',
+    action: 'register', gym, memberType: 'member', first, last: 'Gymmer', email: first.toLowerCase() + '@example.com', phone: '303-555-0123', password: 'secret1',
     shirt: 'tee', size: 'M', setup: SETUP,
   }, extra || {}));
   assert.equal(r.ok, true, r.error);
@@ -218,7 +218,7 @@ test('assets/content.js has the same six gyms as RES27_GYMS (id, name, short, ci
 test('register needs a gym; writes Gym (short name) and Daily Email On; ranks only that gym’s coaches, and skips ranking at a gym with none', () => {
   const { gas, post } = world();
   okcSetUp(gas);
-  const base = { action: 'register', memberType: 'member', first: 'Nia', last: 'Noel', password: 'secret1', shirt: 'tee', size: 'M', setup: Object.assign({}, SETUP, { coaches: ['Blake', 'Kevin', 'Avery'] }) };
+  const base = { action: 'register', memberType: 'member', first: 'Nia', last: 'Noel', phone: '303-555-0123', password: 'secret1', shirt: 'tee', size: 'M', setup: Object.assign({}, SETUP, { coaches: ['Blake', 'Kevin', 'Avery'] }) };
   // (No gym key at all is an old cached page's Iron View sign-up: see the next test.)
   for (const gym of ['', 'nowhere', 'Koda', null]) {
     const r = post(Object.assign({}, base, { email: 'nia@example.com', gym }));
@@ -255,18 +255,18 @@ test('a page cached from before the gyms (no gym in the request at all) signs up
   // still signs up, another gym is asked to wait instead of being stored as Iron View.
   deleteColumn(gas, 'Participants', 'Gym');
   gas.state.cache.clear();
-  const okc = post({ action: 'register', gym: 'okc', memberType: 'member', first: 'New', last: 'Okc', email: 'newokc@example.com', password: 'secret1', shirt: 'tee', size: 'M', setup: SETUP });
+  const okc = post({ action: 'register', gym: 'okc', memberType: 'member', first: 'New', last: 'Okc', email: 'newokc@example.com', phone: '303-555-0123', password: 'secret1', shirt: 'tee', size: 'M', setup: SETUP });
   assert.deepEqual([okc.ok, okc.code, okc.error], [false, 'not_ready', 'We’re still setting up sign-ups for Koda OKC. Please try again in a few minutes.']);
-  assert.equal(post({ action: 'register', gym: 'ironview', memberType: 'member', first: 'New', last: 'Iv', email: 'newiv@example.com', password: 'secret1', shirt: 'tee', size: 'M', setup: SETUP }).ok, true);
+  assert.equal(post({ action: 'register', gym: 'ironview', memberType: 'member', first: 'New', last: 'Iv', email: 'newiv@example.com', phone: '303-555-0123', password: 'secret1', shirt: 'tee', size: 'M', setup: SETUP }).ok, true);
   assert.equal(post({ action: 'adminSetup', key: ADMIN }).ok, true);
-  assert.equal(post({ action: 'register', gym: 'okc', memberType: 'member', first: 'New', last: 'Okc', email: 'newokc@example.com', password: 'secret1', shirt: 'tee', size: 'M', setup: SETUP }).ok, true, 'after setup');
+  assert.equal(post({ action: 'register', gym: 'okc', memberType: 'member', first: 'New', last: 'Okc', email: 'newokc@example.com', phone: '303-555-0123', password: 'secret1', shirt: 'tee', size: 'M', setup: SETUP }).ok, true, 'after setup');
   assert.deepEqual(gas.rows('Participants').map((p) => [p.Email, p.Gym]), [['old@example.com', 'Iron View'], ['newiv@example.com', 'Iron View'], ['newokc@example.com', 'OKC']]);
 });
 
 test('payment is per gym: its own Venmo and Zelle, and a card at every gym (a secure link by email until the gym has a checkout link); never Iron View’s Venmo', () => {
   const { gas, post } = world({ welcome_email: true });
   okcSetUp(gas);
-  const remote = (email, gym, payment) => post({ action: 'register', gym, memberType: 'remote', payment, first: 'Rem', last: 'Ote', email, password: 'secret1', shirt: 'tee', size: 'L', setup: SETUP });
+  const remote = (email, gym, payment) => post({ action: 'register', gym, memberType: 'remote', payment, first: 'Rem', last: 'Ote', email, phone: '303-555-0123', password: 'secret1', shirt: 'tee', size: 'L', setup: SETUP });
   const mailTo = (email) => gas.state.mail.find((m) => m.to === email) || {};
   // Kevin, 11/23/2026: "put a placeholder for the card link, we'll add one later". No gym has a Card
   // URL yet, and every gym offers a card: after Iron View's and OKC's own Venmo and Zelle, and at
@@ -313,7 +313,7 @@ test('payment is per gym: its own Venmo and Zelle, and a card at every gym (a se
   assert.match(mailD, /Your \$99 remote spot:<\/b> pay by card\.<br><a href="https:\/\/pay\.example\.com\/tulsa" style="display:inline-block;background:#02AFAD;color:#000000[^"]*">Pay \$99 by card<\/a><br>Already paid\? You’re all set: we’ll mark it in the app\./);
   assert.ok(!/secure link/.test(mailD), 'with a link, no "we’ll email you a secure link"');
   // Members never pay, at any gym.
-  assert.equal(post({ action: 'register', gym: 'tulsa', memberType: 'member', first: 'Mem', last: 'Ber', email: 'e@example.com', password: 'secret1', shirt: 'tee', size: 'L', setup: SETUP }).ok, true);
+  assert.equal(post({ action: 'register', gym: 'tulsa', memberType: 'member', first: 'Mem', last: 'Ber', email: 'e@example.com', phone: '303-555-0123', password: 'secret1', shirt: 'tee', size: 'L', setup: SETUP }).ok, true);
   const member = gas.rows('Participants').find((r) => r.Email === 'e@example.com');
   assert.deepEqual([member.Payment, member.Paid], ['', 'n/a']);
 });
@@ -540,7 +540,7 @@ test('a plain-text Gyms cell that keeps the apostrophe setup put before @kevin-s
   assert.equal(gas.rows('Gyms')[0].Venmo, "'@kevin-schuetz-5", 'stored the way a plain-text cell may keep it');
   const cfg = post({ action: 'config' }).config;
   assert.deepEqual([cfg.gyms[0].venmo, cfg.venmo], ['@kevin-schuetz-5', '@kevin-schuetz-5']);
-  const r = post({ action: 'register', gym: 'ironview', memberType: 'remote', payment: 'venmo', first: 'Rem', last: 'Ote', email: 'rem@example.com', password: 'secret1', shirt: 'tee', size: 'L', setup: SETUP });
+  const r = post({ action: 'register', gym: 'ironview', memberType: 'remote', payment: 'venmo', first: 'Rem', last: 'Ote', email: 'rem@example.com', phone: '303-555-0123', password: 'secret1', shirt: 'tee', size: 'L', setup: SETUP });
   assert.equal(r.ok, true, r.error);
   assert.match(r.me.payUrl, /recipients=kevin-schuetz-5&amount=99/);
   setGym(gas, 'okc', 'Zelle', "'+1 405 555 0100");

@@ -41,7 +41,7 @@ const SETUP = {
 
 function signUp(post, extra) {
   return post(Object.assign({
-    action: 'register', gym: 'ironview', memberType: 'member', first: 'Kevin', last: 'Beta', email: 'beta@example.com', password: 'secret1',
+    action: 'register', gym: 'ironview', memberType: 'member', first: 'Kevin', last: 'Beta', email: 'beta@example.com', phone: '303-555-0123', password: 'secret1',
     shirt: 'tee', size: 'L', setup: SETUP, beta: true,
   }, extra || {}));
 }

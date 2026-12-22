@@ -63,7 +63,7 @@ function loaded(settings, options) {
 
 function signUp(post, first, extra) {
   return post(Object.assign({
-    action: 'register', gym: 'downtown', memberType: 'member', first, last: 'Adder', email: first.toLowerCase() + '@example.com', password: 'secret1',
+    action: 'register', gym: 'downtown', memberType: 'member', first, last: 'Adder', email: first.toLowerCase() + '@example.com', phone: '303-555-0123', password: 'secret1',
     shirt: 'tee', size: 'M', setup: SETUP,
   }, extra || {}));
 }

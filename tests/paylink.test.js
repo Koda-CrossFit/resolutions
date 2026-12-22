@@ -50,7 +50,7 @@ function downtownPricing(post) {
 function signUp(post, first, extra) {
   return post(Object.assign({
     action: 'register', gym: 'downtown', memberType: 'member', payment: 'pushpress', price: 99, first, last: 'Payer', email: first.toLowerCase() + '@example.com',
-    password: 'secret1', shirt: 'tee', size: 'M', setup: SETUP,
+    phone: '303-555-0123', password: 'secret1', shirt: 'tee', size: 'M', setup: SETUP,
   }, extra || {}));
 }
 

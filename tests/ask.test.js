@@ -29,7 +29,7 @@ function world(settings) {
 
 function join(post, first, extra) {
   const r = post(Object.assign({
-    action: 'register', gym: 'ironview', memberType: 'member', first, last: 'Asker', email: first.toLowerCase() + '@example.com', password: 'secret1',
+    action: 'register', gym: 'ironview', memberType: 'member', first, last: 'Asker', email: first.toLowerCase() + '@example.com', phone: '303-555-0123', password: 'secret1',
     shirt: 'tee', size: 'M', setup: SETUP,
   }, extra || {}));
   assert.equal(r.ok, true, r.error);

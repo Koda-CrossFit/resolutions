@@ -80,7 +80,7 @@ test('typed by hand with a mistake: that team is left out, and the coaches peopl
   typed(gas, 'Kev: Avery B, Drew E\nRiley:  Blake C ,, Casey D\n\n: Emery F\nJamie');
   assert.deepEqual(pub(post).assistants, { Riley: ['Blake C', 'Casey D', 'Emery F'] });
   assert.deepEqual(pub(post).coaches, ['Kevin', 'Riley', 'Jamie', 'Maggie']);
-  const r = post({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Pat', last: 'Picks', email: 'pat@example.com', password: 'secret1', shirt: 'tee', size: 'M', setup: { goal: 'health', track: { workout: true }, coaches: ['Blake C', 'Riley', 'Kevin'] } });
+  const r = post({ action: 'register', gym: 'ironview', memberType: 'member', first: 'Pat', last: 'Picks', email: 'pat@example.com', phone: '303-555-0123', password: 'secret1', shirt: 'tee', size: 'M', setup: { goal: 'health', track: { workout: true }, coaches: ['Blake C', 'Riley', 'Kevin'] } });
   assert.equal(r.ok, true, r.error);
   assert.equal(gas.rows('Participants')[0]['Coach Ranking'], '1. Riley  2. Kevin', 'an assistant can’t be ranked');
 });
