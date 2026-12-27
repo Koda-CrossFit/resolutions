@@ -7197,6 +7197,30 @@ const stayLocal = (route) => {
   await pPeg.waitForSelector('a[href="#/edit/track"]', { timeout: 5000 }).catch(() => {});
   check('Profile: closing a plan preview with the phone’s Back or its Close button stays on the page with the unsaved changes, and Back after that goes to the Profile',
     /is-on/.test(pegOn) && pegSeen.every((x) => !x.open && x.hash === '#/edit/track' && x.sleep === pegOn) && /#\/profile$/.test(pPeg.url()), JSON.stringify({ pegOn, pegSeen, url: pPeg.url() }));
+  // "your coach" reads "a coach at your gym" where none are listed (OKC here): the health line under the habits, and a
+  // skill session's words. Iron View keeps "your coach".
+  const healthAt = {};
+  for (const gym of ['ironview', 'okc']) {
+    await pPeek.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=' + gym + '#/'));
+    await pPeek.waitForSelector('[data-type="member"]');
+    await pPeek.evaluate((d) => localStorage.setItem('res27.draft', JSON.stringify(d)), Object.assign({}, peekDraft, { gym, track: Object.assign({}, peekDraft.track, { finishers: true }) }));
+    await pPeek.goto(BASE + '/?gym=' + gym + '&restored=health#/join/details');
+    await pPeek.waitForSelector('.health-line');
+    healthAt[gym] = await pPeek.textContent('.health-line');
+  }
+  await api({ action: 'register', gym: 'okc', memberType: 'member', first: 'Jo', last: 'Juggler', email: 'jo.juggler@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M', setup: { goal: 'health', track: { nutrition: true, workout: true, skill: true }, skill: 'Juggling', skillDays: [3], plan: 'recommended' } });
+  await get('/dev/time?set=' + encodeURIComponent('2027-01-20T19:00:00-07:00')); // (a Wednesday)
+  await pPeg.goto(asUrl('jo.juggler@example.com', '#/edit/days'));
+  await pPeg.waitForSelector('.health-line');
+  healthAt.signedIn = await pPeg.textContent('.health-line');
+  await pPeg.goto(BASE + '/#/today');
+  await pPeg.waitForSelector('#checklistCard [data-act="wo-open"][data-key="skill"]', { timeout: 15000 });
+  await pPeg.click('#checklistCard [data-act="wo-open"][data-key="skill"]');
+  await pPeg.waitForSelector('.wo-drill');
+  const jugWords = await pPeg.textContent('#checklistCard');
+  await get('/dev/time?set=' + encodeURIComponent('2026-12-28T10:00:00-07:00'));
+  check('a gym with no coaches listed: the health line and a skill session say "a coach at your gym"; Iron View’s says "your coach"',
+    /then your coach for swaps\.$/.test(healthAt.ironview) && [healthAt.okc, healthAt.signedIn].every((t) => /then a coach at your gym for swaps\.$/.test(t)) && /a coach at your gym can send you one/.test(jugWords) && /Ask a coach at your gym in the app/.test(jugWords) && !/your coach/i.test(jugWords), JSON.stringify(healthAt) + jugWords.slice(0, 900));
   await cPeek.close();
   }
 

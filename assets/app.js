@@ -2281,9 +2281,9 @@
         '</section>');
     }
     // (The health line once, under the last of these three cards.)
-    if (t.finishers) parts.push(finisherCard(d) + (t.skill || t.mobility ? '' : healthHtml()));
-    if (t.skill) parts.push(skillCard(d) + (t.mobility ? '' : healthHtml()));
-    if (t.mobility) parts.push(mobilityCard(d) + healthHtml());
+    if (t.finishers) parts.push(finisherCard(d) + (t.skill || t.mobility ? '' : healthHtml(d)));
+    if (t.skill) parts.push(skillCard(d) + (t.mobility ? '' : healthHtml(d)));
+    if (t.mobility) parts.push(mobilityCard(d) + healthHtml(d));
     return (editing ? '' : '<h1>A few details</h1><p class="lead">These fill in your daily checklist.</p>') + parts.join('');
   }
 
@@ -2334,7 +2334,7 @@
     return S.errors[target] ? fieldErr(target) : '<p class="pick-line' + (over ? ' is-over" role="alert' : '') + '">' + esc(text) + '</p>';
   }
   /** Once under the finisher, skill work and mobility cards. */
-  function healthHtml() { return '<p class="health-line">' + icon('info', 'ico-sm') + '<span>' + esc(C.healthLine) + '</span></p>'; }
+  function healthHtml(d) { return '<p class="health-line">' + icon('info', 'ico-sm') + '<span>' + esc(coachWords(C.healthLine, gymInfo(d.gym))) + '</span></p>'; }
   /** The most days or areas one person can pick. */
   function pickMost(target) { return target === 'mobilityAreas' ? AREAS_MAX : Math.max.apply(null, target === 'finisherDays' ? finisherChoices() : target === 'skillDays' ? skillChoices() : mobilityChoices()); }
   /** Whether a group of picks (or their own habits) is at its most, so its "the most" line still holds. */
@@ -3256,11 +3256,11 @@
    */
   function skillHtml(wo, can) {
     var P = S.programs, k = wo.skl, plan = P.skills[k.key] || {}, STEPS = { prep: '1 · Prep', build: '2 · Build', practice: '3 · Practice' };
-    var name = k.key === 'other' ? String(wo.pick.skill || '').trim() || plan.label : plan.label;
+    var name = k.key === 'other' ? String(wo.pick.skill || '').trim() || plan.label : plan.label, g = gymInfo(S.me.person.gym);
     return woNote(P.skillWeeks[k.block] || '') + (k.again ? woSmall(P.skillAgain) : '') + woSmall(P.skillPain) +
       '<section class="wo-area"><h4>' + esc(name) + '</h4><p class="wo-session">' + esc(k.name) + ' · ' + k.min + ' min</p>' + (plan.needs ? woLine('You’ll need:', plan.needs) : '') +
       k.drills.map(function (drill) {
-        return '<div class="wo-drill">' + (STEPS[drill.part] ? '<p class="wo-part">' + STEPS[drill.part] + '</p>' : '') + '<h5>' + esc(drill.name) + '</h5><p class="wo-dose">' + esc(drill.dose) + '</p><p class="wo-line">' + esc(drill.how) + '</p>' +
+        return '<div class="wo-drill">' + (STEPS[drill.part] ? '<p class="wo-part">' + STEPS[drill.part] + '</p>' : '') + '<h5>' + esc(drill.name) + '</h5><p class="wo-dose">' + esc(drill.dose) + '</p><p class="wo-line">' + esc(coachWords(drill.how, g)) + '</p>' +
           (drill.home ? woLine('At home:', drill.home) : '') + (drill.easier ? woLine('Easier:', drill.easier) : '') + (drill.harder ? woLine('Harder:', drill.harder) : '') + woVideos(P.SV, drill.videos) + '</div>';
       }).join('') + '</section>' +
       (can ? woSmall('Doing it on another day? Come back to this day and tap Yes.') : '');
@@ -4475,7 +4475,7 @@
       var fin = d.track.finishers, kinds = [fin && 'finishers', d.track.skill && 'skill work', d.track.mobility && 'mobility'].filter(Boolean);
       body = '<h1>Pick your days</h1><p class="lead">' + (S.edit.from !== 'profile' ? 'You can change them any time on your Profile.'
         : 'Your ' + andList(kinds) + (kinds.length > 1 || fin ? ' show' : ' shows') + ' on your checklist on the days you pick.') + '</p>' +
-        (d.track.finishers ? finisherCard(d) : '') + (d.track.skill ? skillCard(d) : '') + (d.track.mobility ? mobilityCard(d) : '') + healthHtml() + during;
+        (d.track.finishers ? finisherCard(d) : '') + (d.track.skill ? skillCard(d) : '') + (d.track.mobility ? mobilityCard(d) : '') + healthHtml(d) + during;
     } else {
       section = 'track';
       body = stepTrack(d, true) + (needsDetails(d) ? '<div style="height:18px"></div>' + stepDetails(d, true) : '') + during;
