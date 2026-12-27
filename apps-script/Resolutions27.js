@@ -136,6 +136,7 @@ var RES27_EVEN_ANSWER_MS = 2000;
 // (12/27/2026: res27SameSignUp_), for a phone that lost its signal before the answer came back.
 var RES27_REPEAT_MINUTES = 30;
 var RES27_REPEAT_BAD_TRIES = 5; // wrong passwords per account; past them a repeat is "already has an account"
+var RES27_CLOSE_EARLIEST = 60; // registration_close more days than this before Day 1 is a typo (res27CloseDate_)
 var RES27_MAIL_RESERVE = 25; // welcome/notify emails leave this many sends for the other Koda pages
 // Welcome emails per clock hour, whole app (1.12.0), so a script filling in the sign-up can't send
 // thousands of them in Koda's name. A real rush stays under it: 400 to 600 people are expected in
@@ -1580,12 +1581,27 @@ function res27PublicGym_(g) {
 }
 
 /**
+ * registration_close as it's used: { day: 'yyyy-mm-dd' or '', problem: what's wrong with it, '' when nothing is }.
+ * "1/17" typed on the tab in December 2026 is January 2026 to Google Sheets, and would close every gym at once:
+ * a day more than RES27_CLOSE_EARLIEST before Day 1 is taken for that, and closes nothing.
+ */
+function res27CloseDate_(cfg) {
+  if (!String(cfg.registration_close || '').trim()) return { day: '', problem: '' };
+  var day = res27ParseDateKey_(cfg.registration_close);
+  if (!day) return { day: '', problem: 'registration_close isn’t a date like 2027-01-17, so sign-ups won’t close by themselves' };
+  if (res27DiffDays_(day, res27Program_(cfg, null, null).start) > RES27_CLOSE_EARLIEST) {
+    return { day: '', problem: 'registration_close says ' + day + ', long before the challenge starts, so sign-ups won’t close by themselves. Type it with the year, like 2027-01-17' };
+  }
+  return { day: day, problem: '' };
+}
+
+/**
  * Whether anyone can sign up right now, at any gym: registration_open, and not past registration_close
  * (12/27/2026: its whole day counts, on the app's own clock). A date that can't be read closes
- * nothing; the summary's signUps says so.
+ * nothing, and neither does one long before the challenge (res27CloseDate_); the summary's signUps says so.
  */
 function res27SignUpsOpen_(cfg) {
-  var last = res27ParseDateKey_(cfg.registration_close);
+  var last = res27CloseDate_(cfg).day;
   return res27Truthy_(cfg.registration_open) && !(last && res27TodayKey_() > last);
 }
 
@@ -8713,11 +8729,11 @@ function res27AdminSummary_(d) {
       return p.first + ' ' + p.last + ' <' + p.email + '> (' + res27GymDef_(p.gym).short + (p.type === 'Test' ? ', Test' : '') + ')';
     }),
     // (12/27/2026) Whether sign-ups are open right now, and the last day they are (registration_close,
-    // '' when there's none). problem: what's typed there isn't a date, so nothing closes by itself.
+    // '' when there's none). problem: what's typed there isn't a date, or is last year's: nothing closes by itself.
     signUps: {
       openNow: res27SignUpsOpen_(cfg),
-      closeDate: res27ParseDateKey_(cfg.registration_close) || '',
-      problem: String(cfg.registration_close || '').trim() && !res27ParseDateKey_(cfg.registration_close) ? 'registration_close isn’t a date like 2027-01-17, so sign-ups won’t close by themselves' : '',
+      closeDate: res27CloseDate_(cfg).day,
+      problem: res27CloseDate_(cfg).problem,
     },
     // The stored values the beta commands check (dev/live.js beta / end-beta), and the server's date.
     settings: {

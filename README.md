@@ -71,7 +71,8 @@ Changes to Settings and Days show in the app within about a minute.
   up, and one whose signal dropped on the last step just before midnight still gets in. New
   walkthrough accounts (`+tour`) and beta sign-ups stop then too. Blank (as `setup` adds it): they never
   close by themselves. To open them again, clear it or type a later day. `node dev/live.js summary` shows
-  `signUps`: `openNow`, `closeDate`, and a `problem` if what's typed isn't a date (then nothing closes).
+  `signUps`: `openNow`, `closeDate`, and a `problem` if what's typed isn't a date, or is more than 60 days
+  before Day 1 (Sheets reads `1/17` typed in December as last January): then nothing closes.
   A change on the sheet takes up to a minute. **After the deploy:** `setup` adds the setting, then type
   the date.
 - **Change the dates:** `start_date` and `length_days` in Settings. The app counts from them.

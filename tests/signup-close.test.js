@@ -125,3 +125,19 @@ test('something typed there that isn’t a date closes nothing, and the summary 
   assert.deepEqual([s.openNow, s.closeDate], [true, '']);
   assert.match(s.problem, /isn’t a date like 2027-01-17/);
 });
+
+test('a date with last year’s year ("1/17" typed in December) closes nothing, and the summary says so', () => {
+  const { gas, post } = world();
+  gas.setNow('2026-12-28T10:00:00-07:00');
+  for (const typed of ['2026-01-17', new Date('2026-01-17T00:00:00-07:00')]) {
+    setSetting(gas, 'registration_close', typed);
+    assert.equal(isOpen(post), true, String(typed));
+    const s = signUps(post);
+    assert.deepEqual([s.openNow, s.closeDate], [true, '']);
+    assert.match(s.problem, /says 2026-01-17, long before the challenge starts.*Type it with the year, like 2027-01-17/);
+  }
+  assert.equal(signUp(post, 'Ann').ok, true);
+  // Closing early on purpose still works: yesterday's date closes them today.
+  setSetting(gas, 'registration_close', '2026-12-27');
+  assert.deepEqual([isOpen(post), signUps(post)], [false, { openNow: false, closeDate: '2026-12-27', problem: '' }]);
+});
