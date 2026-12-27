@@ -185,6 +185,8 @@ window.RES27_CONTENT = {
 
   plans: [
     { id: 'recommended', label: 'Resolutions Recommended Plan', blurb: 'Our whole-food plan: quality protein, veggies, fruit, smart carbs and healthy fats.', recommended: true, icon: 'plate' },
+    // (Kevin, 12/27/2026) Works as the Recommended plan everywhere, with the person's own line shown beside it.
+    { id: 'modified', label: 'Recommended Plan with specific modifications', blurb: 'The Recommended Plan, with the changes you spell out.', icon: 'plate' },
     { id: 'macros', label: 'Macros', blurb: 'Hit daily protein, carb and fat targets.', icon: 'chart' },
     { id: 'plant', label: 'Plant Based', blurb: 'Our plant-forward version, with its own food guide.', icon: 'leaf' },
     { id: 'whole30', label: 'Whole30', blurb: 'Remove common trigger foods for 30 days, then bring them back one at a time.', icon: 'reset' },

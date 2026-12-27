@@ -122,6 +122,12 @@
     return diffDays(p ? p.start : S.config.startDate || '2027-01-11', p ? p.today : mountainToday()) < 7;
   }
   function planInfo(id) { return C.plans.filter(function (x) { return x.id === id; })[0] || null; }
+  // The Recommended Plan with changes of their own (Kevin, 12/27/2026): the same food guide, and what they
+  // wrote shown wherever the plan is. The server checks the same lengths (RES27_MODS_MIN and _MAX).
+  var MODS_MIN = 3, MODS_MAX = 300;
+  function guideOf(plan) { return plan === 'modified' ? 'recommended' : plan; }
+  function modsText(s) { return s.track && s.track.nutrition && s.plan === 'modified' && s.planOther ? 'Your modifications: ' + s.planOther : ''; }
+  function cleanMods(text) { return String(text || '').replace(/\s+/g, ' ').trim(); }
   function trackInfo(id) { return C.tracking.filter(function (x) { return x.id === id; })[0] || null; }
   /**
    * An address a sign-up can use: the server's rule for new addresses (res27CleanEmail_), so a typo
@@ -822,7 +828,7 @@
       // rest need a Yes or No before Continue. `touched`: the habits they've answered themselves
       // (and otherText: an Other habit they typed or picked).
       goal: '', track: { nutrition: true, workout: true, sleep: true, protein: null, hydration: null, finishers: null, skill: null, mobility: null, recovery: null, other: null }, touched: {},
-      plan: '', planOther: '', macros: { protein: '', carbs: '', fat: '', calories: '', wantHelp: false },
+      plan: '', planOther: '', planMods: '', macros: { protein: '', carbs: '', fat: '', calories: '', wantHelp: false },
       sleepHours: 7, proteinG: '', bodyweight: '', hydrationOz: '', hydrationMode: 'weight',
       // Finishers start on Mon and Wed, skill work on Tue and Fri and mobility on Tue and Thu, with no
       // area picked: that's theirs.
@@ -1241,7 +1247,7 @@
     else window.scrollTo(0, 0);
     // The box to fix gets the cursor, with what's in it selected so typing replaces it. When what's
     // missing isn't a box (a shirt size), none does: a letter would go into First name, out of sight.
-    var focus = fix ? (fix.matches('input') ? fix : null) : app.querySelector('[data-autofocus]');
+    var focus = fix ? (fix.matches('input, textarea') ? fix : null) : app.querySelector('[data-autofocus]');
     if (focus && !('ontouchstart' in window)) {
       focus.focus({ preventScroll: true });
       if (focus === fix) focus.select();
@@ -2226,12 +2232,12 @@
    * up"), from what the Nutrition tab says about it. The words scroll; the two buttons under them stay put.
    */
   function planPreview(id, g) {
-    var info = planInfo(id), guide = C.guides[id];
-    var text = guide ? '<p>' + esc(guide.intro) + '</p>'
+    var info = planInfo(id), food = guideOf(id), guide = C.guides[food];
+    var text = guide ? (id === 'modified' ? '<p><b>You’ll write your own changes when you choose this plan.</b> The rest is the Recommended Plan:</p>' : '') + '<p>' + esc(guide.intro) + '</p>'
       : id === 'other' ? '<p>A plan of your own. You’ll tell us about it in a line.</p>'
       : planBody(id, g).map(function (x) { return '<p>' + x + '</p>'; }).join('');
     return '<div class="plan-sheet-body" tabindex="0" role="region" aria-label="About this plan"><div class="grab"></div><h2 id="planSheetTitle">' + esc(info.label) + '</h2><div class="prose">' + text + '</div>' +
-      (guide ? guideHtml(id, true) : id === 'other' ? '' : avoidHtml()) + '</div>' +
+      (guide ? guideHtml(food, true) : id === 'other' ? '' : avoidHtml()) + '</div>' +
       '<div class="plan-sheet-foot"><button class="btn btn-primary" data-act="plan-choose" data-id="' + id + '">Choose this plan</button><button class="btn btn-secondary" data-act="close-sheet">Close</button></div>';
   }
 
@@ -2245,12 +2251,14 @@
           }).join('') + '</div><label class="check-line" style="margin-top:12px"><input type="checkbox" data-field="macros.wantHelp"' + (d.macros.wantHelp ? ' checked' : '') + '><span>I’d like help setting my macros</span></label>'
         : '';
       var other = d.plan === 'other' ? '<label class="field" style="margin:14px 0 0"><span class="label">Tell us about your plan</span><input class="input' + (S.errors.planOther ? ' is-invalid' : '') + '" data-field="planOther" value="' + esc(d.planOther) + '" placeholder="e.g. Mediterranean, gluten-free, keto">' + fieldErr('planOther') + '</label>' : '';
+      // (Right under its own card: at the end of the list it would be off a phone's screen.)
+      var mods = '<label class="field plan-mods"><span class="label">What are your modifications?</span><textarea class="input ask-box' + (S.errors.planMods ? ' is-invalid' : '') + '" data-field="planMods" rows="3" maxlength="' + MODS_MAX + '" placeholder="Example: I’m keeping Greek yogurt and one coffee creamer a day">' + esc(d.planMods) + '</textarea>' + fieldErr('planMods') + '</label>';
       parts.push('<section class="card detail-card"><h3>' + icon('plate') + 'Your nutrition plan</h3><p class="lead-sm">Choose the plan you’ll follow for all six weeks.</p><div class="option-list">' +
         C.plans.map(function (p) {
           var on = d.plan === p.id;
           return '<div class="plan-pick"><button class="option' + (on ? ' is-on' : '') + '" data-act="plan" data-plan="' + p.id + '" aria-pressed="' + on + '"><span class="o-icon">' + icon(p.icon) + '</span><span class="o-text"><span class="o-title">' + esc(p.label) + (p.recommended ? ' <span class="badge badge-silver">Recommended</span>' : '') + '</span><span class="o-sub">' + esc(p.blurb) + '</span></span><span class="radio"></span></button>' +
             // (Next to the card's own button, not in it: tapping it never picks the plan.)
-            '<button class="btn btn-secondary btn-sm plan-peek" type="button" data-act="plan-preview" data-id="' + p.id + '" aria-haspopup="dialog" aria-label="Preview ' + esc(p.label) + '">Preview</button></div>';
+            '<button class="btn btn-secondary btn-sm plan-peek" type="button" data-act="plan-preview" data-id="' + p.id + '" aria-haspopup="dialog" aria-label="Preview ' + esc(p.label) + '">Preview</button></div>' + (on && p.id === 'modified' ? mods : '');
         }).join('') + '</div>' + fieldErr('plan') + macros + other + '</section>');
     }
     if (t.sleep) {
@@ -2382,6 +2390,7 @@
     if (t.nutrition) {
       s.plan = d.plan;
       if (d.plan === 'other') s.planOther = d.planOther;
+      if (d.plan === 'modified') s.planOther = cleanMods(d.planMods);
       if (d.plan === 'macros') s.macros = { protein: d.macros.protein, carbs: d.macros.carbs, fat: d.macros.fat, calories: d.macros.calories, wantHelp: !!d.macros.wantHelp };
     }
     if (t.sleep) s.sleepHours = sleepValue(d);
@@ -2426,7 +2435,6 @@
     if (t.other) ownList(d.other).forEach(function (o) { out.push(['other', o]); });
     return out;
   }
-  function checklistPreviewText(d) { return checklistPreview(d).map(function (x) { return x[1]; }); }
 
   function stepReview(d) {
     var g = gymInfo(d.gym), offered = payMethods(g), beta = !!betaInfo() || !!d.sawBeta;
@@ -2456,7 +2464,10 @@
       ['Shirt', esc(!d.shirt ? 'Choose your shirt' : shirtName(d.shirt) + ' · ' + (d.size || 'choose your size')), 'about'],
     ].concat(d.memberType === 'remote' ? [['Shirt delivery', esc(Object.keys(deliveryErrors(d)).length ? 'Choose how you want your shirt' : deliveryText(d.delivery, cleanShipping(d).line, g)), 'about']] : [], [
       ['Main focus', esc(goalLabel(d.goal)), 'goal'],
-      ['Checklist', checklistPreviewText(d).map(esc).join('<br>'), 'track'],
+      ['Checklist', checklistPreview(d).map(function (x) {
+        var mods = x[0] === 'nutrition' ? modsText({ track: d.track, plan: d.plan, planOther: cleanMods(d.planMods) }) : '';
+        return esc(x[1]) + (mods ? '<span class="sub">' + esc(mods) + '</span>' : '<br>');
+      }).join('').replace(/<br>$/, ''), 'track'],
     ]);
     // (A gym with no coaches listed skips ranking them.)
     if (g.coaches.length) rows.push(['Coaches', d.coaches.length ? d.coaches.map(function (x, i) { return (i + 1) + '. ' + esc(x); }).join('<br>') : 'No preference', 'coaches']);
@@ -2518,6 +2529,11 @@
       var grams = Number(d.proteinG);
       if (t.nutrition && !d.plan) e.plan = 'Choose your nutrition plan.';
       if (t.nutrition && d.plan === 'other' && !String(d.planOther).trim()) e.planOther = 'Tell us a little about your plan.';
+      if (t.nutrition && d.plan === 'modified') {
+        var mods = cleanMods(d.planMods).length;
+        if (mods < MODS_MIN) e.planMods = 'Tell us your modifications.';
+        else if (mods > MODS_MAX) e.planMods = 'Keep it to ' + MODS_MAX + ' characters or fewer.';
+      }
       if (t.protein && !(grams >= 30 && grams <= 500)) e.proteinG = 'Enter your daily protein goal in grams (30 to 500).';
       if (t.hydration && hydrationOz(d) < 24) e.hydrationOz = d.hydrationMode === 'custom' ? 'Enter your daily goal in ounces.' : 'Enter your bodyweight to set your goal.';
       if (t.skill && !String(d.skill).trim()) e.skill = 'Name the skill you’ll work on.';
@@ -3286,7 +3302,7 @@
     var plan = s.track && s.track.nutrition ? (s.plan === 'other' ? s.planOther : (planInfo(s.plan) || {}).label) : 'Not tracking';
     return '<div class="card"><div class="card-head"><h3>Your challenge</h3><a class="btn-link" style="font-size:13.5px" href="#/profile">Edit</a></div>' +
       '<div class="list-row"><span class="grow"><span class="meta">Main focus</span><span class="title" style="display:block">' + esc(goalLabel(s.goal)) + '</span></span></div>' +
-      '<div class="list-row"><span class="grow"><span class="meta">Nutrition plan</span><span class="title" style="display:block">' + esc(plan || '') + '</span></span></div>' +
+      '<div class="list-row"><span class="grow"><span class="meta">Nutrition plan</span><span class="title" style="display:block">' + esc(plan || '') + '</span>' + (modsText(s) ? '<span class="meta" style="display:block">' + esc(modsText(s)) + '</span>' : '') + '</span></div>' +
       // (A gym that lists no coaches has no coach to wait for: no "Assigned soon", 1.10.0 design review.)
       (p.coach || gymInfo(p.gym).coaches.length ? '<div class="list-row"><span class="grow"><span class="meta">Coach</span><span class="title" style="display:block">' + esc(p.coach || 'Assigned soon') + '</span></span></div>' : '') +
       '<div class="list-row"><span class="grow"><span class="meta">Team</span><span class="title" style="display:block">' + esc(p.team || 'Announced soon') + '</span></span></div></div>' +
@@ -3861,7 +3877,7 @@
 
   function viewNutrition(tab) {
     var s = S.me.person.setup, t = s.track || {};
-    var plan = t.nutrition ? s.plan : 'recommended';
+    var plan = t.nutrition ? s.plan : 'recommended', food = guideOf(plan), mods = modsText(s);
     var tabs = [['mine', 'My plan'], ['recommended', 'Recommended'], ['plant', 'Plant Based'], ['other', 'Other plans'], ['resources', 'More']];
     // The Koda Cookbook is its own page now (11/12); on phones, with no sidebar, this chip is the way in.
     var head = '<h1 class="page-title">Nutrition</h1><p class="page-sub">Your food rules and resources for all six weeks.</p>' +
@@ -3876,8 +3892,8 @@
       var info = planInfo(plan) || {};
       var label = plan === 'other' && s.planOther ? s.planOther : info.label;
       var heroCard = '<section class="card card-pad"><div class="plan-hero"><span class="icon-tile">' + icon(info.icon || 'plate', 'ico-lg') + '</span><span><span class="kicker">' + (t.nutrition ? 'Your plan' : 'You’re not tracking nutrition') + '</span><span style="display:block;font-size:20px;font-weight:800;letter-spacing:-0.015em">' + esc(label) + '</span><span class="muted" style="font-size:14px">' + esc(t.nutrition ? info.blurb : 'Here’s our recommended plan if you want it. You can add nutrition to your checklist on the Profile tab.') + '</span></span></div>' +
-        (plan === 'macros' && s.macros ? macrosLine(s.macros) : '') + '</section>';
-      if (plan === 'recommended' || plan === 'plant') body = heroCard + searchHtml(plan) + guideHtml(plan, true);
+        (plan === 'macros' && s.macros ? macrosLine(s.macros) : '') + (mods ? '<p class="plan-mine">' + esc(mods) + '</p>' : '') + '</section>';
+      if (food === 'recommended' || food === 'plant') body = heroCard + searchHtml(food) + guideHtml(food, true);
       else body = heroCard + '<section class="card card-pad prose" style="margin-top:16px">' + planBody(plan).map(function (x) { return '<p>' + x + '</p>'; }).join('') + '</section>' + avoidHtml() + searchHtml('recommended', true);
     }
     return head + body;
@@ -4162,7 +4178,7 @@
       '<section class="card" style="margin-top:16px"><div class="card-head"><h3>My challenge</h3></div><div style="padding-top:8px">' +
         gymRow +
         row('target', 'Main focus', esc(goalLabel(s.goal)), '#/edit/goal') +
-        row('plate', 'Nutrition plan', esc(plan), '#/edit/track') +
+        row('plate', 'Nutrition plan', esc(plan) + (modsText(s) ? '<span class="meta" style="display:block;font-weight:400">' + esc(modsText(s)) + '</span>' : ''), '#/edit/track') +
         row('check', 'Daily checklist', esc(checklist.join(' · ') || 'Video only'), '#/edit/track') +
         (days ? row('calendar', daysLabel, esc(days), '#/edit/days?from=profile') : '') +
         // (A gym with no coaches listed has no ranking to change.)
@@ -4328,7 +4344,8 @@
     d.track = {};
     C.tracking.forEach(function (x) { d.track[x.id] = !!(s.track && s.track[x.id]); });
     d.plan = s.plan || '';
-    d.planOther = s.planOther || '';
+    d.planOther = s.plan === 'modified' ? '' : s.planOther || '';
+    d.planMods = s.plan === 'modified' ? s.planOther || '' : '';
     if (s.macros) d.macros = { protein: s.macros.protein || '', carbs: s.macros.carbs || '', fat: s.macros.fat || '', calories: s.macros.calories || '', wantHelp: !!s.macros.wantHelp };
     d.sleepHours = Math.max(7, s.sleepHours || 7);
     d.proteinG = s.proteinG || '';

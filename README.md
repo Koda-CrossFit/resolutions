@@ -556,6 +556,28 @@ words in `assets/content.js` and both places follow.
 
 Nothing to do on the sheet.
 
+### The Recommended Plan with their own changes
+
+Kevin, 12/27/2026: 'add an option for "specific modifications to resolutions recommended plan" with a short
+answer box'. It's the second plan on the list, "Recommended Plan with specific modifications" (id `modified`).
+Picking it opens "What are your modifications?" right under it: 3 to 300 characters, needed to go on.
+
+- **On the sheet:** Nutrition Plan has the plan's name and **Plan Details** has their words, the column that
+  already holds Other's and the macro targets. The summary counts it on its own line under `plans`.
+- **Everywhere else it is the Recommended plan:** the same four meals, points, food guide and food search. Their
+  line ("Your modifications: ...") shows on Review, under the habit on the daily checklist, on Nutrition › My
+  plan, on the Profile and beside Today on a computer.
+- They change the words, or the plan, on the Profile tab. Picking another plan drops the words.
+- No email to them names anyone's plan, so none of them has the words either.
+- The lengths are in both files (`RES27_MODS_MIN` and `RES27_MODS_MAX`; `MODS_MIN` and `MODS_MAX`), and
+  `tests/plan-mods.test.js` checks that they and the plans' names agree.
+
+**Deploying it:** the backend, then the page. No new column or setting. The page from before it never offers the
+plan; someone who has it and saves something else from a phone still on that page keeps their words.
+**Rolling back:** move anyone on this plan to Resolutions Recommended Plan first (they can do it on their Profile;
+the summary's `plans` says how many there are). The older page can't draw Nutrition › My plan for them, and the older
+backend turns down their Profile saves until they pick another plan. Then the page, then the backend.
+
 ### Shirt styles
 
 Kevin, 12/15/2026: "add a 3rd apparel option for 'Cropped Muscle Tank'". Sign-up's About you step and

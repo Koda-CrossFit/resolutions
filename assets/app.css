@@ -550,7 +550,7 @@ select.input { height: 48px; padding-right: 8px; }
 .ci.is-done .ci-icon { background: var(--yes); color: var(--on-yes); }
 .ci.is-no .ci-icon { background: var(--bad-bg); color: var(--bad); }
 .ci-label { font-weight: 600; font-size: 15px; line-height: 1.3; }
-.ci-sub { font-size: 13px; color: var(--muted); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; }
+.ci-sub { font-size: 13px; color: var(--muted); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; overflow-wrap: anywhere; }
 .ci.is-bonus .ci-icon { background: var(--silver-sheen); color: var(--on-sheen); border: 1px solid var(--border); }
 .yn { display: inline-flex; gap: 6px; }
 .yn-btn { min-width: 58px; height: 40px; padding: 0 10px; border-radius: 11px; border: 1px solid var(--border-strong); background: var(--surface); font-weight: 700; font-size: 14px; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; gap: 5px; transition: background .15s, color .15s, border-color .15s; }
@@ -706,6 +706,9 @@ select.input { height: 48px; padding-right: 8px; }
   display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; padding: 16px; border-radius: var(--radius-lg);
   background: var(--surface); border: 1.5px solid var(--border); transition: border-color .15s, box-shadow .15s, background .15s;
 }
+.plan-mods { margin: 2px 0 6px; }
+.plan-mods .ask-box { min-height: 92px; }
+.plan-mine { margin: 14px 0 0; padding-top: 14px; border-top: 1px solid var(--border); font-weight: 600; overflow-wrap: anywhere; }
 /* A nutrition plan and its Preview button (12/27/2026), under the plan's words: 76px is the icon's column. */
 .plan-pick { position: relative; }
 .plan-pick .option { padding-bottom: 62px; }
@@ -764,7 +767,7 @@ select.input { height: 48px; padding-right: 8px; }
 .review-row:first-child { border-top: 0; }
 .review-row .k { width: 112px; flex: none; font-size: 13px; color: var(--muted); font-weight: 600; padding-top: 1px; }
 .review-row .v { flex: 1; min-width: 0; font-weight: 600; }
-.review-row .v .sub { display: block; font-weight: 400; color: var(--muted); font-size: 13.5px; }
+.review-row .v .sub { display: block; overflow-wrap: anywhere; font-weight: 400; color: var(--muted); font-size: 13.5px; }
 @media (max-width: 480px) {
   .review-row { flex-wrap: wrap; gap: 2px 12px; }
   .review-row .k { width: 100%; padding: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--subtle); }

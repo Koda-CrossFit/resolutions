@@ -255,7 +255,7 @@ const stayLocal = (route) => {
   const scrollY = await page.evaluate(() => window.scrollY);
   check('a new sign-up step opens at the top', scrollY === 0, 'scrollY=' + scrollY);
   const plans = await page.$$eval('[data-act="plan"]', (els) => els.map((e) => e.dataset.plan));
-  check('Macros is the second nutrition plan', plans[0] === 'recommended' && plans[1] === 'macros', plans.join(','));
+  check('nutrition plans: Recommended, then the one with your own changes (12/27/2026), then Macros', plans[0] === 'recommended' && plans[1] === 'modified' && plans[2] === 'macros', plans.join(','));
   // (1.9.0) Finishers and mobility have days, picked on the week's buttons, and mobility its areas.
   const dayNames = await page.$$eval('#finisherCard .day-btn', (els) => els.map((e) => e.textContent + ':' + e.getAttribute('aria-label')).join(','));
   const startPicks = await picksOn(page);
@@ -7098,11 +7098,11 @@ const stayLocal = (route) => {
   }
   const each = Object.values(seen);
   check('every plan has a Preview button of its own; at 320 px each opens a named dialog with both buttons in view and nothing off the side, and closing it picks nothing and puts the focus back',
-    peekNames && peekIds.length >= 6 && each.every((x) => x.open && x.dialog && x.title && x.buttons === 'Choose this plan:true|Close:true' && x.inside && x.picked === '' && x.wide <= 0 && x.sideways <= 0) &&
+    peekNames && peekIds.length === 7 && each.every((x) => x.open && x.dialog && x.title && x.buttons === 'Choose this plan:true|Close:true' && x.inside && x.picked === '' && x.wide <= 0 && x.sideways <= 0) &&
     peekIds.every((id) => { const a = seen[id].after; return !a.open && a.picked === '' && a.focus === 'plan-preview:' + id; }), JSON.stringify(seen).slice(0, 1500));
   check('the previews say what each plan is: food lists that scroll, the other plans’ own words (no coach of "yours" at a gym with none listed) with what every plan avoids, and one line for Other',
     /Build every meal from the approved list/.test(seen.recommended.text) && /Oatmeal/.test(seen.recommended.text) && /Not approved/.test(seen.recommended.text) && /Avoid on every plan/.test(seen.recommended.text) && seen.recommended.scrolls &&
-    /In moderation/.test(seen.plant.text) && /Same principles, built around plant proteins/.test(seen.plant.text) && /whole30\.com/.test(seen.whole30.text) && /Animal foods only/.test(seen.carnivore.text) &&
+    /^Recommended Plan with specific modifications ?You’ll write your own changes when you choose this plan\./.test(seen.modified.text) && /Oatmeal/.test(seen.modified.text) && /Not approved/.test(seen.modified.text) && /In moderation/.test(seen.plant.text) && /Same principles, built around plant proteins/.test(seen.plant.text) && /whole30\.com/.test(seen.whole30.text) && /Animal foods only/.test(seen.carnivore.text) &&
     /daily protein, carb and fat targets/.test(seen.macros.text) && ['macros', 'whole30', 'carnivore'].every((id) => /No alcohol of any kind/.test(seen[id].text)) && !/your coach/i.test(seen.macros.text + seen.carnivore.text) &&
     seen.other.text === 'OtherA plan of your own. You’ll tell us about it in a line.', JSON.stringify([seen.other.text, seen.macros.text]));
   // The keyboard: Enter opens it, Tab stays in it both ways, Escape closes it, and Choose this plan picks it.
@@ -7147,6 +7147,89 @@ const stayLocal = (route) => {
   check('a second tap never chooses a plan unread or skips a page, and Back closes the preview',
     hasty.open && hasty.picked === 'plant' && !tapped.open && tapped.picked === 'carnivore' && tapped.hash === '#/join/details' && !backed.open, JSON.stringify({ hasty: [hasty.open, hasty.picked], tapped: [tapped.open, tapped.picked, tapped.hash], backed: backed.open }));
   await cPeek.close();
+  }
+
+  // The Recommended Plan with their own changes (Kevin, 12/27/2026: 'add an option for "specific modifications to resolutions
+  // recommended plan" with a short answer box'): chosen with its text on the sign-up, shown back to them, and edited.
+  {
+  const MINE = 'Greek yogurt, and one coffee creamer a day', NEW_MINE = 'Greek yogurt only <b>';
+  const cMod = await phone();
+  const pMod = watch(await cMod.newPage());
+  await pMod.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=okc#/'));
+  await pMod.waitForSelector('[data-type="member"]');
+  await pMod.evaluate(() => localStorage.setItem('res27.draft', JSON.stringify({ gym: 'okc', memberType: 'member', first: 'Mo', last: 'Difier', phone: '(303) 555-0123', email: 'mo.difier@example.com', shirt: 'tee', size: 'M', goal: 'health', plan: '', sleepHours: 7,
+    track: { nutrition: true, workout: true, sleep: true, protein: false, hydration: false, finishers: false, skill: false, mobility: false, recovery: false, other: false }, other: [''], coaches: [] })));
+  await pMod.goto(BASE + '/?gym=okc&restored=mods#/join/details');
+  await pMod.waitForSelector('[data-plan="modified"]');
+  const noBox = (await pMod.$('[data-field="planMods"]')) === null;
+  await pMod.click('[data-act="plan-preview"][data-id="modified"]');
+  await pMod.waitForSelector('.plan-sheet');
+  await settled(pMod);
+  await wait(300);
+  await pMod.click('[data-act="plan-choose"]');
+  await pMod.waitForSelector('[data-field="planMods"]');
+  await settled(pMod);
+  await pMod.click('[data-act="next"]');
+  await wait(300);
+  const modBox = await pMod.evaluate(() => { const b = document.querySelector('[data-field="planMods"]'); return { hash: location.hash, label: b.closest('label').textContent, max: b.maxLength, hint: b.placeholder, bad: b.classList.contains('is-invalid'), under: b.closest('label').previousElementSibling.querySelector('[data-plan]').dataset.plan }; });
+  check('Recommended with modifications: its box comes up right under it once it’s chosen, and it’s needed to go on',
+    noBox && modBox.hash === '#/join/details' && modBox.label === 'What are your modifications?Tell us your modifications.' && modBox.max === 300 && modBox.hint === 'Example: I’m keeping Greek yogurt and one coffee creamer a day' && modBox.bad && modBox.under === 'modified', JSON.stringify(modBox));
+  await pMod.fill('[data-field="planMods"]', MINE);
+  await pMod.screenshot({ path: path.join(OUT, 'plan-mods-signup.png'), fullPage: true });
+  await pMod.reload();
+  await pMod.waitForSelector('[data-field="planMods"]');
+  const modKept = await pMod.inputValue('[data-field="planMods"]');
+  await settled(pMod);
+  await pMod.click('[data-act="next"]');
+  await pMod.waitForFunction(() => !/details/.test(location.hash));
+  for (let i = 0; i < 3 && !/review/.test(pMod.url()); i++) { await settled(pMod); await pMod.click('[data-act="next"]'); await wait(300); }
+  await pMod.waitForSelector('.review-sec');
+  const modReview = await pMod.textContent('.review-sec');
+  await pMod.fill('[data-field="password"]', 'koda2027');
+  await settled(pMod);
+  await pMod.click('[data-act="next"]');
+  await pMod.waitForSelector('#sheet', { timeout: 15000 });
+  await settled(pMod);
+  await pMod.click('[data-act="close-sheet"]');
+  const modCells = async () => { const r = await row('mo.difier@example.com'); return [r['Nutrition Plan'], r['Plan Details']].join('|'); };
+  const modRow = await modCells();
+  check('…the text stays through a reload, is on Review, and is saved in Plan Details',
+    modKept === MINE && modReview.indexOf('Nutrition: Recommended Plan with specific modificationsYour modifications: ' + MINE + 'Daily workout') >= 0 && modRow === 'Recommended Plan with specific modifications|' + MINE, JSON.stringify({ modKept, modReview, modRow }));
+  const planPage = async () => {
+    await pMod.goto(BASE + '/#/nutrition/mine');
+    await pMod.waitForSelector('.plan-hero');
+    return pMod.evaluate(() => ({ mine: (document.querySelector('.plan-mine') || {}).textContent || '', text: document.querySelector('#main').textContent, search: document.querySelector('[data-search]').dataset.search, wide: document.documentElement.scrollWidth - innerWidth }));
+  };
+  const profilePlan = async () => {
+    await pMod.goto(BASE + '/#/profile');
+    await pMod.waitForSelector('a[href="#/edit/track"]');
+    return pMod.evaluate(() => Array.from(document.querySelectorAll('a[href="#/edit/track"]')).map((a) => a.textContent).find((t) => /^Nutrition plan/.test(t)) || '');
+  };
+  const modPlan = await planPage();
+  await pMod.screenshot({ path: path.join(OUT, 'plan-mods-page.png') });
+  const modProfile = await profilePlan();
+  check('My plan shows their line over the Recommended food guide and its search, and the Profile shows it too',
+    modPlan.mine === 'Your modifications: ' + MINE && /Oatmeal/.test(modPlan.text) && /Not approved/.test(modPlan.text) && modPlan.search === 'recommended' && modPlan.wide <= 0 && modProfile === 'Nutrition planRecommended Plan with specific modificationsYour modifications: ' + MINE, JSON.stringify({ mine: modPlan.mine, search: modPlan.search, modProfile }));
+  await pMod.screenshot({ path: path.join(OUT, 'plan-mods-profile.png') });
+  // The Profile: new words (kept as words), then away from it, and back to it (the box starts empty).
+  const saveMods = async (id, words) => {
+    await pMod.goto(BASE + '/#/edit/track');
+    await pMod.waitForSelector('[data-plan="modified"]');
+    if (id) await pMod.click('[data-act="plan"][data-plan="' + id + '"]');
+    const had = await pMod.evaluate(() => (document.querySelector('[data-field="planMods"]') || {}).value);
+    if (words !== undefined) await pMod.fill('[data-field="planMods"]', words);
+    await pMod.click('[data-act="save-edit"]');
+    await pMod.waitForFunction(() => /#\/profile/.test(location.hash), null, { timeout: 15000 });
+    return { had, cells: await modCells() };
+  };
+  const edited = await saveMods('', NEW_MINE);
+  const editedPage = await planPage();
+  const away = await saveMods('recommended');
+  const awayPage = await planPage();
+  const again = await saveMods('modified', 'No dairy at all');
+  check('the Profile edits the text, switches away from it (the text goes) and back to it with new text',
+    edited.had === MINE && edited.cells.endsWith('|' + NEW_MINE) && editedPage.mine === 'Your modifications: ' + NEW_MINE && away.cells === 'Resolutions Recommended Plan|' && awayPage.mine === '' && again.had === '' && again.cells === 'Recommended Plan with specific modifications|No dairy at all', JSON.stringify({ edited, mine: editedPage.mine, away, again }));
+  await cMod.close();
   }
   for (const [col] of ivPricing) await get('/dev/gym?gym=ironview&col=' + encodeURIComponent(col) + '&value=');
   await browser.close();

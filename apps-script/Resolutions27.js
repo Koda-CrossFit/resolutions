@@ -161,12 +161,15 @@ var RES27_ADDON_SENDING_MS = 120000; // a request with no Emailed yet, this new,
 var RES27_GOALS = { performance: 'Performance', muscle: 'Muscle Gain', fatloss: 'Fat Loss', health: 'General Health' };
 var RES27_PLANS = {
   recommended: 'Resolutions Recommended Plan',
+  modified: 'Recommended Plan with specific modifications', // (12/27/2026) works as recommended; their changes are planOther
   plant: 'Plant Based',
   whole30: 'Whole30',
   carnivore: 'Carnivore',
   macros: 'Macros',
   other: 'Other',
 };
+var RES27_MODS_MIN = 3; // characters in "What are your modifications?" (the app's MODS_MIN and MODS_MAX)
+var RES27_MODS_MAX = 300;
 var RES27_TRACK_KEYS = ['nutrition', 'workout', 'sleep', 'protein', 'hydration', 'finishers', 'skill', 'mobility', 'recovery', 'other'];
 var RES27_SHIRTS = { tee: 'T-Shirt', tank: 'Ladies Tank', crop: 'Cropped Muscle Tank' };
 // (1.17.0, Kevin 12/15/2026) The sizes each blank he picked is made in: Comfort Colors 1717 (no XS), Next
@@ -2322,6 +2325,14 @@ function res27CleanSetup_(raw, cfg, gym, old) {
       s.planOther = res27CleanText_(raw.planOther, 120);
       if (!s.planOther) res27Fail_('Tell us a little about the nutrition plan you will follow.');
     }
+    // (Kevin, 12/27/2026) The Recommended Plan with their own changes, kept where Other's words are. A
+    // page from before it, still open on another phone, saves a shirt size without them: they stay.
+    if (s.plan === 'modified') {
+      var mods = raw.planOther === undefined && old.plan === 'modified' ? old.planOther : raw.planOther;
+      s.planOther = res27CleanText_(mods, RES27_MODS_MAX + 1);
+      if (s.planOther.length < RES27_MODS_MIN) res27Fail_('Tell us your modifications to the Recommended Plan.');
+      if (s.planOther.length > RES27_MODS_MAX) res27Fail_('Keep your modifications to ' + RES27_MODS_MAX + ' characters or fewer.');
+    }
     if (s.plan === 'macros') {
       var m = raw.macros || {};
       s.macros = {
@@ -2726,6 +2737,11 @@ function res27PlanLabel_(s) {
   return RES27_PLANS[s.plan] || '';
 }
 
+/** The plan as their checklist shows it: under "Followed my nutrition plan", with their own changes to it. */
+function res27PlanSub_(s) {
+  return s.plan === 'modified' && s.planOther ? 'Recommended Plan. Your modifications: ' + s.planOther : res27PlanLabel_(s);
+}
+
 function res27PlanDetails_(s) {
   if (!s.track || !s.track.nutrition) return '';
   if (s.plan === 'macros' && s.macros) {
@@ -2738,7 +2754,7 @@ function res27PlanDetails_(s) {
     if (m.wantHelp) parts.push('WANTS HELP setting macros');
     return parts.join(' · ') || 'No targets yet';
   }
-  if (s.plan === 'other') return s.planOther || '';
+  if (s.plan === 'other' || s.plan === 'modified') return s.planOther || '';
   return '';
 }
 
@@ -2812,7 +2828,7 @@ function res27Checklist_(person, day) {
     items.push({
       id: 'nutrition',
       label: 'Followed my nutrition plan',
-      sub: res27PlanLabel_(s),
+      sub: res27PlanSub_(s),
       icon: 'plate',
       kind: 'meals',
       units: RES27_MEALS.map(function (m) {
