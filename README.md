@@ -200,6 +200,24 @@ Nobody reads a page and answers it in half a second, so nobody should notice.
 - In `tests/e2e.js` a click or tap on the button waits for it by itself. Before pressing Enter on a
   step, or tapping a spot on the screen, wait as a person would have: `await settled(page)`.
 
+### Lost signal on the last step
+
+A phone that lost its signal just as "Create my account" was sent used to say the sign-up failed, and
+then, on the next try, that the email was taken. Since 12/27/2026 (Kevin) both ends cover it:
+
+- **The page tries again by itself,** up to three more times over about 10 seconds (requests that hang
+  until they time out stop after about a minute). Still nothing: "We couldn't reach the server. Your
+  sign-up may already be saved: tap Try again." Everything they typed stays, and the button says
+  **Try again**. A try that gets through carries on as any sign-up does.
+- **The server takes the same sign-up twice.** The same email and password, for an account made in the
+  last 30 minutes (`RES27_REPEAT_MINUTES`), gets the answer the first one got: signed in, with the
+  welcome. No row is added, nothing on the sheet changes, no email goes out again, and what was saved
+  the first time stands (someone who changed their shirt between tries changes it on the Profile). Any
+  other case is still "That email already has an account. Sign in instead." It can't be used to guess
+  a password: five wrong ones, or an account that's locked, end it for that account.
+- Nothing to do on the sheet. The page from before this change is helped too: tapping Create my account
+  again now signs them in.
+
 ### Six gyms
 
 One site, one sheet, six gyms (Kevin, 11/23/2026). Share each gym's own link: it opens in that

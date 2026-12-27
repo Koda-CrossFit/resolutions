@@ -612,6 +612,7 @@
     resetStage: 'email',
     resetEmail: '',
     emailTaken: false,
+    lostSignUp: '', // the email of a sign-up that was sent and never answered (sendSignUp)
     installEvent: null,
     sheet: null,
     renderedDay: null,
@@ -1636,12 +1637,15 @@
       body = stepAddOns(d);
       nextLabel = pickedAddOns(d).length || offered.some(isIncluded) || !offered.some(function (a) { return a.kind === 'request'; }) ? 'Continue' : 'Skip — no add-ons';
     }
-    else if (step === 'review') { body = stepReview(d); nextLabel = 'Create my account'; S.returnToReview = false; }
+    else if (step === 'review') { body = stepReview(d); nextLabel = lostSignUp(d) ? 'Try again' : 'Create my account'; S.returnToReview = false; }
     // (Plain Continue when it will show the habits first: a new goal changed them, or one needs an answer.)
     if (S.returnToReview && step !== 'review' && !habitsFirst(step, d)) nextLabel = 'Back to review';
     var foot = '<button class="btn btn-primary" data-act="next" data-step="' + step + '"' + (S.busy || (step === 'payment' && !S.configOk) ? ' disabled' : '') + '>' + (S.busy ? '<span class="spinner"></span>' : esc(nextLabel)) + '</button>';
     return flowFrame({ steps: steps, step: step, body: body, foot: foot });
   }
+
+  /** Whether this sign-up was sent and no answer ever came (sendSignUp): it may be saved already. */
+  function lostSignUp(d) { return !!S.lostSignUp && S.lostSignUp === d.email.trim(); }
 
   function fieldErr(name) { return S.errors[name] ? '<span class="error">' + esc(S.errors[name]) + '</span>' : ''; }
 
@@ -2361,6 +2365,24 @@
     go('#/join/' + steps[steps.indexOf(step) + 1]);
   }
 
+  /**
+   * Sends the sign-up, and again on its own when no answer comes back (no signal, a timeout, or a
+   * page that isn't the server's answer): the account may be made already, and since 12/27/2026 the
+   * server answers the same sign-up sent again as it did the first time. Up to SIGNUP_WAITS.length more
+   * tries, none started after SIGNUP_TRY_MS, so a phone whose requests all time out isn't left waiting.
+   */
+  var SIGNUP_WAITS = [1500, 3000, 6000], SIGNUP_TRY_MS = 60000;
+  function sendSignUp(body) {
+    var began = ticks(), tries = 0;
+    var send = function () {
+      return api('register', body).catch(function (e) {
+        if (e.code !== 'network' || tries >= SIGNUP_WAITS.length || ticks() - began > SIGNUP_TRY_MS) throw e;
+        return new Promise(function (done) { setTimeout(done, SIGNUP_WAITS[tries++]); }).then(send);
+      });
+    };
+    return send();
+  }
+
   function submitRegistration() {
     var d = S.draft;
     if (String(S.password).length < 6) { S.formError = 'Please re-enter your password.'; go('#/join/about'); return; }
@@ -2370,7 +2392,7 @@
     // At a gym with a Pay Link everyone pays in its PushPress, members and the beta included (1.10.0):
     // the server wants 'pushpress' there, and refuses it anywhere else (a page from before the change reloads).
     var payment = g.payLink ? 'pushpress' : d.memberType === 'remote' && offered.indexOf(d.payment) >= 0 ? d.payment : '';
-    api('register', {
+    sendSignUp({
       token: '', gym: gymIdOf(d.gym), memberType: d.memberType, payment: payment, first: d.first.trim(), last: d.last.trim(),
       // The price this page showed (12/5/2026): if the gym's changed since, the server says so and
       // they see the new one. And the spouse discount, with the spouse's name.
@@ -2383,6 +2405,7 @@
       addOns: pickedAddOns(d).map(function (a) { return a.key; }),
     }).then(function (r) {
       S.busy = false;
+      S.lostSignUp = '';
       S.token = r.token;
       store.set('res27.token', r.token);
       S.password = '';
@@ -2399,6 +2422,16 @@
     }, function (e) {
       S.busy = false;
       S.formError = e.message;
+      // Still no answer after a few tries (12/27/2026): it may be saved, and sending it again is safe.
+      // Everything they typed stays, the password too, and Review's button says Try again.
+      if (e.code === 'network') {
+        S.lostSignUp = d.email.trim();
+        S.formError = 'We couldn’t reach the server. Your sign-up may already be saved: tap Try again.';
+        if (route().name === 'join') go('#/join/review'); else render();
+        window.scrollTo(0, 0);
+        return;
+      }
+      S.lostSignUp = '';
       if (e.code === 'exists') { S.emailTaken = true; go('#/join/about'); return; }
       // A name the server won't take (1.7.1: it has a web link in it): back to where it's typed, then
       // to Review again. (The About step says so first: only an answer saved before this gets here.)
@@ -4484,7 +4517,8 @@
       // field, whose focusout asked again, round and round while the cursor stayed in it. And
       // "Sign in instead" says it all, so an "Enter a valid email." shown meanwhile (Continue was
       // tapped before this answer came back) goes; the field stays marked.
-      if (r.exists && !S.emailTaken && S.draft.email.trim() === email) {
+      // (Not for a sign-up of their own whose answer never came: Try again signs them in.)
+      if (r.exists && !S.emailTaken && !lostSignUp(S.draft) && S.draft.email.trim() === email) {
         S.emailTaken = true;
         if (S.errors.email) S.errors.email = ' ';
         render();

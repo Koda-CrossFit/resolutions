@@ -6691,6 +6691,59 @@ const stayLocal = (route) => {
     sends.length === 1 && sending.busy && (await signedUp('wes.waits@example.com')) === 1 && sending.welcome.stillOpen && sending.welcome.open && sending.sameSpot && sending.closed, JSON.stringify({ sends: sends.length, sending }));
   await cSend.close();
 
+  // (2) The signal goes just as the sign-up is sent. The first try is saved but its answer is lost, the second gets a page
+  // that isn't an answer, and the third goes through: no failure shown meanwhile, the welcome, one row, one email.
+  const cLost = await phone();
+  const pLost = await cLost.newPage();
+  pLost.on('pageerror', (e) => errors.push(e.message)); // (not its console: a dropped request is logged there)
+  const readyToSend = async (first, email) => {
+    await pLost.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=okc#/'));
+    await pLost.waitForSelector('[data-type="member"]');
+    await pLost.evaluate(([f, e]) => localStorage.setItem('res27.draft', JSON.stringify({
+      gym: 'okc', memberType: 'member', first: f, last: 'Signal', phone: '(303) 555-0123', email: e, shirt: 'tee', size: 'M', goal: 'health', plan: 'recommended', sleepHours: 7,
+      track: { nutrition: true, workout: true, sleep: true, protein: false, hydration: false, finishers: false, skill: false, mobility: false, recovery: false, other: false }, other: [''], coaches: [],
+    })), [first, email]);
+    await pLost.goto(BASE + '/?gym=okc&restored=' + first + '#/join/review');
+    await pLost.waitForSelector('[data-field="password"]');
+    await pLost.fill('[data-field="password"]', 'koda2027');
+  };
+  const welcomes = async (email) => (await get('/dev/emails')).filter((m) => m.to === email).length;
+  const reviewNow = () => pLost.evaluate(() => ({ hash: location.hash, error: (document.querySelector('.form-error') || {}).textContent || '', button: (document.querySelector('[data-act="next"]') || {}).textContent || '', pw: (document.querySelector('[data-field="password"]') || {}).value || '', review: (document.querySelector('.review-sec') || {}).textContent || '', sheet: !!document.getElementById('sheet') }));
+  let tries = 0, dead = false;
+  const badSignal = async (route) => {
+    if (!/"action":"register"/.test(route.request().postData() || '')) return route.fallback();
+    tries += 1;
+    if (dead) return route.abort();
+    if (tries === 1) { await route.fetch(); return route.abort(); }
+    if (tries === 2) return route.fulfill({ status: 502, contentType: 'text/html', body: '<html>Bad gateway</html>' });
+    return route.continue();
+  };
+  await pLost.route('**/api', badSignal);
+  await readyToSend('Lou', 'lou.signal@example.com');
+  await pLost.click('[data-act="next"]');
+  await wait(1000);
+  const meanwhile = await reviewNow();
+  await pLost.waitForSelector('#sheet', { timeout: 20000 }).catch(() => {});
+  const louIn = await pLost.evaluate(() => ({ hash: location.hash, sheet: (document.getElementById('sheet') || {}).textContent || '', token: !!localStorage.getItem('res27.token'), draft: localStorage.getItem('res27.draft') }));
+  check('a sign-up whose answer is lost tries again quietly (nothing says it failed) and carries on: signed in, the welcome, one row, one welcome email',
+    tries === 3 && meanwhile.error === '' && meanwhile.hash === '#/join/review' && louIn.hash === '#/today' && /You’re in, Lou!/.test(louIn.sheet) && /We sent a welcome email/.test(louIn.sheet) && louIn.token && !louIn.draft &&
+    (await signedUp('lou.signal@example.com')) === 1 && (await welcomes('lou.signal@example.com')) === 1, JSON.stringify({ tries, meanwhile, louIn }).slice(0, 700));
+  // No signal at all for a while: it says so in plain words, keeps everything, and Try again finishes it.
+  dead = true; tries = 0;
+  await readyToSend('Nell', 'nell.signal@example.com');
+  await pLost.click('[data-act="next"]');
+  await pLost.waitForSelector('.form-error', { timeout: 30000 }).catch(() => {});
+  const cutOff = Object.assign(await reviewNow(), { tries });
+  await pLost.screenshot({ path: path.join(OUT, 'signup-no-signal.png') });
+  dead = false; tries = 0; // (its first try now is saved with its answer lost, as Lou's was)
+  await pLost.click('[data-act="next"]');
+  await pLost.waitForSelector('#sheet', { timeout: 20000 }).catch(() => {});
+  const nellIn = await reviewNow();
+  check('no signal for four tries: "We couldn’t reach the server…" with everything still there and a Try again button, which signs them up once',
+    cutOff.tries === 4 && cutOff.error === 'We couldn’t reach the server. Your sign-up may already be saved: tap Try again.' && cutOff.button === 'Try again' && cutOff.pw === 'koda2027' && /Nell Signal/.test(cutOff.review) && /nell\.signal@example\.com/.test(cutOff.review) &&
+    nellIn.sheet && nellIn.hash === '#/today' && (await signedUp('nell.signal@example.com')) === 1 && (await welcomes('nell.signal@example.com')) === 1, JSON.stringify({ cutOff, nellIn }).slice(0, 700));
+  await cLost.close();
+
   // The other two-step places had the same weakness. Add-ons: "Request it" opens a question with the focus on Send
   // request, so Enter twice sent the request unread, and a second tap in the same spot cancelled it before it was seen.
   const adaIn = await api({ action: 'register', gym: 'downtown', memberType: 'member', payment: 'pushpress', price: 99, first: 'Ada', last: 'Addon', email: 'ada.addon@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M', setup: GYM_SETUP });

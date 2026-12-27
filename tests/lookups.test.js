@@ -81,7 +81,7 @@ test('a sign-up with a taken email is still turned away when the hint had nothin
   cache.put(EH, String(HINTS), 3700);
   assert.equal(post({ action: 'emailStatus', email: KNOWN }).exists, null);
   const again = post({
-    action: 'register', gym: 'ironview', memberType: 'member', first: 'Casey', last: 'Lane', email: KNOWN, phone: '303-555-0123', password: 'secret1',
+    action: 'register', gym: 'ironview', memberType: 'member', first: 'Casey', last: 'Lane', email: KNOWN, phone: '303-555-0123', password: 'another1',
     shirt: 'tank', size: 'S', setup: { goal: 'health', track: { nutrition: true }, plan: 'recommended' },
   });
   assert.equal(again.code, 'exists');

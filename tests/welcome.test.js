@@ -392,7 +392,7 @@ test('what counts: only sign-ups with an email coming; past the limit notify_ema
   joined(off.post, 'Dan');
   assert.deepEqual([count(off.gas), off.gas.state.mail.length, row(off.gas, 'dan@example.com')['Welcome Email']], [0, 0, 'Off']);
   // A refused sign-up uses none either.
-  assert.equal(signUp(on.post, 'Ann').code, 'exists');
+  assert.equal(signUp(on.post, 'Ann', { password: 'another1' }).code, 'exists');
   assert.equal(count(on.gas), 151);
 });
 

@@ -107,7 +107,7 @@ test('register builds the account, the participant row and a token', () => {
 test('register refuses duplicates, bad input and closed sign-ups', () => {
   const { gas, post } = world();
   assert.equal(register(post).ok, true);
-  const dup = register(post, { email: 'casey.lane@example.com' });
+  const dup = register(post, { email: 'casey.lane@example.com', password: 'another1' });
   assert.equal(dup.ok, false);
   assert.equal(dup.code, 'exists');
   assert.equal(register(post, { email: 'nope' }).ok, false);

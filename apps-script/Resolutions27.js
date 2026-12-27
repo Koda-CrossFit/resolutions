@@ -125,6 +125,10 @@ var RES27_EMAIL_HINTS_PER_HOUR = 120;
 // 11/24/2026): an account's wrong password does a row read and a write that an email with no
 // account doesn't, so without it the time an answer took told them apart. (Both do the hashing.)
 var RES27_EVEN_ANSWER_MS = 2000;
+// A sign-up sent again within this long, with the same password, is answered as the first one was
+// (12/27/2026: res27SameSignUp_), for a phone that lost its signal before the answer came back.
+var RES27_REPEAT_MINUTES = 30;
+var RES27_REPEAT_BAD_TRIES = 5; // wrong passwords per account; past them a repeat is "already has an account"
 var RES27_MAIL_RESERVE = 25; // welcome/notify emails leave this many sends for the other Koda pages
 // Welcome emails per clock hour, whole app (1.12.0), so a script filling in the sign-up can't send
 // thousands of them in Koda's name. A real rush stays under it: 400 to 600 people are expected in
@@ -3107,6 +3111,51 @@ function res27EmailStatus_(d) {
   return { ok: true, valid: valid, exists: !!res27FindRow_('accounts', 'Email', email) };
 }
 
+/**
+ * Whether a sign-up for an email that's signed up already is the same one sent again (Kevin,
+ * 12/27/2026): the same password, for an account made in the last RES27_REPEAT_MINUTES. A phone that
+ * lost its signal on the last step never heard that it worked, and was then told the email is taken.
+ * It can't be used to guess a password: a locked account or a few wrong ones (counted in the cache,
+ * never on the sheet) end it, and the answer to a wrong one is what it always was.
+ */
+function res27SameSignUp_(acct, password) {
+  var now = res27Now_();
+  var made = res27Time_(acct['Created']);
+  if (!made || now - made > RES27_REPEAT_MINUTES * 60000 || res27Time_(acct['Locked Until']) > now) return false;
+  var key = 'res27:again:' + acct['ID'];
+  if (res27Count_(key) >= RES27_REPEAT_BAD_TRIES) return false;
+  if (res27HashPassword_(password, String(acct['Salt']), Number(acct['Rounds']) || RES27_HASH_ROUNDS) === String(acct['Password Hash'])) return true;
+  res27Bump_(key, RES27_REPEAT_MINUTES * 60 + 60);
+  return false;
+}
+
+/**
+ * The answer to a sign-up sent again: signed in, in the shape the first answer had, from what's on
+ * the sheet. Nothing is written and nobody is emailed. picks: the add-ons this request asked for (any
+ * with no row on Add-on Requests is said to be not saved, so they can ask from the Profile).
+ */
+function res27SignedUpAnswer_(id, d, gym, picks, tour) {
+  RES27_REQ_ = {};
+  var person = res27LoadPerson_(id);
+  var account = res27FindRow_('accounts', 'ID', id);
+  var mine = picks.length ? res27PersonRequests_(id, person.email) : [];
+  var requests = [];
+  var notSaved = [];
+  picks.forEach(function (item) {
+    var had = res27OpenRequest_(mine, id + '|' + gym.id + '|' + item.key, person.type === 'Test');
+    if (had) requests.push({ key: item.key, name: item.name, price: item.price, status: tour ? 'sent' : res27RequestStatus_(had['Emailed']) });
+    else notSaved.push(item.key);
+  });
+  return {
+    ok: true,
+    token: res27IssueToken_(id, Number(account && account['Token Version']) || 1),
+    emailed: /^sent$/i.test(person.welcome),
+    me: res27Bootstrap_(person, d.today),
+    addOnRequests: requests,
+    addOnsNotSaved: notSaved,
+  };
+}
+
 function res27Register_(d) {
   var cfg = res27Settings_();
   if (!res27Truthy_(cfg.registration_open)) {
@@ -3224,8 +3273,13 @@ function res27Register_(d) {
     var hash = res27HashPassword_(password, salt, RES27_HASH_ROUNDS);
     var existing = res27FindRow_('accounts', 'Email', email);
     if (existing) {
+      // (Under the lock: a first try that's still being saved is finished before this looks.)
+      var already = res27FindRow_('participants', 'ID', existing['ID']);
+      if (already) {
+        if (/removed/i.test(String(already['Status'])) || !res27SameSignUp_(existing, password)) res27Fail_('That email already has an account. Sign in instead.', 'exists');
+        return res27SignedUpAnswer_(String(existing['ID']), d, gym, picks, tour);
+      }
       // A sign-up that died between its writes left an account with no participant: finish it.
-      if (res27FindRow_('participants', 'ID', existing['ID'])) res27Fail_('That email already has an account. Sign in instead.', 'exists');
       id = String(existing['ID']);
       res27AssertRow_('accounts', existing._row, 'Email', email);
       res27UpdateRow_('accounts', existing._row, {
