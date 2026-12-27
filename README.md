@@ -546,15 +546,21 @@ the sizes each is made in (1.17.0: `RES27_SIZES` in the backend, which the page 
 
 | Style | Blank | Sizes |
 | --- | --- | --- |
-| T-Shirt | Comfort Colors 1717, Ivory | S to 4XL (no XS) |
+| T-Shirt | Comfort Colors 1717, Ivory | S to 2XL (no XS) |
 | Ladies Tank | Next Level 1533, White | XS to 2XL |
 | Cropped Muscle Tank | American Apparel 307GD, Faded Cream | S to 2XL |
-| T-Shirt at a T-Shirts-only gym | its own shirt | XS to 3XL, as before |
+| T-Shirt at a T-Shirts-only gym | its own shirt | XS to 2XL |
 
 The drawings are ours (`SHIRTS` in `assets/app.js`), in the blanks' colors and proportions: S&S
 Activewear's terms don't let its photos be used on our page. Someone who changes gyms keeps a size the
 new gym's shirt isn't made in until they change it: their Profile says so, and the summary's `shirtCheck`
 lists them.
+
+**2XL is the top size at every gym** (Kevin, 12/27/2026: "just offer 2XL"; before that T-Shirts went to 4XL,
+and to 3XL at a T-Shirts-only gym). Nobody had picked a bigger one. If a row ever holds a size that isn't
+offered any more, nothing breaks: the app keeps showing it (and says the shirt doesn't come in it), they can
+change anything else, and `shirtCheck` lists them. A page opened before the change still shows the bigger
+sizes. Picking one is turned down on the last step, and the page comes back with the sizes there are.
 
 ### T-Shirts only
 

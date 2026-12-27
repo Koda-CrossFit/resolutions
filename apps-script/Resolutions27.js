@@ -164,12 +164,13 @@ var RES27_TRACK_KEYS = ['nutrition', 'workout', 'sleep', 'protein', 'hydration',
 var RES27_SHIRTS = { tee: 'T-Shirt', tank: 'Ladies Tank', crop: 'Cropped Muscle Tank' };
 // (1.17.0, Kevin 12/15/2026) The sizes each blank he picked is made in: Comfort Colors 1717 (no XS), Next
 // Level 1533 and American Apparel 307GD. teeOnly: a gym doing T-Shirts only has its own shirt, so its
-// sizes are the ones from before.
+// sizes start at XS. Every style stops at 2XL, at every gym (Kevin 12/27/2026: "just offer 2XL"). A row in
+// a size that isn't here any more keeps it, and the summary's shirtCheck lists it.
 var RES27_SIZES = {
-  tee: ['S', 'M', 'L', 'XL', '2XL', '3XL', '4XL'],
+  tee: ['S', 'M', 'L', 'XL', '2XL'],
   tank: ['XS', 'S', 'M', 'L', 'XL', '2XL'],
   crop: ['S', 'M', 'L', 'XL', '2XL'],
-  teeOnly: ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL']
+  teeOnly: ['XS', 'S', 'M', 'L', 'XL', '2XL']
 };
 // pushpress (1.10.0, Kevin 12/8/2026): the only way to pay at a gym with a Pay Link, members included.
 var RES27_PAYMENTS = { venmo: 'Venmo', zelle: 'Zelle', card: 'Credit Card', pushpress: 'PushPress' };
@@ -8179,8 +8180,8 @@ function res27AdminSummary_(d) {
       return (gym.teeOnly && p.shirt === 'tee' ? gym.short + ' ' : '') + (RES27_SHIRTS[p.shirt] || '?') + ' ' + p.size;
     }),
     // (1.13.0) People at a T-Shirt Only gym who have a tank: they picked it before it was turned on,
-    // or set-gym moved them there. And (1.17.0) anyone in a size their gym's shirt isn't made in, after
-    // a move. Ask them for a size (they can change it on their Profile) before the shirts are ordered.
+    // or set-gym moved them there. And (1.17.0) anyone in a size their gym's shirt isn't made in: after
+    // a move, or one that isn't offered any more (12/27/2026). Ask them for a size (they can change it on their Profile) before the shirts are ordered.
     shirtCheck: people.filter(function (p) {
       var gym = res27Gym_(p.gym);
       return p.shirt && ((gym.teeOnly && p.shirt !== 'tee') || res27SizesFor_(gym, p.shirt).indexOf(p.size) < 0);

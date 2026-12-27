@@ -3371,7 +3371,7 @@ const stayLocal = (route) => {
     for (let i = 0; i < 4 && !(await p.$('.review-sec')); i++) { await p.click('[data-act="next"]'); await wait(250); }
     await p.waitForSelector('.review-sec');
   };
-  const TEE_SIZES = 'XS,S,M,L,XL,2XL,3XL';
+  const TEE_SIZES = 'XS,S,M,L,XL,2XL'; // (2XL is the top size at every gym: Kevin 12/27/2026)
   const STYLES = 'T-Shirt,Ladies Tank,Cropped Muscle Tank';
 
   // (1) Tulsa's link: no tank anywhere, from the landing page to the welcome email.
@@ -3407,7 +3407,7 @@ const stayLocal = (route) => {
   check('changing gyms while signing up: OKC asks for a style; a tank picked there becomes a T-Shirt with no size at Tulsa; back at OKC nothing is picked for them',
     atOkc.styles === STYLES && backTulsa.styles === '' && backTulsa.sizes === TEE_SIZES && backOkc.styles === STYLES, JSON.stringify([atOkc, backTulsa, backOkc]));
   const atTulsa = await toGym('tulsa');
-  await p29.click('[data-size="3XL"]');
+  await p29.click('[data-size="2XL"]');
   await p29.click('[data-act="next"]');
   await goalToReview(p29);
   const teeReview = await p29.textContent('.flow-body');
@@ -3416,7 +3416,7 @@ const stayLocal = (route) => {
   const tia = await row('tia.tee@example.com');
   const tiaMail = (await get('/dev/emails')).filter((m) => m.to === 'tia.tee@example.com');
   check('…and the sign-up saves a T-Shirt in the size picked; Review and the welcome email never say tank',
-    atTulsa.styles === '' && /T-Shirt · 3XL/.test(teeReview) && !/tank/i.test(teeReview) && tia.Gym === 'Tulsa' && tia.Shirt === 'T-Shirt' && tia.Size === '3XL' && tiaMail.length === 1 && !/tank/i.test(JSON.stringify(tiaMail)), JSON.stringify([tia.Gym, tia.Shirt, tia.Size, tiaMail.length]));
+    atTulsa.styles === '' && /T-Shirt · 2XL/.test(teeReview) && !/tank/i.test(teeReview) && tia.Gym === 'Tulsa' && tia.Shirt === 'T-Shirt' && tia.Size === '2XL' && tiaMail.length === 1 && !/tank/i.test(JSON.stringify(tiaMail)), JSON.stringify([tia.Gym, tia.Shirt, tia.Size, tiaMail.length]));
   await c29.close();
 
   // (3) A page opened before the gym went to T-Shirts only: the server says so, and the sign-up goes back
@@ -3579,13 +3579,13 @@ const stayLocal = (route) => {
     await pS.setViewportSize({ width: 390, height: 844 });
     check('picking a style brings its sizes up above the Continue bar on a computer too, and the keyboard stays on the style or size it picked',
       wideTank.sizes && wideTank.card && wideTank.y > 0 && wideTank.focus === 'tank' && wideSize.focus === 'XS' && wideSize.sizes, JSON.stringify([wideTank, wideSize]));
-    const cropXl = await tap(pS, 'crop', 'XL'), teeKept = await tap(pS, 'tee'), tee3 = await tap(pS, 'tee', '3XL'), tankNone = await tap(pS, 'tank'), tankXs = await tap(pS, 'tank', 'XS'), cropNone = await tap(pS, 'crop');
+    const cropXl = await tap(pS, 'crop', 'XL'), teeKept = await tap(pS, 'tee'), tee2 = await tap(pS, 'tee', '2XL'), tankNone = await tap(pS, 'tank'), tankXs = await tap(pS, 'tank', 'XS'), cropNone = await tap(pS, 'crop');
     await pS.click('[data-act="next"]');
     await wait(250);
     const noSize = await shirtOn(pS);
     check('each style lists the sizes its blank is made in, in view above Continue; a size carries over only where it’s made',
-      crop.label === 'Cropped Muscle Tank size' && crop.sizes === 'S,M,L,XL,2XL' && inView && cropXl.sizes === 'S,M,L,XL*,2XL' && teeKept.label === 'T-Shirt size' && teeKept.sizes === 'S,M,L,XL*,2XL,3XL,4XL' && /3XL\*/.test(tee3.sizes) &&
-      tankNone.label === 'Ladies Tank size' && tankNone.sizes === 'XS,S,M,L,XL,2XL' && /^XS\*/.test(tankXs.sizes) && cropNone.sizes === 'S,M,L,XL,2XL' && cropNone.styles === 'T-Shirt,Ladies Tank,Cropped Muscle Tank*' && noSize.error === 'Choose your size.', JSON.stringify([crop, inView, cropXl, teeKept, tee3, tankNone, tankXs, cropNone, noSize.error]));
+      crop.label === 'Cropped Muscle Tank size' && crop.sizes === 'S,M,L,XL,2XL' && inView && cropXl.sizes === 'S,M,L,XL*,2XL' && teeKept.label === 'T-Shirt size' && teeKept.sizes === 'S,M,L,XL*,2XL' && /2XL\*/.test(tee2.sizes) &&
+      tankNone.label === 'Ladies Tank size' && tankNone.sizes === 'XS,S,M,L,XL,2XL*' && /^XS\*/.test(tankXs.sizes) && cropNone.sizes === 'S,M,L,XL,2XL' && cropNone.styles === 'T-Shirt,Ladies Tank,Cropped Muscle Tank*' && noSize.error === 'Choose your size.', JSON.stringify([crop, inView, cropXl, teeKept, tee2, tankNone, tankXs, cropNone, noSize.error]));
     await pS.click('[data-size="M"]');
     await pS.click('[data-act="next"]');
     await goalToReview(pS);
@@ -3605,12 +3605,12 @@ const stayLocal = (route) => {
     const cassSwap = await pS.textContent('.gym-shirt');
     check('the Cropped Muscle Tank through Review to the sheet, and on the Profile: its row, the pictures with it picked, and the swap a T-Shirts-only gym asks for',
       /Cropped Muscle Tank · M/.test(cropReview) && cass.Shirt === 'Cropped Muscle Tank' && cass.Size === 'M' && /Cropped Muscle Tank · M/.test(cassRow) && cassEdit.styles === 'T-Shirt,Ladies Tank,Cropped Muscle Tank*' && cassEdit.sizes === 'S,M*,L,XL,2XL' && cassPics.n === 3 && cassPics.drawn && !cassPics.cut &&
-      /Koda Tulsa is doing T-Shirts only, so choose a size to swap your Cropped Muscle Tank for\./.test(cassSwap) && /T-Shirt sizeXSSMLXL2XL3XL/.test(cassSwap), JSON.stringify([cass.Shirt, cass.Size, cassRow, cassEdit, cassPics, cassSwap]));
+      /Koda Tulsa is doing T-Shirts only, so choose a size to swap your Cropped Muscle Tank for\./.test(cassSwap) && /T-Shirt sizeXSSMLXL2XL$/.test(cassSwap), JSON.stringify([cass.Shirt, cass.Size, cassRow, cassEdit, cassPics, cassSwap]));
     await cS.close();
     await get('/dev/cell?email=cass.crop%40example.com&col=Status&value=Removed'); // (the counts below start at none)
 
     // A move to a gym whose shirt isn't made in their size: their Profile says so, and the shirt page too.
-    const mo = await api({ action: 'register', gym: 'okc', memberType: 'member', first: 'Mo', last: 'Moved', email: 'mo.moved@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: '4XL',
+    const mo = await api({ action: 'register', gym: 'tulsa', memberType: 'member', first: 'Mo', last: 'Moved', email: 'mo.moved@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'XS',
       setup: { goal: 'health', track: { nutrition: true, workout: true, sleep: true }, plan: 'recommended', sleepHours: 7, coaches: [] } });
     if (!mo.ok) throw new Error('mo.moved: ' + mo.error);
     const cM = await phone();
@@ -3624,14 +3624,18 @@ const stayLocal = (route) => {
       return [line, await pM.textContent('.flow-body .lead')];
     };
     const atHome = await shirtPages();
-    const moved = await api({ action: 'setup', token: mo.token, gym: 'tulsa' });
+    const moved = await api({ action: 'setup', token: mo.token, gym: 'okc' });
     const atNew = await shirtPages();
-    await pM.click('[data-size="3XL"]');
+    // …and the same for a size that isn't offered any more (12/27/2026: 2XL is the top one).
+    await get('/dev/cell?email=mo.moved%40example.com&col=Size&value=4XL');
+    const tooBig = await shirtPages();
+    await pM.click('[data-size="2XL"]');
     await pM.click('[data-act="save-edit"]');
     await pM.waitForSelector('a[href="#/edit/shirt"]');
     const moFixed = await pM.textContent('a[href="#/edit/shirt"]');
-    check('a gym change to one whose shirt isn’t made in their size: the Profile and the shirt page say so until they pick another',
-      moved.ok && atHome.join(' / ') === 'ShirtT-Shirt · 4XL / Change your style or size.' && atNew.join(' / ') === 'ShirtT-Shirt · 4XLKoda Tulsa’s T-Shirt doesn’t come in 4XL. Tap to choose your size. / Koda Tulsa’s T-Shirt doesn’t come in 4XL. Choose another size.' && moFixed === 'ShirtT-Shirt · 3XL', JSON.stringify([moved.error, atHome, atNew, moFixed]));
+    check('a gym change to one whose shirt isn’t made in their size, or a size that isn’t offered any more: the Profile and the shirt page say so until they pick another',
+      moved.ok && atHome.join(' / ') === 'ShirtT-Shirt · XS / Change your size.' && atNew.join(' / ') === 'ShirtT-Shirt · XSKoda OKC’s T-Shirt doesn’t come in XS. Tap to choose your size. / Koda OKC’s T-Shirt doesn’t come in XS. Choose another size or style.' &&
+      tooBig.join(' / ') === 'ShirtT-Shirt · 4XLKoda OKC’s T-Shirt doesn’t come in 4XL. Tap to choose your size. / Koda OKC’s T-Shirt doesn’t come in 4XL. Choose another size or style.' && moFixed === 'ShirtT-Shirt · 2XL', JSON.stringify([moved.error, atHome, atNew, tooBig, moFixed]));
     await cM.close();
     await get('/dev/cell?email=mo.moved%40example.com&col=Status&value=Removed');
 
@@ -3672,7 +3676,7 @@ const stayLocal = (route) => {
     const xsBack = await shirtOn(pO), xsText = await pO.evaluate(() => document.querySelector('.flow-body').innerText);
     check('an XS T-Shirt from before: today’s page asks for a size on Review; an older backend’s sizes show no third style, and the server sends the person back to pick from the fresh ones',
       /T-Shirt · choose your size/.test(xsReview) && oldPage.styles === 'T-Shirt*,Ladies Tank' && /^XS\*/.test(oldPage.sizes) && /T-Shirt · XS/.test(oldReview) &&
-      /Choose your T-Shirt size: S, M, L, XL, 2XL, 3XL, 4XL\. Then tap Back to review\./.test(xsText) && xsBack.styles === 'T-Shirt*,Ladies Tank,Cropped Muscle Tank' && xsBack.sizes === 'S,M,L,XL,2XL,3XL,4XL' && !(await row('xan.small@example.com')).Email, JSON.stringify([oldPage, xsBack, xsText.slice(-260)]));
+      /Choose your T-Shirt size: S, M, L, XL, 2XL\. Then tap Back to review\./.test(xsText) && xsBack.styles === 'T-Shirt*,Ladies Tank,Cropped Muscle Tank' && xsBack.sizes === 'S,M,L,XL,2XL' && !(await row('xan.small@example.com')).Email, JSON.stringify([oldPage, xsBack, xsText.slice(-260)]));
     // A Cropped Muscle Tank saved on this phone, and a backend put back to one without it: it asks again.
     oldSizes = true;
     oldPick = Object.assign({}, oldPick, { shirt: 'crop', size: 'M' });
@@ -5294,7 +5298,7 @@ const stayLocal = (route) => {
   const MOST3 = '!That’s 3 days, the most. Tap one off to pick another.';
   check('fresh data on an edit page nobody has changed yet keeps what it was saying: the days page’s "the most" line after a 4th day was tapped (in the warning color), and the shirt page’s "Choose your size." from Save',
     tea.ok && keptOn.most.fin === '1,3,5' && keptOn.most.finLines.join('|') === MOST3 && keptOn.mostDrawn && keptOn.mostWoke.fin === '1,3,5' && keptOn.mostWoke.finLines.join('|') === MOST3 &&
-    keptOn.saved.error === 'Choose your size.' && keptOn.errDrawn && keptOn.errWoke.error === 'Choose your size.' && keptOn.errWoke.sizes === 'XS,S,M,L,XL,2XL,3XL' && myaSetup.finisherDays.join() === '1,3,5',
+    keptOn.saved.error === 'Choose your size.' && keptOn.errDrawn && keptOn.errWoke.error === 'Choose your size.' && keptOn.errWoke.sizes === 'XS,S,M,L,XL,2XL' && myaSetup.finisherDays.join() === '1,3,5',
     JSON.stringify([keptOn, tea.error, myaSetup.finisherDays]));
   await c59.close();
   // (Sixth review 12/11/2026) …but only while it still holds for the fresh data: "the most" line goes when another phone saved
@@ -5340,7 +5344,7 @@ const stayLocal = (route) => {
   check('…only while it still holds: "the most" line goes when another phone saved fewer days meanwhile (2, room again), and stays, in the warning color, when it saved 3 others; Save’s "Choose your size." goes once another phone saved a size (the fresh page shows it)',
     stillSo.fewer.tapped.fin === '1,3,5' && stillSo.fewer.tapped.finLines.join('|') === MOST3 && stillSo.fewer.drawn && stillSo.fewer.woke.fin === '1,3' && stillSo.fewer.woke.finLines.join('|') === PLAIN &&
     stillSo.three.tapped.finLines.join('|') === MOST3 && stillSo.three.drawn && stillSo.three.woke.fin === '2,4,6' && stillSo.three.woke.finLines.join('|') === MOST3 &&
-    tia.ok && stillSo.saved.error === 'Choose your size.' && stillSo.other && stillSo.drawn && stillSo.woke.error === '' && stillSo.woke.sizes === 'XS,S,M,L*,XL,2XL,3XL', JSON.stringify([stillSo, tia.error]));
+    tia.ok && stillSo.saved.error === 'Choose your size.' && stillSo.other && stillSo.drawn && stillSo.woke.error === '' && stillSo.woke.sizes === 'XS,S,M,L*,XL,2XL', JSON.stringify([stillSo, tia.error]));
   await c62.close();
 
   // (Fifth review 12/11/2026) The page that waited for "Keep these" opens as a new page once it's in, or refused, as one that

@@ -18,10 +18,10 @@ const ADMIN = 'test-admin-key-123';
 const DAYS = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'content', 'days-2027.json'), 'utf8'));
 const SETUP = { goal: 'health', track: { workout: true }, coaches: [] };
 const SIZES = {
-  tee: ['S', 'M', 'L', 'XL', '2XL', '3XL', '4XL'], // Comfort Colors 1717: no XS
+  tee: ['S', 'M', 'L', 'XL', '2XL'], // Comfort Colors 1717: no XS. (2XL is the top size at every gym: Kevin 12/27/2026.)
   tank: ['XS', 'S', 'M', 'L', 'XL', '2XL'], // Next Level 1533
   crop: ['S', 'M', 'L', 'XL', '2XL'], // American Apparel 307GD
-  teeOnly: ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'], // a T-Shirts-only gym's own shirt
+  teeOnly: ['XS', 'S', 'M', 'L', 'XL', '2XL'], // a T-Shirts-only gym's own shirt
 };
 
 /** Tulsa and Native do T-Shirts only, as on the live sheet. */
@@ -77,12 +77,13 @@ test('each style only in the sizes its blank is made in, and a T-Shirts-only gym
     for (const shirt of ['tee', 'tank', 'crop']) assert.deepEqual(taken(gym, shirt), SIZES[shirt], gym + ' ' + shirt);
   }
   for (const gym of ['tulsa', 'native']) assert.deepEqual(taken(gym, 'tee'), SIZES.teeOnly, gym);
-  assert.equal(signUp(post, 'Xena', 'ironview', 'tee', 'XS').error, 'Choose your T-Shirt size: S, M, L, XL, 2XL, 3XL, 4XL.');
+  assert.equal(signUp(post, 'Xena', 'ironview', 'tee', 'XS').error, 'Choose your T-Shirt size: S, M, L, XL, 2XL.');
   const cara = joined(post, 'Cara', 'ironview', 'tank', 'XS');
   const change = (shirt, size) => post({ action: 'setup', token: cara.token, shirt, size });
   assert.deepEqual([change('crop', 'XS').code, change('crop', '3XL').code, change('tee', 'XS').code, change('tank', '').code], ['size', 'size', 'size', 'size']);
   assert.deepEqual(worn(gas, 'cara@example.com'), ['Iron View', 'Ladies Tank', 'XS'], 'nothing changed');
-  assert.equal(change('tee', '4XL').ok, true);
+  assert.equal(change('tee', '3XL').code, 'size');
+  assert.equal(change('tee', '2XL').ok, true);
 });
 
 test('a size from the gym before that the new gym’s shirt isn’t made in never blocks another change; the summary lists it until it’s changed', () => {
@@ -96,10 +97,27 @@ test('a size from the gym before that the new gym’s shirt isn’t made in neve
   assert.equal(post({ action: 'setup', token: tia.token, setup: Object.assign({}, SETUP, { goal: 'muscle' }), shirt: 'tee', size: 'XS' }).ok, true);
   assert.equal(post({ action: 'setup', token: tia.token, shirt: 'tee', size: 'S' }).ok, true);
   assert.deepEqual([worn(gas, 'tia@example.com'), summary(post).shirtCheck], [['Iron View', 'T-Shirt', 'S'], []]);
-  // The other way: a 4XL from Iron View at Tulsa.
-  const ben = joined(post, 'Ben', 'ironview', 'tee', '4XL');
-  assert.equal(post({ action: 'setup', token: ben.token, gym: 'tulsa' }).ok, true);
-  assert.deepEqual(summary(post).shirtCheck, ['Ben Style <ben@example.com> · Tulsa: T-Shirt 4XL']);
+});
+
+test('a row in a size that isn’t offered any more (a 4XL from before 12/27/2026) breaks nothing: the app shows it, anything else can change, and the summary lists it until it’s changed', () => {
+  const { gas, post } = world();
+  const ben = joined(post, 'Ben', 'ironview', 'tee', 'XL');
+  const tom = joined(post, 'Tom', 'tulsa', 'tee', 'XL');
+  const sheet = gas.sheet('Participants');
+  const head = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(String);
+  const big = (email, size) => sheet.getRange(row(gas, email)._row, head.indexOf('Size') + 1).setValue(size);
+  big('ben@example.com', '4XL');
+  big('tom@example.com', '3XL');
+  for (const [who, size, email] of [[ben, '4XL', 'ben@example.com'], [tom, '3XL', 'tom@example.com']]) {
+    assert.deepEqual([post({ action: 'me', token: who.token }).me.person.size, post({ action: 'login', email, password: 'secret1' }).me.person.size], [size, size]);
+    assert.equal(post({ action: 'setup', token: who.token, setup: Object.assign({}, SETUP, { goal: 'muscle' }) }).ok, true);
+    assert.equal(post({ action: 'setup', token: who.token, setup: SETUP, shirt: 'tee', size }).ok, true, 'a page that sends the shirt along with everything');
+  }
+  assert.deepEqual(summary(post).shirtCheck, ['Ben Style <ben@example.com> · Iron View: T-Shirt 4XL', 'Tom Style <tom@example.com> · Tulsa: T-Shirt 3XL']);
+  assert.deepEqual([summary(post).shirts['T-Shirt 4XL'], summary(post).shirts['Tulsa T-Shirt 3XL']], [1, 1]);
+  assert.equal(post({ action: 'setup', token: ben.token, gym: 'okc' }).ok, true, 'a gym change goes through too');
+  assert.equal(post({ action: 'setup', token: ben.token, shirt: 'tee', size: '2XL' }).ok, true);
+  assert.deepEqual(summary(post).shirtCheck, ['Tom Style <tom@example.com> · Tulsa: T-Shirt 3XL']);
 });
 
 test('where a gym does T-Shirts only, the Cropped Muscle Tank is turned down like the Ladies Tank: sign-up, Profile, a move there and set-gym', () => {

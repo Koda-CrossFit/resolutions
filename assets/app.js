@@ -629,7 +629,8 @@
   function shirtName(id) { return (SHIRTS[id] || SHIRTS.tee).name; }
   /**
    * What's off about someone's shirt at their gym, '' when nothing is: a tank from before it went to
-   * T-Shirts only (1.8.0), or a size its shirt isn't made in, after they changed gyms (1.12.0).
+   * T-Shirts only (1.8.0), or a size its shirt isn't made in, after they changed gyms (1.12.0) or once
+   * that size isn't offered any more (12/27/2026).
    */
   function shirtNote(p, g) {
     if (g.teeOnly && isTank(p.shirt)) return g.name + ' is doing T-Shirts only.';
@@ -654,7 +655,7 @@
     programName: 'Koda Resolutions 2027', startDate: '2027-01-11', endDate: '2027-02-21', lengthDays: 42, registrationOpen: true,
     remotePrice: 99, venmo: '@kevin-schuetz-5', venmoUrl: 'https://venmo.com/u/kevin-schuetz-5', zelle: 'kodaironview@gmail.com', cardUrl: '',
     coaches: ['Kevin', 'Riley', 'Jamie', 'Maggie'], contactEmail: 'kodaironview@gmail.com', siteUrl: '', cookbookUrl: '',
-    sizes: { tee: ['S', 'M', 'L', 'XL', '2XL', '3XL', '4XL'], tank: ['XS', 'S', 'M', 'L', 'XL', '2XL'], crop: ['S', 'M', 'L', 'XL', '2XL'], teeOnly: ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'] }, sleepChoices: [7, 7.5, 8, 8.5, 9], finisherChoices: [1, 2, 3], mobilityChoices: [2, 3], skillChoices: [1, 2],
+    sizes: { tee: ['S', 'M', 'L', 'XL', '2XL'], tank: ['XS', 'S', 'M', 'L', 'XL', '2XL'], crop: ['S', 'M', 'L', 'XL', '2XL'], teeOnly: ['XS', 'S', 'M', 'L', 'XL', '2XL'] }, sleepChoices: [7, 7.5, 8, 8.5, 9], finisherChoices: [1, 2, 3], mobilityChoices: [2, 3], skillChoices: [1, 2],
     beta: null,
   };
 
