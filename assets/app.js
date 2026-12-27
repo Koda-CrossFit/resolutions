@@ -2047,12 +2047,12 @@
     var g = gymInfo(d.gym), box = function (f, label, more, cls) {
       return '<label class="field' + (cls || '') + '"><span class="label">' + label + '</span><input class="input' + (S.errors[f] ? ' is-invalid' : '') + '" data-field="' + f + '" value="' + esc(d[f]) + '" ' + more + '>' + fieldErr(f) + '</label>';
     };
-    var pick = function (id, ic, title) {
+    var pick = function (id, ic, title, sub) {
       var on = d.delivery === id;
-      return '<button class="option' + (on ? ' is-on' : '') + '" data-act="delivery" data-val="' + id + '" aria-pressed="' + on + '"><span class="o-icon">' + icon(ic) + '</span><span class="o-text"><span class="o-title">' + esc(title) + '</span></span><span class="radio"></span></button>';
+      return '<button class="option' + (on ? ' is-on' : '') + '" data-act="delivery" data-val="' + id + '" aria-pressed="' + on + '"><span class="o-icon">' + icon(ic) + '</span><span class="o-text"><span class="o-title">' + esc(title) + '</span>' + (sub ? '<span class="o-sub">' + esc(sub) + '</span>' : '') + '</span><span class="radio"></span></button>';
     };
     return '<div class="field delivery">' + (noLabel ? '' : '<span class="label">How do you want your shirt?</span>') +
-      '<div class="option-list" role="group" aria-label="How do you want your shirt?">' + pick('pickup', 'shirt', 'Pick up at ' + g.name) + pick('ship', 'home', 'Ship it to me') + pick('abroad', 'globe', 'I’m outside the US') + '</div>' + fieldErr('delivery') +
+      '<div class="option-list" role="group" aria-label="How do you want your shirt?">' + pick('pickup', 'shirt', 'Pick up at ' + g.name) + pick('ship', 'home', 'Ship it to me', 'Free to a US address') + pick('abroad', 'globe', 'I’m outside the US') + '</div>' + fieldErr('delivery') +
       (d.delivery === 'ship' ? '<div class="pay-detail ship-to">' +
         box('street', 'Street address', 'autocomplete="shipping address-line1" autocapitalize="words" maxlength="120"') +
         box('apt', 'Apt or unit (optional)', 'autocomplete="shipping address-line2" maxlength="60"') +
@@ -2060,7 +2060,7 @@
         '<div class="row-2"><label class="field"><span class="label">State</span><select class="input' + (S.errors.state ? ' is-invalid' : '') + '" data-field="state" autocomplete="shipping address-level1"><option value="">Choose</option>' +
           STATES.map(function (s) { return '<option' + (d.state === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>' + fieldErr('state') + '</label>' +
           box('zip', 'ZIP code', 'inputmode="text" autocomplete="shipping postal-code" maxlength="12"') + '</div>' +
-        '<p class="muted ship-free">Shipping to a US address is free.</p></div>'
+        '</div>'
       : d.delivery === 'abroad' ? '<div class="note ship-abroad">' + icon('mail', 'ico-sm') + ' Email <a href="mailto:' + esc(g.contactEmail) + '">' + esc(g.contactEmail) + '</a> and we’ll go over your options.</div>' : '') + '</div>';
   }
   /** That choice in words, for Review and the Profile ('' when there's none yet). */

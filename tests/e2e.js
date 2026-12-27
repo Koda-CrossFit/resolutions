@@ -6973,7 +6973,7 @@ const stayLocal = (route) => {
   await pShip.waitForSelector('[data-act="delivery"]');
   const shipAsked = await about();
   check('remote sign-up: three ways to get the shirt under the size, none picked; one saved before this was asked goes from Review back to them',
-    /Choose how you want your shirt/.test(shipOldReview) && /#\/join\/about/.test(shipAsked.hash) && shipAsked.text.indexOf(HOW) === 0 && shipAsked.choices === 'Pick up at Koda OKC:false|Ship it to me:false|I’m outside the US:false' && shipAsked.boxes === '', JSON.stringify({ shipOldReview, shipAsked }));
+    /Choose how you want your shirt/.test(shipOldReview) && /#\/join\/about/.test(shipAsked.hash) && shipAsked.text.indexOf(HOW) === 0 && shipAsked.choices === 'Pick up at Koda OKC:false|Ship it to meFree to a US address:false|I’m outside the US:false' && shipAsked.boxes === '', JSON.stringify({ shipOldReview, shipAsked }));
   await pShip.click('[data-act="next"]');
   await wait(300);
   const shipNone = await about();
@@ -6986,7 +6986,7 @@ const stayLocal = (route) => {
   const shipEmpty = await about();
   check('…Continue needs one; outside the US says to email the gym and takes no address; Ship it to me needs the address',
     shipNone.errors === 'Choose how you want your shirt.' && /#\/join\/about/.test(shipNone.hash) && shipAbroad.boxes === '' && /^mailto:.+@/.test(shipAbroad.mail) && /Email .+@.+ and we’ll go over your options\./.test(shipAbroad.text) &&
-    shipEmpty.boxes === 'street,apt,city,state,zip' && shipEmpty.states === 51 && shipEmpty.errors === 'Enter your street address.|Enter your city.|Choose your state.|Enter your ZIP code: 5 digits, or ZIP+4.' && /Shipping to a US address is free\./.test(shipEmpty.text) && shipEmpty.overflow <= 0, JSON.stringify({ shipNone, shipAbroad, shipEmpty }));
+    shipEmpty.boxes === 'street,apt,city,state,zip' && shipEmpty.states === 51 && shipEmpty.errors === 'Enter your street address.|Enter your city.|Choose your state.|Enter your ZIP code: 5 digits, or ZIP+4.' && /Free to a US address/.test(shipEmpty.text) && shipEmpty.overflow <= 0, JSON.stringify({ shipNone, shipAbroad, shipEmpty }));
   await pShip.fill('[data-field="street"]', '123 Main St.');
   await pShip.fill('[data-field="apt"]', 'Apt 4');
   await pShip.fill('[data-field="city"]', 'Louisville');
