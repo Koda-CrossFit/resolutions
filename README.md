@@ -1215,8 +1215,8 @@ a Yes on another day stays, a locked day shows the plain row.
 
 ```
 node dev/server.js            # http://localhost:8790, real backend on an in-memory fake sheet
-node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up + phone numbers + T-Shirts only + shirt styles + walkthrough + finisher, skill work and mobility days + six weeks of workouts and skill sessions + gym links + email typos + repeat sign-ups + remote shirts + plan changes + sign-ups closing + the 1.13.0 page tests (374)
-node tests/e2e.js             # browser walkthrough (481 checks) + screenshots (needs the dev server;
+node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up + phone numbers + T-Shirts only + shirt styles + walkthrough + finisher, skill work and mobility days + six weeks of workouts and skill sessions + gym links + email typos + repeat sign-ups + remote shirts + plan changes + sign-ups closing + the 1.13.0 page tests (378)
+node tests/e2e.js             # browser walkthrough (484 checks) + screenshots (needs the dev server;
                               #   E2E_BASE=http://localhost:<port> for another port)
 node tests/endbeta-cli.js     # live.js end-beta / purge-tests / beta against the dev server (resets it; 45 checks)
 node tests/email-cli.js       # live.js gyms / gym-set / email-* / addons-* / welcome-resend / questions-resend commands against the dev server (105 checks)
@@ -1270,13 +1270,19 @@ the sheet up to the new code (new columns, setting descriptions, one-time fixes 
 (an `update-deployment` that pointed at the wrong version), before anything changes.
 
 **1.19.0 (remote people's shirts, sign-ups closing by themselves and the rest of 12/27/2026; app 1.14.0) deploy
-order:** suites green; `dev/install-backend.js`, diff, push, version, deploy; check the version; `setup`,
-once, at a quiet time (nobody can sign up or save while it runs); type `2027-01-17` in `registration_close`
-on the Settings tab; push the front end; run `node dev/live.js summary`.
+order:** suites green on `release-1.19` (its own folder, `koda-resolutions-2027-build`); in the main folder,
+`koda-resolutions-2027`, `git merge release-1.19` into `main` **without pushing** (pushing `main` is what puts
+the page live), and run every step from there; `dev/install-backend.js`, diff, push, version, deploy; check that
+the version says **1.19.0**; `setup`, once, at a quiet time (nobody can sign up or save while it runs); type
+`2027-01-17` in `registration_close` on the Settings tab; `git push` `main`; run `node dev/live.js summary`.
 
 - **What `setup` adds:** two columns on Participants, `Shirt Delivery` and `Shipping Address`, right after
   Size (everything to their right moves over two), and one setting, `registration_close`, blank. Nothing on
   the Questions tab or any other: `questions-resend` uses the `Emailed` column that's there already.
+- **Right after `setup`,** look down `Points` and `Last Seen` on Participants. Someone who opened the app in the
+  second the columns went in can have a date in `Points` (type 0 there before Day 1; the score itself is kept
+  elsewhere, and their next saved day writes it again) or `Off` in `Last Seen` (they had just tapped "Stop these
+  daily emails": type `Off` in `Daily Email` and clear `Last Seen`).
 - **The backend goes first:** 1.18.0 turns down the plan "Recommended Plan with specific modifications",
   drops a remote person's shirt choice without a word, and still offers the sizes above 2XL. And `setup`
   goes before the page: until the columns are there a choice made on a sign-up isn't kept (Today asks again).
@@ -1297,9 +1303,11 @@ on the Settings tab; push the front end; run `node dev/live.js summary`.
   once the page is out.
 
 **Rolling 1.19.0 back:** the page first, then the backend, the other way round from 1.18.0 (the 1.13.0 page works
-with 1.19.0, but the 1.14.0 page offers a plan 1.18.0 turns down). Before either, move anyone on "Recommended
-Plan with specific modifications" to Resolutions Recommended Plan (the summary's `plans` counts them; they can do
-it on their Profile). Then:
+with 1.19.0, but the 1.14.0 page offers a plan 1.18.0 turns down). Nobody on "Recommended Plan with specific
+modifications" has to be moved first (the summary's `plans` counts them): they can still sign in, save their days
+and change their shirt, and what they typed stays in `Plan Details`. But Nutrition › My plan shows them an error on
+the 1.13.0 page, and 1.18.0 won't save a change to their habits until they pick another plan. Picking another plan
+erases what they typed, so copy their `Plan Details` somewhere first if anyone does. Then:
 
 1. The page: `git checkout a76451e -- index.html assets`, commit, push. Leave the six gym folders (`okc/` and
    the rest) where they are: they work with the 1.13.0 page, and without them every link shared since is a
