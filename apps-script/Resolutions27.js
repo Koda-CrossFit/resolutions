@@ -86,6 +86,13 @@
  * Email. It's only there: not in the app afterward, the emails or the Log. Everyone from before
  * has a blank cell.
  *
+ * Remote people's shirts (Kevin 12/27/2026: "ask remote people their address at sign up and give them an
+ * option between pick up at the gym or shipping. As long as it's a US address we won't charge them
+ * extra", and from outside the US "tell them to contact us for options"): Shirt Delivery (Pick up, Ship or
+ * Outside US) and Shipping Address, next to Size on Participants. Only for Type Remote; a Remote row with
+ * no answer gets a card on Today. The address is on the sheet, in that person's own app and in their own
+ * welcome email: never in the summary, the Log or an email to anyone else.
+ *
  * Data lives in its own spreadsheet, "Koda Resolutions 2027" (id in the script property
  * RES27_SHEET_ID), made by the adminSetup request. Columns are found by header name.
  *
@@ -206,6 +213,9 @@ var RES27_OWN_PAST = 40; // ones taken off the list that keep their number, in c
 var RES27_POINTS = { video: 1, meal: 1, workout: 2, sleep: 2, protein: 1, hydration: 1, finisher: 1, skill: 1, mobility: 1, recovery: 1, other: 1, bonus: 1 };
 var RES27_MEALS = [['m1', 'Breakfast'], ['m2', 'Lunch'], ['m3', 'Dinner'], ['snack', 'Snacks or none']];
 
+// How a remote person gets their shirt (12/27/2026): the app's keys, and what Shirt Delivery says.
+var RES27_DELIVERY = { pickup: 'Pick up', ship: 'Ship', abroad: 'Outside US' };
+
 /**
  * The six Koda gyms (Kevin, 11/23/2026: the challenge runs at all six, with "a different color
  * scheme" for each and "overall leaderboards between gyms along with leaderboards within the
@@ -246,17 +256,19 @@ var RES27_TABS = {
     // Payment is PushPress for members and remote people alike.
     // Add-ons (1.10.0): a read-only copy of the person's requests on the Add-on Requests tab, which
     // the app rewrites whenever they change ("Recovery pass ($99); Nutrition coaching ($125)").
-    headers: ['ID', 'Signed Up', 'First Name', 'Last Name', 'Email', 'Phone', 'Type', 'Gym', 'Payment', 'Paid', 'Price', 'Spouse', 'Add-ons', 'Shirt', 'Size', 'Goal',
+    // Shirt Delivery and Shipping Address (12/27/2026): remote people's (res27Delivery_). Blank for a
+    // member, and for a remote person who hasn't answered yet.
+    headers: ['ID', 'Signed Up', 'First Name', 'Last Name', 'Email', 'Phone', 'Type', 'Gym', 'Payment', 'Paid', 'Price', 'Spouse', 'Add-ons', 'Shirt', 'Size', 'Shirt Delivery', 'Shipping Address', 'Goal',
       'Nutrition Plan', 'Plan Details', 'Daily Checklist', 'Coach Ranking', 'Coach', 'Team', 'Status', 'Points', 'Days Logged',
       'Last Seen', 'Welcome Email', 'Daily Email', 'Notes'],
     // A column added to a sheet that already has rows goes at the end, except these, which go next
     // to the column named (where Kevin looks for them).
-    after: { 'Phone': 'Email', 'Gym': 'Type', 'Daily Email': 'Welcome Email', 'Price': 'Paid', 'Spouse': 'Price', 'Add-ons': 'Spouse' },
+    after: { 'Phone': 'Email', 'Gym': 'Type', 'Daily Email': 'Welcome Email', 'Price': 'Paid', 'Spouse': 'Price', 'Add-ons': 'Spouse', 'Shirt Delivery': 'Size', 'Shipping Address': 'Shirt Delivery' },
     dates: ['Signed Up', 'Last Seen'],
     numbers: ['Days Logged'],
     decimals: ['Points'],
     money: ['Price'],
-    widths: { 'ID': 80, 'First Name': 110, 'Last Name': 120, 'Email': 210, 'Phone': 120, 'Gym': 90, 'Price': 80, 'Spouse': 140, 'Add-ons': 260, 'Daily Checklist': 320, 'Plan Details': 200, 'Coach Ranking': 180, 'Welcome Email': 140, 'Daily Email': 100, 'Notes': 200 },
+    widths: { 'ID': 80, 'First Name': 110, 'Last Name': 120, 'Email': 210, 'Phone': 120, 'Gym': 90, 'Price': 80, 'Spouse': 140, 'Add-ons': 260, 'Shirt Delivery': 110, 'Shipping Address': 300, 'Daily Checklist': 320, 'Plan Details': 200, 'Coach Ranking': 180, 'Welcome Email': 140, 'Daily Email': 100, 'Notes': 200 },
     hidden: [],
   },
   appdata: {
@@ -696,6 +708,69 @@ function res27CleanPhone_(value) {
   if (text.charAt(0) === '+' && digits.charAt(0) !== '1' && !/^(?:303|720|405|918)[2-9][0-9]{6}$/.test(digits)) return /^[2-9][0-9]{7,14}$/.test(digits) ? '+' + digits : '';
   if (digits.length === 11) digits = digits.replace(/^1/, '');
   return /^[2-9][0-9]{2}[2-9][0-9]{6}$/.test(digits) ? '(' + digits.slice(0, 3) + ') ' + digits.slice(3, 6) + '-' + digits.slice(6) : '';
+}
+
+// The 50 states and DC (12/27/2026): where a shirt ships to free.
+var RES27_STATES = ['AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'DC', 'FL', 'GA', 'HI', 'ID', 'IL', 'IN', 'IA', 'KS', 'KY', 'LA', 'ME', 'MD', 'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ', 'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'RI', 'SC', 'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY'];
+
+/**
+ * One box of a mailing address as it's kept: one line, with no commas or periods in it. So the address
+ * on the sheet comes apart again where its commas are, and nothing in it turns into a web link in the
+ * welcome email (as with names: it goes to whatever email was typed). "P.O. Box 12" is "PO Box 12".
+ */
+function res27ShipPart_(value) {
+  return String(value === null || value === undefined ? '' : value).slice(0, 200)
+    .replace(/\s*[\u00bc-\u00be]/g, function (c) { return ' ' + { '\u00bc': '1/4', '\u00bd': '1/2', '\u00be': '3/4' }[c.slice(-1)]; })
+    .normalize('NFKC').replace(RES27_HIDDEN_CHARS, '')
+    .replace(/[\u2018\u2019\u02bc]/g, "'").replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/\b([a-z])\.(?=[a-z]\b)/gi, '$1')
+    .replace(/[.,;\s\u0000-\u001f\u007f]+/g, ' ').trim();
+}
+
+/**
+ * A US mailing address from its boxes ({ street, apt, city, state, zip }): { line, errors }. line is how
+ * it's kept, "123 Main St, Apt 4, Louisville, CO 80027", '' while any box needs fixing; errors says what
+ * for each. The app has the same check (cleanShipping): change them together (tests/remote-shirts.test.js
+ * compares the two).
+ */
+function res27CleanShipping_(raw) {
+  var from = raw && typeof raw === 'object' ? raw : {};
+  var street = res27ShipPart_(from.street), apt = res27ShipPart_(from.apt), city = res27ShipPart_(from.city);
+  var state = res27ShipPart_(from.state).toUpperCase(), zip = /^([0-9]{5})(?:[ -]?([0-9]{4}))?$/.exec(res27ShipPart_(from.zip));
+  var odd = /[^0-9a-z\u00c0-\u024f #'\/&()-]/i, letter = /[a-z\u00c0-\u024f]/i;
+  var digits = function (s) { return s.replace(/[^0-9]/g, '').length; }; // (too many is a phone number)
+  var errors = {};
+  if (!street) errors.street = 'Enter your street address.';
+  else if (street.length > 80 || odd.test(street) || !letter.test(street) || digits(street) > 9) errors.street = 'Check your street address: just letters, numbers and # / -.';
+  if (apt && (apt.length > 40 || odd.test(apt) || digits(apt) > 6)) errors.apt = 'Check your apt or unit: just letters, numbers and # / -.';
+  if (!city) errors.city = 'Enter your city.';
+  else if (city.length > 50 || odd.test(city) || !letter.test(city) || digits(city) > 2) errors.city = 'Check your city.';
+  if (RES27_STATES.indexOf(state) < 0) errors.state = 'Choose your state.';
+  if (!zip) errors.zip = 'Enter your ZIP code: 5 digits, or ZIP+4.';
+  return { line: Object.keys(errors).length ? '' : [street, apt, city, state + ' ' + (zip[2] ? zip[1] + '-' + zip[2] : zip[1])].filter(Boolean).join(', '), errors: errors };
+}
+
+/**
+ * How a remote person wants their shirt, from a sign-up or their Profile (12/27/2026): d.delivery is
+ * 'pickup', 'ship' (with d.shipTo, a complete US address) or 'abroad'. Returns the two cells. A change
+ * from Ship clears the address.
+ */
+function res27Delivery_(d) {
+  var how = String(d.delivery || '');
+  if (!Object.prototype.hasOwnProperty.call(RES27_DELIVERY, how)) res27Fail_('Choose how you want your shirt.', 'delivery');
+  var address = how === 'ship' ? res27CleanShipping_(d.shipTo) : { line: '', errors: {} };
+  var wrong = Object.keys(address.errors)[0];
+  if (wrong) res27Fail_(address.errors[wrong], 'address');
+  return { 'Shirt Delivery': RES27_DELIVERY[how], 'Shipping Address': address.line };
+}
+
+/** What a Shirt Delivery cell says ('pickup', 'ship', 'abroad'), '' for blank or anything else, and for Ship with no address. */
+function res27DeliveryKey_(cell, address) {
+  var text = String(cell === null || cell === undefined ? '' : cell).trim().toLowerCase();
+  var key = Object.keys(RES27_DELIVERY).filter(function (k) {
+    return RES27_DELIVERY[k].toLowerCase() === text;
+  })[0] || '';
+  return key === 'ship' && !address ? '' : key;
 }
 
 /**
@@ -2044,6 +2119,7 @@ function res27Person_(row, app) {
   delete history._id;
   res27FillPicks_(setup); // (1.14.0: someone from before it has no days, areas or habit numbers)
   res27FillOwn_(setup, history);
+  var shipTo = res27CellText_(row['Shipping Address']);
   var type = String(row['Type'] || 'Member').trim() || 'Member';
   return {
     row: row._row,
@@ -2062,6 +2138,9 @@ function res27Person_(row, app) {
     spouse: res27CleanText_(row['Spouse'], 60),
     shirt: res27ShirtKey_(row['Shirt']),
     size: String(row['Size'] || ''),
+    // (12/27/2026) A remote person's: read through res27PublicPerson_ or with their Type, since a member's isn't used.
+    delivery: res27DeliveryKey_(row['Shirt Delivery'], shipTo),
+    shipTo: shipTo,
     coach: String(row['Coach'] || ''),
     team: String(row['Team'] || ''),
     status: String(row['Status'] || 'Active'),
@@ -2177,6 +2256,10 @@ function res27PublicPerson_(p) {
     spouseApplied: !!res27SpouseFor_(p, gym),
     shirt: p.shirt,
     size: p.size,
+    // (12/27/2026) '' : a remote person who hasn't said yet (Today asks). null: a member, who gets theirs
+    // at the gym (one stored from when they were remote isn't shown). shipTo: their own address, to them only.
+    delivery: p.type === 'Remote' ? p.delivery : null,
+    shipTo: p.type === 'Remote' && p.delivery === 'ship' ? p.shipTo : '',
     coach: p.coach,
     team: res27TeamOf_(p),
     gym: p.gym,
@@ -3227,6 +3310,9 @@ function res27Register_(d) {
   if (gym.teeOnly && shirt !== 'tee') res27Fail_(gym.name + ' is doing T-Shirts only. Please go back and choose a T-Shirt size.', 'shirt');
   var size = String(d.size || '');
   res27CheckSize_(gym, shirt, size);
+  // (12/27/2026) How a remote person gets it. A page from before this sends nothing: both cells stay
+  // blank, and the app asks them on Today.
+  var delivery = type === 'Remote' && d.delivery !== undefined ? res27Delivery_(d) : {};
   var setup = res27CleanSetup_(d.setup, cfg, gym);
   // Through the beta link while a beta test is open (or any sign-up then, with beta_everyone on,
   // even from a page loaded before it was): a Test account (no payment, left out of the summary,
@@ -3349,6 +3435,9 @@ function res27Register_(d) {
     Object.keys(cols).forEach(function (k) {
       row[k] = cols[k];
     });
+    Object.keys(delivery).forEach(function (k) {
+      row[k] = delivery[k];
+    });
     var personRow = res27AppendRow_('participants', row);
     // Their add-on requests, right after their row and under the same lock (1.10.0): the rows in one
     // write, then their Add-ons cell. Rows that can't be saved are logged and the sign-up still goes
@@ -3394,6 +3483,7 @@ function res27Register_(d) {
   var emailed = false;
   try {
     emailed = res27SendWelcome_(cfg, { id: id, first: first, last: last, email: email, type: beta ? 'Test' : type, beta: !!beta, tour: tour, pay: pay, payment: payment, price: price, spouse: price ? spouseName : '', gym: gymId, setup: setup, shirt: RES27_SHIRTS[shirt], size: size,
+      delivery: res27DeliveryKey_(delivery['Shirt Delivery'], delivery['Shipping Address']), shipTo: delivery['Shipping Address'] || '',
       addOns: requests.map(function (r) {
         return { name: r.item.name, price: r.item.price };
       }) });
@@ -3731,8 +3821,8 @@ function res27WriteCheckin_(person, date, n, day, entry, stamp) {
 }
 
 /**
- * The Profile's changes, whichever the request has: setup (goal, habits, coach ranking), shirt,
- * gym and daily email. Six gyms (11/23/2026): the gym can change only before Day 1 of the real
+ * The Profile's changes, whichever the request has: setup (goal, habits, coach ranking), shirt, how a
+ * remote person gets it (delivery, shipTo: also Today's card), gym and daily email. Six gyms (11/23/2026): the gym can change only before Day 1 of the real
  * challenge (at their gym, on their phone, and at the gym they'd move to), after which it's Kevin's
  * call (adminSetGym), since it moves the person between gym and team standings. The daily email
  * can be turned on or off any time.
@@ -3797,10 +3887,15 @@ function res27UpdateSetup_(d, auth) {
   // (1.17.0) Only a size being picked now. One from before that this gym's shirt isn't made in (an XS
   // T-Shirt from Tulsa, say) never blocks another change: the summary's shirtCheck lists it.
   if (shirtChanged) res27CheckSize_(gym, shirt, size);
+  // (12/27/2026) How a remote person gets it: locked with the sizes once shirts are ordered.
+  var delivery = d.delivery === undefined ? null : res27DeliveryFor_(d, me);
+  if (delivery && ordered && (delivery['Shirt Delivery'] !== (RES27_DELIVERY[me.delivery] || '') || delivery['Shipping Address'] !== (me.delivery === 'ship' ? me.shipTo : ''))) {
+    res27Fail_('Shirts are already ordered, so how you get yours is locked. Email ' + res27Gym_(me.gym).contactEmail + ' if you need a change.', 'locked_shirt');
+  }
   var content = res27DaysContent_();
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
-  var old = { shirt: me.shirt, size: me.size, gym: me.gym, daily: me.dailyEmail, team: me.team, coach: me.coach };
+  var old = { shirt: me.shirt, size: me.size, delivery: me.delivery, shipTo: me.shipTo, gym: me.gym, daily: me.dailyEmail, team: me.team, coach: me.coach };
   var gymChanged = false;
   var owesText = '';
   var held = false;
@@ -3808,7 +3903,7 @@ function res27UpdateSetup_(d, auth) {
     RES27_REQ_.headers = {};
     var person = res27LoadPerson_(auth.id);
     if (!person || !person.appRow) res27Fail_('Please sign in again.', 'auth');
-    old = { shirt: person.shirt, size: person.size, gym: person.gym, daily: person.dailyEmail, team: person.team, coach: person.coach };
+    old = { shirt: person.shirt, size: person.size, delivery: person.delivery, shipTo: person.shipTo, gym: person.gym, daily: person.dailyEmail, team: person.team, coach: person.coach };
     gymChanged = gymId !== person.gym;
     var update = {};
     var appUpdate = null;
@@ -3854,6 +3949,10 @@ function res27UpdateSetup_(d, auth) {
       update['Shirt'] = RES27_SHIRTS[shirt];
       update['Size'] = size;
     }
+    if (delivery) {
+      update['Shirt Delivery'] = delivery['Shirt Delivery'];
+      update['Shipping Address'] = delivery['Shipping Address'];
+    }
     // Today's saved check-in follows the new checklist, keeping the answers to what's still on it (their
     // own habits' by number, so by their words) and a finisher, skill work or mobility already done.
     // Earlier days keep theirs.
@@ -3890,6 +3989,9 @@ function res27UpdateSetup_(d, auth) {
     var who = me.email;
     if (setup) res27Log_(who, 'Changed setup', res27ChecklistText_(setup));
     if (shirtChanged) res27Log_(who, 'Changed shirt', (RES27_SHIRTS[old.shirt] || '?') + ' ' + old.size + ' → ' + RES27_SHIRTS[shirt] + ' ' + size);
+    // (Never the address itself.)
+    var was = RES27_DELIVERY[old.delivery] || 'Not chosen', now = delivery && delivery['Shirt Delivery'];
+    if (delivery && (was !== now || (now === RES27_DELIVERY.ship && old.shipTo !== delivery['Shipping Address']))) res27Log_(who, 'Changed shirt delivery', was === now ? now + ', new address' : was + ' → ' + now);
     if (gymChanged) res27Log_(who, 'Changed gym', res27GymMoveText_(old.gym, gym, cleared, owesText, held));
     if (daily !== null && (daily === 'On') !== old.daily) res27Log_(who, 'Daily email', (old.daily ? 'On' : 'Off') + ' → ' + daily + ' (Profile)');
   } catch (e) {}
@@ -3898,6 +4000,18 @@ function res27UpdateSetup_(d, auth) {
   // On a gym change, what went with the old gym: { ranking: true/false, team: 'Thunder', coach: 'Sam' } ('' when there was none).
   if (cleared) out.cleared = cleared;
   return out;
+}
+
+/**
+ * A saved change to how someone gets their shirt (12/27/2026): the two cells. Only for a remote person (or
+ * a walkthrough of one): a member's shirt is at their gym. Until setup has added the columns there's
+ * nowhere to keep it, so it isn't answered "Saved".
+ */
+function res27DeliveryFor_(d, me) {
+  if (res27TourPerson_(me).type !== 'Remote') res27Fail_('Your shirt will be at your gym, so there’s nothing to choose here.', 'not_remote');
+  var cells = res27Delivery_(d);
+  if (Object.keys(res27OnlyHave_('participants', cells)).length < 2) res27Fail_('We’re still setting this up. Please try again in a few minutes.', 'not_ready');
+  return cells;
 }
 
 /**
@@ -5614,6 +5728,16 @@ function res27SendWelcome_(cfg, p, opts) {
   var addOnText = addOns.length ? ' Add-ons you asked for: ' + addOns.map(function (a) {
     return a.name;
   }).join(', ') + '.' + (p.type === 'Test' ? '' : ' To cancel, email ' + gym.contactEmail + '.') : '';
+  // (12/27/2026) How a remote person gets their shirt. Their own email only: the address goes nowhere else.
+  var shipHtml = '';
+  var shipText = '';
+  if (p.type === 'Remote' && p.delivery) {
+    var shirtWord = p.delivery === 'pickup' ? 'Your shirt: pick up at ' + gym.name + '.'
+      : p.delivery === 'ship' ? 'Your shirt ships to: ' + p.shipTo + '.'
+      : 'Your shirt: email us about shipping outside the US.';
+    shipHtml = '<p style="margin:0 0 14px">' + res27Html_(shirtWord) + '</p>';
+    shipText = ' ' + shirtWord;
+  }
   var sent = false;
   if (wanted && beta) {
     var betaEnd = res27AddDays_(beta.start, beta.length - 1);
@@ -5627,12 +5751,12 @@ function res27SendWelcome_(cfg, p, opts) {
     sent = res27Mail_(cfg, p.email, 'You’re in the beta: ' + String(cfg.program_name || 'Koda Resolutions 2027'), res27EmailFrame_(cfg, 'Welcome to the beta test', betaBody, gym),
       'Hi ' + p.first + ', you are in the beta test of the Resolutions app, ' + res27DayText_(beta.start) + ' to ' + res27DayText_(betaEnd) + '. Open the app: ' + betaLink + addOnText, RES27_MAIL_RESERVE, gym.contactEmail, res27FromName_(gym));
   } else if (wanted) {
-    var body = '<p style="margin:0 0 14px">Hi ' + res27Html_(p.first) + ', you’re signed up! Day 1 is <b>' + startText + '</b>.</p>' + payHtml + addOnHtml +
+    var body = '<p style="margin:0 0 14px">Hi ' + res27Html_(p.first) + ', you’re signed up! Day 1 is <b>' + startText + '</b>.</p>' + payHtml + shipHtml + addOnHtml +
       '<p style="margin:0 0 14px">Every day you’ll open the app, watch a short video, and check off your own daily list. Your checklist is already built from your answers, and you can change it any time on the Profile tab.</p>' +
       (site ? '<p style="margin:0 0 18px">' + res27MailButton_(gym, site, 'Open the app') + '</p>' : '') +
       '<p style="margin:0;color:#5F6B7A">Tip: open the link on your phone and add it to your home screen, then sign in once there. It remembers you after that.</p>';
     sent = res27Mail_(cfg, p.email, 'You’re in: ' + String(cfg.program_name || 'Koda Resolutions 2027'), res27EmailFrame_(cfg, 'Welcome to the challenge', body, gym),
-      'Hi ' + p.first + ', you are signed up! Day 1 is ' + startText + '. Open the app: ' + site + addOnText, RES27_MAIL_RESERVE, gym.contactEmail, res27FromName_(gym));
+      'Hi ' + p.first + ', you are signed up! Day 1 is ' + startText + '.' + shipText + ' Open the app: ' + site + addOnText, RES27_MAIL_RESERVE, gym.contactEmail, res27FromName_(gym));
   }
   res27MarkWelcome_(p.id, sent ? 'Sent' : wanted ? RES27_WELCOME_NOT_SENT : 'Off');
   if (notify) {
@@ -5698,6 +5822,7 @@ function res27WelcomeFromRow_(p) {
     id: p.id, first: res27CleanName_(p.first, 40), last: res27CleanName_(p.last, 40), email: p.email, type: p.type, gym: gym.id, setup: p.setup,
     pay: pay, payment: p.payment, price: p.price || (p.type === 'Remote' ? gym.remotePrice : 0), noPay: !(owes && takes),
     spouse: res27CleanName_(res27SpouseFor_(p, gym), 60),
+    delivery: p.delivery, shipTo: p.shipTo,
     addOns: res27PersonRequests_(p.id, p.email).filter(function (r) {
       return !res27RequestCancelled_(r) && !res27RequestIsTest_(r) && String(r['Key']).trim().split('|')[1] === gym.id;
     }).map(function (r) {
@@ -8188,6 +8313,27 @@ function res27AdminSummary_(d) {
     }).map(function (p) {
       return p.first + ' ' + p.last + ' <' + p.email + '> · ' + res27GymDef_(p.gym).short + ': ' + RES27_SHIRTS[p.shirt] + ' ' + p.size;
     }),
+    // (12/27/2026) Remote people who haven't said how they want their shirt (the app asks them on Today),
+    // names only; and each gym's remote answers. Never an address: those are on Participants.
+    remoteShirtUnanswered: people.filter(function (p) {
+      return p.type === 'Remote' && !p.delivery;
+    }).map(function (p) {
+      return p.first + ' ' + p.last;
+    }),
+    remoteShirts: res27Gyms_().list.reduce(function (o, g) {
+      var here = people.filter(function (p) {
+        return p.type === 'Remote' && p.delivery && p.gym === g.id;
+      });
+      if (here.length) {
+        o[g.short] = Object.keys(RES27_DELIVERY).reduce(function (c, k) {
+          c[RES27_DELIVERY[k]] = here.filter(function (p) {
+            return p.delivery === k;
+          }).length;
+          return c;
+        }, {});
+      }
+      return o;
+    }, {}),
     goals: count(people, function (p) {
       return RES27_GOALS[p.setup.goal];
     }),

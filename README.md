@@ -22,7 +22,7 @@ Columns are found by their header, so they can be moved. Don't rename headers.
 
 | Tab | What it holds | Who edits it |
 |---|---|---|
-| Participants | One row per person: their **Phone** (1.18.0: see [Phone numbers](#phone-numbers)), their **Gym**, what they owe (**Payment**, **Paid**, **Price**, **Spouse**: see [Member price and spouse discount](#member-price-and-spouse-discount)), the **Add-ons** they asked for (1.10.0), intake answers in readable columns, points, days logged, whether the welcome email went out, **Daily Email** (On/Off: it's on only when blank, On, Yes, Y, TRUE or 1, so anything else typed there, like "Off (asked 1/20)", stops it) | Kevin edits **Paid**, **Coach**, **Team**, **Status**, **Type**, **Gym** (before Day 1; `live.js set-gym` after), **Daily Email**, **Notes**. Change Gym or Type with `set-gym` / `set-type`: they re-price what's owed, a hand edit doesn't (most show on the summary's `priceCheck`). **Add-ons** is the app's: it rewrites it from the Add-on Requests tab. Sort and filter it freely |
+| Participants | One row per person: their **Phone** (1.18.0: see [Phone numbers](#phone-numbers)), their **Gym**, how a remote person gets their shirt (**Shirt Delivery**, **Shipping Address**: see [Remote people's shirts](#remote-peoples-shirts)), what they owe (**Payment**, **Paid**, **Price**, **Spouse**: see [Member price and spouse discount](#member-price-and-spouse-discount)), the **Add-ons** they asked for (1.10.0), intake answers in readable columns, points, days logged, whether the welcome email went out, **Daily Email** (On/Off: it's on only when blank, On, Yes, Y, TRUE or 1, so anything else typed there, like "Off (asked 1/20)", stops it) | Kevin edits **Paid**, **Coach**, **Team**, **Status**, **Type**, **Gym** (before Day 1; `live.js set-gym` after), **Daily Email**, **Notes**. Change Gym or Type with `set-gym` / `set-type`: they re-price what's owed, a hand edit doesn't (most show on the summary's `priceCheck`). **Add-ons** is the app's: it rewrites it from the Add-on Requests tab. Sort and filter it freely |
 | Gyms | One row per gym: name, city, address, time zone, **contact email** (its owner's: see [Gym owners](#gym-owners)), coaches, their **assistant coaches** (1.16.0: see [Head coaches and their assistants](#head-coaches-and-their-assistants)) and coach emails, Venmo / Zelle / card link, remote price, **member price**, **member billing** system and **spouse discount** (1.9.0), **Pay Link**, **Pay Note** and **One Team** (1.10.0: see [Pay links](#pay-links-pushpress) and [One-team gyms](#one-team-gyms)), **T-Shirt Only** (1.13.0: see [T-Shirts only](#t-shirts-only)), **Spouse Card URL** (1.11.0: see [Card checkout](#card-checkout-iron-views-zen-planner-event)) | Kevin and each gym's owner (or `live.js gym-set`) |
 | Add-ons | Each gym's optional extras (1.10.0): Gym (an id, or All), Key, the name, price, who it's for, a Link (a link add-on) or none (a request add-on, or with the Price "Included" one that's only shown: 1.11.0), button, summary, details, **Notify Email** (who gets the requests; the gym's owner gets a copy), Show. See [Add-ons](#add-ons) | Nobody by hand: `live.js addons-load` replaces the whole tab from `content/private/addons-2027.json`, so hand edits are lost at the next load |
 | Add-on Requests | One row per request (1.10.0): when, who, their gym and type, the add-on and its price, where it was emailed (**Sent To**) and whether it went (**Emailed**) | The app. Kevin or the gym fills **Billed** (`Cancelled` cancels it: they can then ask again) and **Notes** |
@@ -80,6 +80,8 @@ Changes to Settings and Days show in the app within about a minute.
   look at `shirtCheck` in the summary: anyone with a tank at a gym doing T-Shirts only (see
   [T-Shirts only](#t-shirts-only)), or in a size their gym's shirt isn't made in. `shirts` there has the
   counts by style and size, with a T-Shirts-only gym's own shirt on its own ("Tulsa T-Shirt M").
+  `remoteShirtUnanswered` is the remote people who haven't said how they want theirs, and `remoteShirts`
+  counts each gym's answers (see [Remote people's shirts](#remote-peoples-shirts)).
 - **Emails that didn't go out** (the Gmail account sends about 100 a day, shared with the other
   Koda sign-up pages) show on the Log tab as "Email not sent", and the person's Welcome Email cell
   says NOT SENT. Welcome emails stop while fewer than 25 sends are left that day. (Since 12/10/2026
@@ -561,6 +563,44 @@ and to 3XL at a T-Shirts-only gym). Nobody had picked a bigger one. If a row eve
 offered any more, nothing breaks: the app keeps showing it (and says the shirt doesn't come in it), they can
 change anything else, and `shirtCheck` lists them. A page opened before the change still shows the bigger
 sizes. Picking one is turned down on the last step, and the page comes back with the sizes there are.
+
+### Remote people's shirts
+
+Kevin, 12/27/2026: "ask remote people their address at sign up and give them an option between pick up at
+the gym or shipping. As long as it's a US address we won't charge them extra", and for an address outside
+the US, "tell them to contact us for options". People of Type Remote, at any gym, are asked "How do you want
+your shirt?" under the shirt size on the About you step. Members aren't asked: theirs is at their gym.
+
+| They choose | Shirt Delivery | Shipping Address |
+| --- | --- | --- |
+| Pick up at their gym | `Pick up` | blank |
+| Ship it to me (free in the US) | `Ship` | one line: `123 Main St, Apt 4, Louisville, CO 80027` |
+| I'm outside the US | `Outside US` | blank: they're told to email the gym's Contact Email |
+
+- The two columns sit right after Size on Participants. **`node dev/live.js setup` adds them**, so everything
+  to the right of Size moves over two columns. Nothing in the app or `dev/live.js` goes by a column's
+  letter; a formula or filter of your own on another tab that does is worth a look.
+- **Anyone remote who hasn't said** (they signed up before this, came in on a page opened before the update,
+  or were a member until `set-type`) has a blank cell and gets a card on Today, before and during the
+  challenge, until they answer. They can change it on Profile › Shirt delivery.
+- **After `shirt_changes_until`** it's locked along with the sizes, and the card is gone. So before
+  ordering, chase the names in the summary's `remoteShirtUnanswered`.
+- A remote person who becomes a member keeps what's in the cells, but it isn't used, shown or counted.
+- Pick up means the gym they're in now: it follows them if they change gyms.
+- **The address is only** on the sheet, in that person's own app and in their own welcome email. It's never in
+  the summary, the Log or an email to a coach or an owner.
+- It can be typed or fixed on the sheet by hand, the way the table shows. `Ship` with no address counts as
+  not answered.
+- US means the 50 states and DC. Someone in Puerto Rico or on a military (APO) address picks "I'm outside
+  the US" or emails the gym. Boxes keep no periods or commas ("St." is kept as "St"), so the line comes
+  apart again on the Profile, and nothing in it turns into a web link in the welcome email.
+- The rule is `res27CleanShipping_` in `Resolutions27.js` and `cleanShipping` in `assets/app.js`: change both
+  together, and `tests/remote-shirts.test.js` checks that they agree.
+
+**Deploying it:** the backend, then `setup` once at a quiet time (nobody can sign up or save while it runs),
+then the page. Until `setup` has run, an answer on a sign-up isn't kept, and the card asks again. The page
+from before this keeps working: its remote sign-ups have blank cells and get the card on the new page.
+**Rolling back:** revert the page first, then the backend. The columns and what's in them can stay.
 
 ### T-Shirts only
 

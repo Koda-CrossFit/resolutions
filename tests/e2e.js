@@ -219,6 +219,7 @@ const stayLocal = (route) => {
   await page.fill('[data-field="password"]', 'koda2027');
   await page.click('[data-shirt="tank"]');
   await page.click('[data-size="M"]');
+  await page.click('[data-act="delivery"][data-val="pickup"]');
   await page.click('[data-act="next"]');
   await page.click('[data-goal="fatloss"]');
   await page.click('[data-act="next"]');
@@ -845,6 +846,7 @@ const stayLocal = (route) => {
   await p10b.fill('[data-field="password"]', 'koda2027');
   await p10b.click('[data-shirt="tee"]');
   await p10b.click('[data-size="L"]');
+  await p10b.click('[data-act="delivery"][data-val="pickup"]');
   await p10b.click('[data-act="next"]');
   await p10b.click('[data-goal="health"]');
   await p10b.click('[data-act="next"]');
@@ -1126,6 +1128,7 @@ const stayLocal = (route) => {
   await p13.fill('[data-field="password"]', 'koda2027');
   await p13.click('[data-shirt="tank"]');
   await p13.click('[data-size="S"]');
+  await p13.click('[data-act="delivery"][data-val="pickup"]');
   await p13.click('[data-act="next"]');
   await p13.click('[data-goal="health"]');
   await p13.click('[data-act="next"]');
@@ -1501,7 +1504,7 @@ const stayLocal = (route) => {
   // One saved with Venmo, at a gym without it (Tulsa): how to pay first (just the card there), then Review.
   await p17.goto(BASE + '/dev/blank?to=' + encodeURIComponent('#/'));
   await p17.waitForSelector('[data-type="member"]');
-  await p17.evaluate((d) => localStorage.setItem('res27.draft', JSON.stringify(d)), Object.assign({}, oldDraft, { memberType: 'remote', payment: 'venmo', email: 'old.remote@example.com' }));
+  await p17.evaluate((d) => localStorage.setItem('res27.draft', JSON.stringify(d)), Object.assign({}, oldDraft, { memberType: 'remote', delivery: 'pickup', payment: 'venmo', email: 'old.remote@example.com' }));
   await p17.goto(BASE + '/?restored=4#/join/review');
   await p17.waitForSelector('.gym-tile');
   await gymStep(p17, 'tulsa');
@@ -1973,7 +1976,7 @@ const stayLocal = (route) => {
   // The welcome sheet, from a real run through the last step.
   await pmp.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=ironview#/'));
   await pmp.waitForSelector('[data-type="remote"]');
-  await pmp.evaluate((d) => localStorage.setItem('res27.draft', JSON.stringify(d)), Object.assign({}, oldDraft, { gym: 'ironview', memberType: 'remote', payment: 'card', first: 'Wes', last: 'Event', email: 'wes.event@example.com', spouse: true, spouseName: 'Fay Event' }));
+  await pmp.evaluate((d) => localStorage.setItem('res27.draft', JSON.stringify(d)), Object.assign({}, oldDraft, { gym: 'ironview', memberType: 'remote', delivery: 'pickup', payment: 'card', first: 'Wes', last: 'Event', email: 'wes.event@example.com', spouse: true, spouseName: 'Fay Event' }));
   await pmp.goto(BASE + '/?restored=zp#/join/review');
   await pmp.waitForSelector('[data-field="password"]');
   const zpReview = await pmp.evaluate(() => Array.from(document.querySelectorAll('.review-row')).map((r) => r.textContent).find((t) => /Joining as/.test(t)) || '');
@@ -2479,6 +2482,7 @@ const stayLocal = (route) => {
     await p.fill('[data-field="password"]', 'koda2027');
     await p.click('[data-shirt="tee"]');
     await p.click('[data-size="M"]');
+    if (await p.$('[data-act="delivery"]')) await p.click('[data-act="delivery"][data-val="pickup"]'); // (a remote spot)
     await p.click('[data-act="next"]');
     await p.click('[data-goal="health"]');
     await p.click('[data-act="next"]');
@@ -6766,7 +6770,7 @@ const stayLocal = (route) => {
   await pPaid.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=ironview#/'));
   await pPaid.waitForSelector('[data-type="remote"]');
   await pPaid.evaluate(() => localStorage.setItem('res27.draft', JSON.stringify({
-    gym: 'ironview', memberType: 'remote', payment: 'venmo', first: 'Vera', last: 'Venmo', phone: '(303) 555-0123', email: 'vera.venmo@example.com', shirt: 'tee', size: 'M', goal: 'health', plan: 'recommended', sleepHours: 7,
+    gym: 'ironview', memberType: 'remote', delivery: 'pickup', payment: 'venmo', first: 'Vera', last: 'Venmo', phone: '(303) 555-0123', email: 'vera.venmo@example.com', shirt: 'tee', size: 'M', goal: 'health', plan: 'recommended', sleepHours: 7,
     track: { nutrition: true, workout: true, sleep: true, protein: false, hydration: false, finishers: false, skill: false, mobility: false, recovery: false, other: false }, other: [''], coaches: [],
   })));
   await pPaid.goto(BASE + '/?gym=ironview&restored=paid#/join/review');
@@ -6912,6 +6916,147 @@ const stayLocal = (route) => {
   check('Forgot password: Enter twice in the email box opens the code page with no error on it; Enter there afterward asks for the code',
     codePage.h1 === 'Check your email' && codePage.error === '' && codePage.focus === 'code' && codeAsked === 'Enter the 6-digit code.', JSON.stringify({ codePage, codeAsked }));
   await cCode.close();
+  }
+
+  // Remote people's shirts (Kevin, 12/27/2026: "ask remote people their address at sign up and give them an option between
+  // pick up at the gym or shipping. As long as it's a US address we won't charge them extra"; outside the US, "tell them to
+  // contact us for options"). A sign-up kept on a phone from before it was asked goes back to About once, from Review.
+  {
+  const HOW = 'How do you want your shirt?', LINE = '123 Main St, Apt 4, Louisville, CO 80027';
+  const cShip = await phone();
+  const pShip = watch(await cShip.newPage());
+  const shipCells = async (email) => { const r = await row(email); return [r['Shirt Delivery'], r['Shipping Address']].join('|'); };
+  const shipDraft = { gym: 'okc', memberType: 'remote', payment: 'card', first: 'Shay', last: 'Shipper', phone: '(303) 555-0123', email: 'shay.ship@example.com', shirt: 'tee', size: 'M', goal: 'health', plan: 'recommended', sleepHours: 7,
+    track: { nutrition: true, workout: true, sleep: true, protein: false, hydration: false, finishers: false, skill: false, mobility: false, recovery: false, other: false }, other: [''], coaches: [] };
+  const openDraft = async (more, hash) => {
+    await pShip.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=okc#/'));
+    await pShip.waitForSelector('[data-type="remote"]');
+    await pShip.evaluate((d) => localStorage.setItem('res27.draft', JSON.stringify(d)), Object.assign({}, shipDraft, more));
+    await pShip.goto(BASE + '/?gym=okc&restored=ship' + more.email + hash);
+  };
+  const about = () => pShip.evaluate(() => ({
+    hash: location.hash, choices: Array.from(document.querySelectorAll('[data-act="delivery"]')).map((e) => e.textContent + ':' + e.getAttribute('aria-pressed')).join('|'),
+    errors: Array.from(document.querySelectorAll('.delivery .error')).map((e) => e.textContent).join('|'), boxes: Array.from(document.querySelectorAll('.ship-to [data-field]')).map((e) => e.dataset.field).join(','),
+    text: (document.querySelector('.delivery') || {}).textContent || '', mail: Array.from(document.querySelectorAll('.ship-abroad a')).map((a) => a.getAttribute('href')).join(','),
+    states: document.querySelectorAll('[data-field="state"] option[value=""] ~ option').length, overflow: document.documentElement.scrollWidth - innerWidth,
+  }));
+  await openDraft({ email: 'shay.ship@example.com' }, '#/join/review');
+  await pShip.waitForSelector('.review-sec [data-field="password"], [data-field="password"]');
+  const shipOldReview = await pShip.evaluate(() => Array.from(document.querySelectorAll('.review-row')).map((r) => r.textContent).find((t) => /^Shirt delivery/.test(t)) || '');
+  await pShip.fill('[data-field="password"]', 'koda2027');
+  await pShip.click('[data-act="next"]');
+  await pShip.waitForSelector('[data-act="delivery"]');
+  const shipAsked = await about();
+  check('remote sign-up: three ways to get the shirt under the size, none picked; one saved before this was asked goes from Review back to them',
+    /Choose how you want your shirt/.test(shipOldReview) && /#\/join\/about/.test(shipAsked.hash) && shipAsked.text.indexOf(HOW) === 0 && shipAsked.choices === 'Pick up at Koda OKC:false|Ship it to me:false|I’m outside the US:false' && shipAsked.boxes === '', JSON.stringify({ shipOldReview, shipAsked }));
+  await pShip.click('[data-act="next"]');
+  await wait(300);
+  const shipNone = await about();
+  await pShip.click('[data-act="delivery"][data-val="abroad"]');
+  const shipAbroad = await about();
+  await pShip.click('[data-act="delivery"][data-val="ship"]');
+  await wait(700);
+  await pShip.click('[data-act="next"]');
+  await wait(300);
+  const shipEmpty = await about();
+  check('…Continue needs one; outside the US says to email the gym and takes no address; Ship it to me needs the address',
+    shipNone.errors === 'Choose how you want your shirt.' && /#\/join\/about/.test(shipNone.hash) && shipAbroad.boxes === '' && /^mailto:.+@/.test(shipAbroad.mail) && /Email .+@.+ and we’ll go over your options\./.test(shipAbroad.text) &&
+    shipEmpty.boxes === 'street,apt,city,state,zip' && shipEmpty.states === 51 && shipEmpty.errors === 'Enter your street address.|Enter your city.|Choose your state.|Enter your ZIP code: 5 digits, or ZIP+4.' && /Shipping to a US address is free\./.test(shipEmpty.text) && shipEmpty.overflow <= 0, JSON.stringify({ shipNone, shipAbroad, shipEmpty }));
+  await pShip.fill('[data-field="street"]', '123 Main St.');
+  await pShip.fill('[data-field="apt"]', 'Apt 4');
+  await pShip.fill('[data-field="city"]', 'Louisville');
+  await pShip.selectOption('[data-field="state"]', 'CO');
+  await pShip.fill('[data-field="zip"]', '8002');
+  await pShip.click('[data-act="next"]');
+  await wait(300);
+  const shipZip = await about();
+  await pShip.fill('[data-field="zip"]', '80027');
+  await pShip.screenshot({ path: path.join(OUT, 'remote-shirt-about.png'), fullPage: true });
+  if (!(await pShip.inputValue('[data-field="password"]'))) await pShip.fill('[data-field="password"]', 'koda2027');
+  await pShip.click('[data-act="next"]');
+  await pShip.waitForSelector('.review-sec');
+  const shipReview = await pShip.evaluate(() => Array.from(document.querySelectorAll('.review-row')).map((r) => r.textContent).find((t) => /^Shirt delivery/.test(t)) || '');
+  await pShip.click('[data-act="next"]');
+  await pShip.waitForSelector('#sheet', { timeout: 15000 });
+  await pShip.click('#sheet [data-act="close-sheet"]');
+  await pShip.waitForSelector('.tabbar');
+  const shipMail = (await get('/dev/emails')).filter((m) => /Shay|shay\.ship/.test(m.to + m.subject + m.htmlBody));
+  const shayCells = await shipCells('shay.ship@example.com');
+  check('remote sign-up, shipped: a short ZIP is caught, Review has the address, and it’s on the sheet on one line and in their own welcome email only; no card on Today',
+    shipZip.errors === 'Enter your ZIP code: 5 digits, or ZIP+4.' && shipReview.indexOf('Shirt deliveryShip to ' + LINE) === 0 && shayCells === 'Ship|' + LINE &&
+    shipMail.some((m) => m.to === 'shay.ship@example.com' && m.htmlBody.indexOf('Your shirt ships to: ' + LINE + '.') > 0) && !shipMail.some((m) => m.to !== 'shay.ship@example.com' && /123 Main/.test(m.htmlBody + m.body)) && !(await pShip.$('.shirt-ask')),
+    JSON.stringify({ shipZip: shipZip.errors, shipReview, shayCells, mails: shipMail.map((m) => m.to) }));
+  // Their Profile: the address back in its boxes, then a change.
+  await pShip.goto(asUrl('shay.ship@example.com', '#/profile'));
+  await pShip.waitForSelector('a[href="#/edit/delivery?from=profile"]');
+  const shipRow = await pShip.textContent('a[href="#/edit/delivery?from=profile"]');
+  await pShip.click('a[href="#/edit/delivery?from=profile"]');
+  await pShip.waitForSelector('[data-field="street"]');
+  const shipBoxes = await pShip.$$eval('.ship-to [data-field]', (els) => els.map((e) => e.value).join('|'));
+  await pShip.click('[data-act="delivery"][data-val="abroad"]');
+  await pShip.click('[data-act="save-edit"]');
+  await pShip.waitForSelector('#gymRow');
+  const shipMoved = await pShip.textContent('a[href="#/edit/delivery?from=profile"]');
+  check('the Profile shows where the shirt ships, opens with the address in its boxes, and a change saves (the address goes)',
+    shipRow.indexOf('Shirt deliveryShip to ' + LINE) === 0 && shipBoxes === '123 Main St|Apt 4|Louisville|CO|80027' && /^Shirt deliveryOutside the USEmail .+@.+ and we’ll go over your options\./.test(shipMoved) && (await shipCells('shay.ship@example.com')) === 'Outside US|', JSON.stringify({ shipRow, shipBoxes, shipMoved }));
+
+  // Pick up, all the way from the landing's choice of type.
+  await openDraft({ email: 'pip.pickup@example.com', first: 'Pip' }, '#/join/about');
+  await pShip.waitForSelector('[data-act="delivery"]');
+  await pShip.fill('[data-field="password"]', 'koda2027');
+  await pShip.click('[data-act="delivery"][data-val="pickup"]');
+  for (let i = 0; i < 8 && !(await pShip.$('.review-sec')); i++) { await pShip.click('[data-act="next"]'); await wait(300); }
+  const pipReview = await pShip.evaluate(() => Array.from(document.querySelectorAll('.review-row')).map((r) => r.textContent).find((t) => /^Shirt delivery/.test(t)) || '');
+  await pShip.click('[data-act="next"]');
+  await pShip.waitForSelector('#sheet', { timeout: 15000 });
+  check('remote sign-up, picked up: Review and the sheet say so, with no address', pipReview.indexOf('Shirt deliveryPick up at Koda OKC') === 0 && (await shipCells('pip.pickup@example.com')) === 'Pick up|', pipReview);
+
+  // Someone who signed up before it was asked: the card on Today until they answer. A member never sees it.
+  const askers = [];
+  for (const [first, memberType] of [['Una', 'remote'], ['Uma', 'remote'], ['Mel', 'member']]) askers.push((await api({ action: 'register', gym: 'okc', memberType, payment: memberType === 'remote' ? 'card' : '', first, last: 'Unasked', email: first.toLowerCase() + '.unasked@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M', setup: GYM_SETUP })).ok);
+  const askCard = () => pShip.evaluate(() => { const c = document.querySelector('.shirt-ask'); return c ? { text: c.textContent, links: Array.from(c.querySelectorAll('a')).map((a) => a.getAttribute('href')).join(','), overflow: document.documentElement.scrollWidth - innerWidth } : null; });
+  await pShip.goto(asUrl('mel.unasked@example.com', '#/today'));
+  await pShip.waitForSelector('.tabbar');
+  await wait(400);
+  const melCard = await askCard();
+  await pShip.goto(asUrl('una.unasked@example.com', '#/today'));
+  await pShip.waitForSelector('.shirt-ask');
+  const unaCard = await askCard();
+  await pShip.screenshot({ path: path.join(OUT, 'remote-shirt-card.png') });
+  await pShip.click('[data-act="shirt-pickup"]');
+  await pShip.waitForFunction(() => !document.querySelector('.shirt-ask'), null, { timeout: 15000 });
+  const unaCells = await shipCells('una.unasked@example.com');
+  await pShip.reload();
+  await pShip.waitForSelector('.tabbar');
+  await wait(400);
+  check('a remote person who hasn’t said gets the card on Today; Pick up saves right there and it’s gone for good; a member has none',
+    askers.every(Boolean) && melCard === null && unaCard.text === HOW + 'Pick it up at your gym, or we’ll ship it to you. Shipping to a US address is free.Pick up at Koda OKCShip it to meI’m outside the US' && unaCard.links === '#/edit/delivery?pick=ship,#/edit/delivery?pick=abroad' && unaCard.overflow <= 0 &&
+    unaCells === 'Pick up|' && !(await pShip.$('.shirt-ask')), JSON.stringify({ askers, melCard, unaCard, unaCells }));
+  await pShip.goto(asUrl('uma.unasked@example.com', '#/today'));
+  await pShip.waitForSelector('.shirt-ask');
+  await pShip.click('.shirt-ask a[href$="pick=ship"]');
+  await pShip.waitForSelector('[data-field="street"]');
+  await pShip.fill('[data-field="street"]', '9 Elm Ave');
+  await pShip.fill('[data-field="city"]', 'Tulsa');
+  await pShip.selectOption('[data-field="state"]', 'OK');
+  await pShip.fill('[data-field="zip"]', '74104-1234');
+  await pShip.click('[data-act="save-edit"]');
+  await pShip.waitForSelector('.tabbar');
+  await wait(400);
+  check('…and Ship it to me opens the address, saves it and goes back to Today without the card', /#\/today/.test(pShip.url()) && !(await pShip.$('.shirt-ask')) && (await shipCells('uma.unasked@example.com')) === 'Ship|9 Elm Ave, Tulsa, OK 74104-1234', pShip.url());
+  // Shirts ordered: nothing to ask or change any more.
+  await get('/dev/cell?email=una.unasked%40example.com&col=' + encodeURIComponent('Shirt Delivery') + '&value=');
+  const orderedOn = (await api({ action: 'adminSetup', key: ADMINKEY, settings: { shirt_changes_until: '2026-01-01' } })).ok;
+  await pShip.goto(asUrl('una.unasked@example.com', '#/today'));
+  await pShip.waitForSelector('.tabbar');
+  await wait(400);
+  const orderedCard = await askCard();
+  await pShip.goto(asUrl('uma.unasked@example.com', '#/profile'));
+  await pShip.waitForSelector('#deliveryRow');
+  const orderedRow = await pShip.textContent('#deliveryRow');
+  check('once shirts are ordered: no card, and the Profile’s delivery is locked with the size', orderedOn && orderedCard === null && /^Shirt deliveryShip to 9 Elm Ave.*Need a change\? Email us\.$/.test(orderedRow) && !(await pShip.$('a[href^="#/edit/delivery"]')), JSON.stringify({ orderedOn, orderedCard, orderedRow }));
+  await api({ action: 'adminSetup', key: ADMINKEY, settings: { shirt_changes_until: '' } });
+  await cShip.close();
   }
   for (const [col] of ivPricing) await get('/dev/gym?gym=ironview&col=' + encodeURIComponent(col) + '&value=');
   await browser.close();

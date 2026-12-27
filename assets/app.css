@@ -378,6 +378,14 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .shirt-pick.is-on { border-color: var(--line); box-shadow: 0 0 0 3px var(--focus); }
 @media (min-width: 560px) { .shirt-grid { gap: 12px; } .shirt-pick { font-size: 15px; padding: 16px 10px; } }
 
+/* How a remote person gets their shirt: three choices, then the address or who to email (12/27/2026). */
+.ship-to { margin-top: 12px; }
+.ship-to .field { margin-bottom: 14px; }
+.ship-to .row-2 .field { min-width: 0; }
+.ship-free { margin: 0; font-size: 14px; }
+.ship-abroad { margin-top: 12px; overflow-wrap: anywhere; }
+select.input { height: 48px; padding-right: 8px; }
+
 /* ---------------------------------------------------------------- cards */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
 .card-pad { padding: 20px; }
@@ -1212,6 +1220,7 @@ button.side-progress { display: block; width: calc(100% - 12px); border: 0; text
 .pick-days p { margin: 0; font-size: 14.5px; color: var(--muted); }
 .pick-days-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .pick-days-btns .btn { flex: 1 1 130px; padding: 0 12px; }
+.shirt-ask .btn { flex-basis: 200px; }
 
 /* An answer wasn't kept: a whole sentence, on a line of its own where it doesn't fit next to the title. */
 #checklistCard .card-head { flex-wrap: wrap; gap: 4px 12px; }

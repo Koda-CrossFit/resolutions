@@ -174,6 +174,53 @@
     if (digits.length === 11) digits = digits.replace(/^1/, '');
     return /^[2-9][0-9]{2}[2-9][0-9]{6}$/.test(digits) ? '(' + digits.slice(0, 3) + ') ' + digits.slice(3, 6) + '-' + digits.slice(6) : '';
   }
+  // Where a shirt ships to free (12/27/2026): the 50 states and DC.
+  var STATES = ['AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'DC', 'FL', 'GA', 'HI', 'ID', 'IL', 'IN', 'IA', 'KS', 'KY', 'LA', 'ME', 'MD', 'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ', 'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'RI', 'SC', 'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY'];
+  /**
+   * A remote person's mailing address as the server keeps it (res27ShipPart_ and res27CleanShipping_, the
+   * same rules: change them together): { line: '123 Main St, Apt 4, Louisville, CO 80027', errors }, with
+   * line '' while a box needs fixing. No box keeps a comma or a period, so shipBoxes can take it apart.
+   */
+  function shipPart(v) {
+    return String(v === null || v === undefined ? '' : v).slice(0, 200)
+      .replace(/\s*[\u00bc-\u00be]/g, function (c) { return ' ' + { '\u00bc': '1/4', '\u00bd': '1/2', '\u00be': '3/4' }[c.slice(-1)]; })
+      .normalize('NFKC').replace(HIDDEN_CHARS, '')
+      .replace(/[\u2018\u2019\u02bc]/g, "'").replace(/[\u2010-\u2015\u2212]/g, '-')
+      .replace(/\b([a-z])\.(?=[a-z]\b)/gi, '$1')
+      .replace(/[.,;\s\u0000-\u001f\u007f]+/g, ' ').trim();
+  }
+  function cleanShipping(d) {
+    var street = shipPart(d.street), apt = shipPart(d.apt), city = shipPart(d.city);
+    var state = shipPart(d.state).toUpperCase(), zip = /^([0-9]{5})(?:[ -]?([0-9]{4}))?$/.exec(shipPart(d.zip));
+    var odd = /[^0-9a-z\u00c0-\u024f #'\/&()-]/i, letter = /[a-z\u00c0-\u024f]/i;
+    var digits = function (s) { return s.replace(/[^0-9]/g, '').length; };
+    var errors = {};
+    if (!street) errors.street = 'Enter your street address.';
+    else if (street.length > 80 || odd.test(street) || !letter.test(street) || digits(street) > 9) errors.street = 'Check your street address: just letters, numbers and # / -.';
+    if (apt && (apt.length > 40 || odd.test(apt) || digits(apt) > 6)) errors.apt = 'Check your apt or unit: just letters, numbers and # / -.';
+    if (!city) errors.city = 'Enter your city.';
+    else if (city.length > 50 || odd.test(city) || !letter.test(city) || digits(city) > 2) errors.city = 'Check your city.';
+    if (STATES.indexOf(state) < 0) errors.state = 'Choose your state.';
+    if (!zip) errors.zip = 'Enter your ZIP code: 5 digits, or ZIP+4.';
+    return { line: Object.keys(errors).length ? '' : [street, apt, city, state + ' ' + (zip[2] ? zip[1] + '-' + zip[2] : zip[1])].filter(Boolean).join(', '), errors: errors };
+  }
+  /** The boxes for an address that's saved (one typed on the sheet some other way goes in Street, to sort out). */
+  function shipBoxes(line) {
+    var text = String(line || '').trim(), m = /^(.+), ([A-Z]{2}) ([0-9]{5}(?:-[0-9]{4})?)$/.exec(text), parts = m ? m[1].split(', ') : [];
+    if (parts.length < 2) return { street: text, apt: '', city: '', state: '', zip: '' };
+    var city = parts.pop(), street = parts.shift();
+    return { street: street, apt: parts.join(' '), city: city, state: m[2], zip: m[3] };
+  }
+  /** What's missing from how a remote person wants their shirt (12/27/2026): {} when it's all there. */
+  function deliveryErrors(d) {
+    if (!/^(pickup|ship|abroad)$/.test(d.delivery)) return { delivery: 'Choose how you want your shirt.' };
+    return d.delivery === 'ship' ? cleanShipping(d).errors : {};
+  }
+  /** What a sign-up or a save sends for it. */
+  function deliveryBody(d) {
+    return d.delivery === 'ship' ? { delivery: 'ship', shipTo: { street: d.street, apt: d.apt, city: d.city, state: d.state, zip: d.zip } } : { delivery: d.delivery };
+  }
+
   /**
    * An address typed to find an account that's already there (sign-in, Forgot password): the looser
    * check from before 11/23/2026, as on the server (res27LookupEmail_), so someone whose address got
@@ -748,7 +795,7 @@
     addonAsk: '', // the add-on whose "Send a request?" is open on the Add-ons page (its key)
     addonBusy: false,
     pickOver: '', // the days, areas or own habits someone just tapped past the most of: that line turns to the warning color
-    keepBusy: false, // "Keep these" on the Pick your days card is on its way
+    keepBusy: '', // a Today card's button whose save is on its way: 'days' ("Keep these") or 'shirt' ("Pick up at…")
     saving: null, // the edit page (S.edit) whose save is on its way: see editSave
     addOnsAt: 0, // the server's time an add-on request from here was saved: an older copy keeps this list, see applyMe
     emailOffAt: 0, // the server's time the stop link here turned their daily email off: an older copy shows it off too
@@ -767,6 +814,8 @@
       // The gym (11/23/2026): the sign-up's first step, picked from the link's or remembered gym.
       gym: '',
       memberType: '', payment: '', first: '', last: '', phone: '', email: '', shirt: '', size: '',
+      // How a remote person gets their shirt (12/27/2026): 'pickup', 'ship' (to the address) or 'abroad'.
+      delivery: '', street: '', apt: '', city: '', state: '', zip: '',
       // The spouse discount (12/5/2026): off unless they choose it and name their spouse.
       spouse: false, spouseName: '',
       // Recommended habits start on Yes (the goal's own too, once it's picked: applyGoalPresets); the
@@ -1005,7 +1054,7 @@
     S.dailyBusy = false;
     S.askText = ''; S.askBusy = false; S.askError = ''; S.askSent = null;
     S.addonAsk = ''; S.addonBusy = false;
-    S.keepBusy = false; S.woOpen = {}; S.saveLost = 0;
+    S.keepBusy = ''; S.woOpen = {}; S.saveLost = 0;
     S.busy = false; S.saving = null; S.edit = null; // (an edit page's save on its way: see editSave)
     destroyPlayer();
     // Back on the landing page: fresh dates (a beta may have ended while signed in).
@@ -1311,7 +1360,7 @@
       clearTimeout(S.retryTimer);
       S.saveTimers = {}; S.inflight = {}; S.again = {}; S.pending = {}; S.retryDelay = 0; S.saveState = 'idle';
       S.loadingMe = false; S.dailyBusy = false; S.addonBusy = false; S.askBusy = false; S.askText = ''; S.askError = '';
-      S.keepBusy = false; S.woOpen = {}; S.saveLost = 0;
+      S.keepBusy = ''; S.woOpen = {}; S.saveLost = 0;
       S.busy = false; S.saving = null; // (an edit page's save on its way: see editSave)
       persistPending();
       destroyPlayer();
@@ -1982,6 +2031,36 @@
     return '<a class="btn btn-secondary btn-sm" href="' + esc(a.link) + '" target="_blank" rel="noopener">' + icon('external', 'ico-sm') + esc(a.button) + '<span class="sr-only">: ' + esc(a.name) + ' (opens in a new tab)</span></a>';
   }
 
+  /**
+   * How a remote person gets their shirt (12/27/2026, Kevin: "give them an option between pick up at the
+   * gym or shipping. As long as it's a US address we won't charge them extra", and from outside the US
+   * "tell them to contact us for options"): on the sign-up under the size, and on the Profile.
+   */
+  function deliveryFields(d, noLabel) {
+    var g = gymInfo(d.gym), box = function (f, label, more, cls) {
+      return '<label class="field' + (cls || '') + '"><span class="label">' + label + '</span><input class="input' + (S.errors[f] ? ' is-invalid' : '') + '" data-field="' + f + '" value="' + esc(d[f]) + '" ' + more + '>' + fieldErr(f) + '</label>';
+    };
+    var pick = function (id, ic, title) {
+      var on = d.delivery === id;
+      return '<button class="option' + (on ? ' is-on' : '') + '" data-act="delivery" data-val="' + id + '" aria-pressed="' + on + '"><span class="o-icon">' + icon(ic) + '</span><span class="o-text"><span class="o-title">' + esc(title) + '</span></span><span class="radio"></span></button>';
+    };
+    return '<div class="field delivery">' + (noLabel ? '' : '<span class="label">How do you want your shirt?</span>') +
+      '<div class="option-list" role="group" aria-label="How do you want your shirt?">' + pick('pickup', 'shirt', 'Pick up at ' + g.name) + pick('ship', 'home', 'Ship it to me') + pick('abroad', 'globe', 'I’m outside the US') + '</div>' + fieldErr('delivery') +
+      (d.delivery === 'ship' ? '<div class="pay-detail ship-to">' +
+        box('street', 'Street address', 'autocomplete="shipping address-line1" autocapitalize="words" maxlength="120"') +
+        box('apt', 'Apt or unit (optional)', 'autocomplete="shipping address-line2" maxlength="60"') +
+        box('city', 'City', 'autocomplete="shipping address-level2" autocapitalize="words" maxlength="60"') +
+        '<div class="row-2"><label class="field"><span class="label">State</span><select class="input' + (S.errors.state ? ' is-invalid' : '') + '" data-field="state" autocomplete="shipping address-level1"><option value="">Choose</option>' +
+          STATES.map(function (s) { return '<option' + (d.state === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>' + fieldErr('state') + '</label>' +
+          box('zip', 'ZIP code', 'inputmode="text" autocomplete="shipping postal-code" maxlength="12"') + '</div>' +
+        '<p class="muted ship-free">Shipping to a US address is free.</p></div>'
+      : d.delivery === 'abroad' ? '<div class="note ship-abroad">' + icon('mail', 'ico-sm') + ' Email <a href="mailto:' + esc(g.contactEmail) + '">' + esc(g.contactEmail) + '</a> and we’ll go over your options.</div>' : '') + '</div>';
+  }
+  /** That choice in words, for Review and the Profile ('' when there's none yet). */
+  function deliveryText(how, address, g) {
+    return how === 'pickup' ? 'Pick up at ' + g.name : how === 'ship' ? 'Ship to ' + address : how === 'abroad' ? 'Outside the US' : '';
+  }
+
   function shirtFields(d) {
     var g = gymInfo(d.gym);
     fitShirt(d, g);
@@ -2006,9 +2085,12 @@
    * so bring them up above it. (Measured: scrollIntoView with a scroll-margin left them behind the bar
    * in an older Chrome, where they were already inside the window.)
    */
-  function showSizes() {
-    var sizes = document.querySelector('.size-field'), bar = document.querySelector('.flow-foot');
+  function showSizes() { showAboveBar('.size-field'); }
+  /** (keep: something that stays in sight under the page's top bar, for what's taller than the screen.) */
+  function showAboveBar(sel, keep) {
+    var sizes = document.querySelector(sel), bar = document.querySelector('.flow-foot'), top = keep && document.querySelector(keep), head = document.querySelector('.flow-head');
     var under = sizes && bar ? sizes.getBoundingClientRect().bottom - bar.getBoundingClientRect().top : 0;
+    if (top && head) under = Math.min(under, top.getBoundingClientRect().top - head.getBoundingClientRect().bottom - 8);
     if (under > 0) window.scrollBy({ top: under, behavior: 'smooth' });
   }
 
@@ -2043,7 +2125,7 @@
         (S.emailTaken ? '<span class="error">This email is already signed up. <a href="#/signin">Sign in instead</a></span>' : '') + '</label>' +
       '<label class="field"><span class="label">Create a password</span><span class="input-wrap"><input class="input' + (S.errors.password ? ' is-invalid' : '') + '" type="password" data-field="password" value="' + esc(S.password) + '" autocomplete="new-password" minlength="6"><button class="icon-btn reveal" type="button" data-act="reveal" aria-label="Show password">' + icon('eye') + '</button></span>' +
         (S.errors.password ? fieldErr('password') : '<span class="hint">At least 6 characters.</span>') + '</label>' +
-      shirtFields(d);
+      shirtFields(d) + (d.memberType === 'remote' ? deliveryFields(d) : '');
   }
 
   function stepGoal(d, title, lead) {
@@ -2355,9 +2437,10 @@
       ['Gym', esc(g.name) + '<span class="sub">' + esc(g.city) + '</span>', 'gym'],
       ['Joining as', joining, hasPriceStep(d) ? 'payment' : ''],
       ['Shirt', esc(!d.shirt ? 'Choose your shirt' : shirtName(d.shirt) + ' · ' + (d.size || 'choose your size')), 'about'],
+    ].concat(d.memberType === 'remote' ? [['Shirt delivery', esc(Object.keys(deliveryErrors(d)).length ? 'Choose how you want your shirt' : deliveryText(d.delivery, cleanShipping(d).line, g)), 'about']] : [], [
       ['Main focus', esc(goalLabel(d.goal)), 'goal'],
       ['Checklist', checklistPreviewText(d).map(esc).join('<br>'), 'track'],
-    ];
+    ]);
     // (A gym with no coaches listed skips ranking them.)
     if (g.coaches.length) rows.push(['Coaches', d.coaches.length ? d.coaches.map(function (x, i) { return (i + 1) + '. ' + esc(x); }).join('<br>') : 'No preference', 'coaches']);
     // (The gym's add-ons, when it has a step for them: 1.10.0.)
@@ -2393,7 +2476,9 @@
       if (String(S.password).length < 6) e.password = 'Use at least 6 characters.';
       if (!d.shirt) e.shirt = 'Choose a shirt or tank.';
       else if (!d.size) { var sg = gymInfo(d.gym); e.size = sg.teeOnly ? sg.name + ' is doing T-Shirts only. Choose your T-Shirt size.' : 'Choose your size.'; }
+      if (d.memberType === 'remote') Object.assign(e, deliveryErrors(d));
     }
+    if (step === 'delivery') Object.assign(e, deliveryErrors(d));
     if (step === 'shirt') {
       if (!d.shirt) e.shirt = 'Choose a shirt or tank.';
       else if (!d.size) e.size = 'Choose your size.';
@@ -2441,10 +2526,11 @@
     // Never an account with an unanswered habit or one missing its details (12/7/2026).
     if (step === 'review' && habitsIncomplete(d)) { S.returnToReview = true; toHabits(d, false); return; }
     // Nor one with no shirt size (1.8.0: a tank picked before the gym went to T-Shirts only), or no phone
-    // number (1.13.0: answers saved on this phone before it was asked for).
+    // number (1.13.0: answers saved on this phone before it was asked for), or a remote one that doesn't
+    // say how they want their shirt (12/27/2026, the same way).
     if (step === 'review') {
       fitShirt(d, gymInfo(d.gym));
-      if (!d.shirt || !d.size || !cleanPhone(d.phone)) { saveDraft(); S.errors = validateStep('about', d); S.scrollToError = true; S.returnToReview = true; go('#/join/about'); return; }
+      if (!d.shirt || !d.size || !cleanPhone(d.phone) || (d.memberType === 'remote' && Object.keys(deliveryErrors(d)).length)) { saveDraft(); S.errors = validateStep('about', d); S.scrollToError = true; S.returnToReview = true; go('#/join/about'); return; }
     }
     if (step === 'review') return submitRegistration();
     // A sign-up from before the gym step: back to where it was (by way of choosing how to pay, if this
@@ -2509,7 +2595,7 @@
     // At a gym with a Pay Link everyone pays in its PushPress, members and the beta included (1.10.0):
     // the server wants 'pushpress' there, and refuses it anywhere else (a page from before the change reloads).
     var payment = g.payLink ? 'pushpress' : d.memberType === 'remote' && offered.indexOf(d.payment) >= 0 ? d.payment : '';
-    sendSignUp({
+    sendSignUp(Object.assign({
       token: '', gym: gymIdOf(d.gym), memberType: d.memberType, payment: payment, first: d.first.trim(), last: d.last.trim(),
       // The price this page showed (12/5/2026): if the gym's changed since, the server says so and
       // they see the new one. And the spouse discount, with the spouse's name.
@@ -2520,7 +2606,7 @@
       phone: cleanPhone(d.phone), email: d.email.trim(), password: S.password, shirt: d.shirt, size: d.size, setup: setupFromDraft(d), beta: !!store.get('res27.beta', false) || !!betaInfo() || !!d.sawBeta,
       // The add-ons picked (1.10.0): request ones still offered to them, which the server sends on.
       addOns: pickedAddOns(d).map(function (a) { return a.key; }),
-    }).then(function (r) {
+    }, d.memberType === 'remote' ? deliveryBody(d) : {})).then(function (r) {
       S.busy = false;
       S.lostSignUp = '';
       S.token = r.token;
@@ -2552,8 +2638,8 @@
       if (e.code === 'exists') { S.emailTaken = true; go('#/join/about'); return; }
       // A name the server won't take (1.7.1: it has a web link in it): back to where it's typed, then
       // to Review again. (The About step says so first: only an answer saved before this gets here.)
-      // (1.13.0) And a phone number it won't take.
-      if (e.code === 'name' || e.code === 'phone') { S.errors = validateStep('about', d); S.scrollToError = true; S.returnToReview = true; go('#/join/about'); return; }
+      // (1.13.0) And a phone number it won't take, or (12/27/2026) a mailing address.
+      if (/^(name|phone|delivery|address)$/.test(e.code)) { S.errors = validateStep('about', d); S.scrollToError = true; S.returnToReview = true; go('#/join/about'); return; }
       if (e.code === 'gym') { go('#/join/gym'); return; }
       // The gym went to T-Shirts only since this page loaded (1.8.0), or its sizes changed (1.12.0): its
       // fresh details, then their size on the About step, then Review.
@@ -2883,7 +2969,7 @@
   }
 
   function dayBody(date, day) {
-    var parts = [date === S.me.program.today ? pickDaysCard() : '', checklistCard(date, day)];
+    var parts = [date === S.me.program.today ? shirtAskCard() + pickDaysCard() : '', checklistCard(date, day)];
     var tip = goalTip(day.week);
     if (tip) parts.push('<section class="card card-pad" style="margin-top:16px"><div class="kicker">Coach tip · ' + esc(goalLabel(S.me.person.setup.goal)) + '</div><p style="margin:8px 0 0;font-size:15.5px;font-weight:500">' + esc(tip) + '</p></section>');
     if (date === S.me.program.today) parts.push(installCard());
@@ -2912,30 +2998,47 @@
     var lead = what.charAt(0).toUpperCase() + what.slice(1) + (kinds.length > 1 || fin ? ' now have their own days' : ' now has its own days') + (fin ? ', with the workouts in the app' : ', with each session in the app');
     return '<section class="card card-pad pick-days" style="margin-top:16px"><h3>Pick your days</h3>' +
       '<p>' + esc(lead) + '. We put ' + esc(andList(ours)) + '.</p>' +
-      '<div class="pick-days-btns"><a class="btn btn-primary" href="#/edit/days">Choose my days</a><button class="btn btn-secondary" data-act="keep-days"' + (S.keepBusy || S.saving ? ' aria-disabled="true"' : '') + '>' + (S.keepBusy ? '<span class="spinner"></span>Saving…' : 'Keep these') + '</button></div></section>';
+      '<div class="pick-days-btns"><a class="btn btn-primary" href="#/edit/days">Choose my days</a><button class="btn btn-secondary" data-act="keep-days"' + (S.keepBusy || S.saving ? ' aria-disabled="true"' : '') + '>' + (S.keepBusy === 'days' ? '<span class="spinner"></span>Saving…' : 'Keep these') + '</button></div></section>';
   }
   /** "Keep these": the days and areas we put them on are their own pick from now on, so the card is done. */
-  function keepDays() {
+  function keepDays() { cardSave('days', { setup: setupFromDraft(draftFromPerson()) }, '[data-act="keep-days"]', 'Saved. You can change your days any time on your Profile.'); }
+  /**
+   * "How do you want your shirt?" (12/27/2026): for a remote person who hasn't said (they signed up before it
+   * was asked, or were a member until now), the same way: until they answer. Picking it up saves right here;
+   * the other two open the page with the address, or who to email. Not once shirts are ordered: it's locked.
+   * (delivery isn't there at all from an older backend, which couldn't keep an answer.)
+   */
+  function shirtAskCard() {
+    var p = S.me.person;
+    if (p.type !== 'Remote' || p.delivery !== '' || shirtsOrdered()) return '';
+    var busy = S.keepBusy || S.saving ? ' aria-disabled="true"' : '';
+    return '<section class="card card-pad pick-days shirt-ask" style="margin-top:16px"><h3>How do you want your shirt?</h3>' +
+      '<p>Pick it up at your gym, or we’ll ship it to you. Shipping to a US address is free.</p>' +
+      '<div class="pick-days-btns"><button class="btn btn-secondary" data-act="shirt-pickup"' + busy + '>' + (S.keepBusy === 'shirt' ? '<span class="spinner"></span>Saving…' : 'Pick up at ' + esc(gymInfo(p.gym).name)) + '</button>' +
+      '<a class="btn btn-secondary" href="#/edit/delivery?pick=ship">Ship it to me</a><a class="btn btn-secondary" href="#/edit/delivery?pick=abroad">I’m outside the US</a></div></section>';
+  }
+  /** A Today card's own button: saves, and the card is done. */
+  function cardSave(kind, body, sel, msg) {
     if (!S.me || S.keepBusy || S.saving) return; // (a save from the days page is still on its way)
     var session = S.session;
-    S.keepBusy = true;
+    S.keepBusy = kind;
     render();
-    focusOn('[data-act="keep-days"]');
-    api('setup', { setup: setupFromDraft(draftFromPerson()) }).then(function (r) {
+    focusOn(sel);
+    api('setup', body).then(function (r) {
       if (session !== S.session) return;
-      S.keepBusy = false;
+      S.keepBusy = '';
       if (S.edit) S.lastRouteKey = ''; // (an edit page that waited for this opens as a new page: see editSave)
       applyMe(r.me);
       render();
       // (Focus goes to the list that's now in the card's place, not to the top of the page.)
       focusOn('#previewHead, #checklistHead');
-      toast('Saved. You can change your days any time on your Profile.', false, 4000);
+      toast(msg, false, 4000);
     }, function (e) {
       if (session !== S.session) return;
-      S.keepBusy = false;
+      S.keepBusy = '';
       if (S.edit) S.lastRouteKey = '';
       render();
-      focusOn('[data-act="keep-days"]');
+      focusOn(sel);
       toast('That change didn’t save: ' + e.message, true);
     });
   }
@@ -3330,7 +3433,7 @@
         '<div class="day" style="font-size:52px;margin-top:10px">' + (days === 1 ? 'Starts tomorrow' : days + ' days to go') + '</div>' +
         '<div class="date">Day 1 is ' + esc(fmtLong(p.start)) + ' · ' + esc(weeksText(p.length)) + ', through ' + esc(fmt(p.end, { month: 'short', day: 'numeric' })) + '</div>' +
         '<div class="hero-stats"><span class="hero-stat">' + icon('target', 'ico-sm') + esc(goalLabel(person.setup.goal)) + '</span>' + (person.setup.track && person.setup.track.nutrition ? '<span class="hero-stat">' + icon('plate', 'ico-sm') + esc(person.setup.plan === 'other' ? person.setup.planOther : (planInfo(person.setup.plan) || {}).label) + '</span>' : '') + '</div>' +
-      '</section>' + pay + pickDaysCard() + preview + getReady +
+      '</section>' + pay + shirtAskCard() + pickDaysCard() + preview + getReady +
       (tip ? '<section class="card card-pad" style="margin-top:16px"><div class="kicker">Coach tip · ' + esc(goalLabel(person.setup.goal)) + '</div><p style="margin:8px 0 0;font-size:15.5px;font-weight:500">' + esc(tip) + '</p></section>' : '') +
       installCard() +
     '</div><aside class="rail">' + railHtml() + '</aside></div>';
@@ -4031,6 +4134,11 @@
     }
     // (1.8.0) A shirt their gym doesn't have: it says why, and to pick a size.
     var shirtLocked = shirtsOrdered(), shirtOff = shirtNote(p, g), shirtSwap = shirtOff ? '<span class="meta" style="display:block">' + esc(shirtOff) + ' Tap to choose your size.</span>' : '';
+    // (12/27/2026) How a remote person gets it: theirs to change until shirts are ordered, like the size.
+    var how = deliveryText(p.delivery, p.shipTo, g), howSub = p.delivery === 'abroad' ? '<span class="meta" style="display:block">Email ' + esc(g.contactEmail) + ' and we’ll go over your options.</span>' : '';
+    var deliveryRow = p.type !== 'Remote' || typeof p.delivery !== 'string' ? ''
+      : shirtLocked ? '<div class="list-row" id="deliveryRow"><span class="ci-icon">' + icon('home') + '</span><span class="grow"><span class="meta">Shirt delivery</span><span class="title" style="display:block;overflow-wrap:anywhere">' + esc(how || 'Not chosen yet') + '</span>' + (howSub || '<span class="meta" style="display:block">Need a change? Email us.</span>') + '</span></div>'
+      : row('home', 'Shirt delivery', '<span style="overflow-wrap:anywhere">' + esc(how || 'Choose how you want your shirt') + '</span>' + howSub, '#/edit/delivery?from=profile');
     return '<h1 class="page-title">Profile</h1><p class="page-sub">Your challenge setup. Change anything, any time.</p>' +
       '<section class="card card-pad" style="display:flex;gap:16px;align-items:center"><span class="avatar avatar-lg">' + esc(initials(p)) + '</span><span style="min-width:0"><b style="font-size:19px;display:block">' + esc(p.first + ' ' + p.last) + '</b><span class="muted" style="font-size:14px;overflow-wrap:anywhere">' + esc(p.email) + '</span>' +
         '<span class="chips" style="margin-top:8px"><span class="badge">' + (p.type === 'Remote' ? 'Remote participant' : p.type === 'Test' ? (S.me.program.beta ? 'Beta tester' : 'Test account') : 'Koda member') + '</span>' + (p.team ? '<span class="badge badge-brand">' + esc(teamLabel(p.team)) + '</span>' : '') + (p.coach ? '<span class="badge badge-silver">Coach ' + esc(p.coach) + '</span>' : '') + '</span></span></section>' +
@@ -4045,6 +4153,7 @@
         (shirtLocked
           ? '<div class="list-row"><span class="ci-icon">' + icon('shirt') + '</span><span class="grow"><span class="meta">Shirt · ordered</span><span class="title" style="display:block">' + esc(shirtName(p.shirt) + ' · ' + p.size) + '</span><span class="meta" style="display:block">Need a swap? Email us.</span></span></div>'
           : row('shirt', 'Shirt', esc(shirtName(p.shirt) + ' · ' + p.size) + shirtSwap, '#/edit/shirt')) +
+        deliveryRow +
         // The gym's add-ons (1.10.0): what they've asked for, or that there are some to look at.
         (hasAddOnsPage() ? row('plus', 'Add-ons', esc((p.addOns || []).length ? (p.addOns || []).length + ' requested' : 'Optional extras at ' + g.short), '#/addons') : '') +
       '</div></section>' + dailyCard + payment +
@@ -4217,6 +4326,8 @@
     d.coaches = (s.coaches || []).slice();
     d.shirt = p.shirt;
     d.size = p.size;
+    d.delivery = p.delivery || '';
+    if (d.delivery === 'ship') Object.assign(d, shipBoxes(p.shipTo));
     d.gym = gymIdOf(p.gym) || GYM_DEFAULT;
     return d;
   }
@@ -4263,24 +4374,31 @@
     };
   }
 
+  /** An edit page's draft: what's saved, with the choice tapped on Today's shirt card on a delivery that has none. */
+  function editDraft() {
+    var d = draftFromPerson();
+    if (S.edit.section === 'delivery' && !d.delivery && /^(ship|abroad)$/.test(S.edit.pick)) d.delivery = S.edit.pick;
+    return d;
+  }
+
   /** The page an edit link draws: the days link with no finishers, skill work or mobility, like any other, shows the habits page ('track'). */
   function editShows(section, d) {
     if (section === 'days') return d.track.finishers || d.track.skill || d.track.mobility ? 'days' : 'track';
-    return /^(gym|goal|coaches|shirt|password)$/.test(section) ? section : 'track';
+    return /^(gym|goal|coaches|shirt|delivery|password)$/.test(section) ? section : 'track';
   }
 
-  /** Where an edit page goes after Save or Cancel: the days page goes back to Today's card, or to the Profile it was opened from. */
-  function editBack() { return S.edit && S.edit.section === 'days' && S.edit.from !== 'profile' ? '#/today' : '#/profile'; }
+  /** Where an edit page goes after Save or Cancel: the days and shirt delivery pages go back to Today's card, or to the Profile they were opened from. */
+  function editBack() { return S.edit && /^(days|delivery)$/.test(S.edit.section) && S.edit.from !== 'profile' ? '#/today' : '#/profile'; }
 
   function viewEdit(section) {
-    if (!S.edit || S.edit.section !== section) { S.edit = { section: section, d: draftFromPerson(), from: route().params.from || '' }; S.errors = {}; S.formError = ''; S.pickOver = ''; }
+    if (!S.edit || S.edit.section !== section) { S.edit = { section: section, from: route().params.from || '', pick: route().params.pick || '' }; S.edit.d = editDraft(); S.errors = {}; S.formError = ''; S.pickOver = ''; }
     // (Opened while another page's change, or "Keep these", is still saving: it waits for that, see editSave.)
     if ((S.saving && S.edit !== S.saving) || S.keepBusy) {
       S.edit.d = null;
       return flowFrame({ steps: [], step: '', body: '<h1>One moment</h1><div class="edit-wait" role="status"><span class="spinner"></span><span>Saving your last change…</span></div>', foot: '<button class="btn btn-secondary" data-act="cancel-edit">Cancel</button>', backAct: 'cancel-edit' });
     }
     if (!S.edit.d) {
-      S.edit.d = draftFromPerson(); S.edit.base = '';
+      S.edit.d = editDraft(); S.edit.base = '';
       if (S.edit.fresh) {
         // (Made again for fresh data, it's the same page: its "the most" line and errors stay, while
         // they're still so: another phone may have changed what they're about, review 12/11/2026.)
@@ -4305,6 +4423,9 @@
       var shirtGym = gymInfo(d.gym), off = shirtNote(S.me.person, shirtGym);
       body = '<h1>Your shirt</h1><p class="lead">' + (off ? esc(off) + (!shirtGym.teeOnly ? ' Choose another size or style.' : isTank(S.me.person.shirt) ? ' Choose your T-Shirt size.' : ' Choose another size.')
         : shirtGym.teeOnly ? 'Change your size.' : 'Change your style or size.') + '</p>' + shirtFields(d);
+    }
+    else if (section === 'delivery') {
+      body = '<h1>How do you want your shirt?</h1><p class="lead">' + (S.me.person.type !== 'Remote' ? 'Your shirt will be at ' + esc(gymInfo(d.gym).name) + '.' : 'You can change this until shirts are ordered.') + '</p>' + (S.me.person.type === 'Remote' ? deliveryFields(d, true) : '');
     }
     else if (section === 'password') {
       body = '<h1>Change password</h1><p class="lead">You’ll stay signed in here. Other devices will need the new password.</p>' +
@@ -4396,11 +4517,11 @@
       if (first && first.scrollIntoView) first.scrollIntoView({ block: 'center', behavior: 'smooth' });
       return;
     }
-    // A shirt saves on its own (1.9.0): a size has nothing to do with the habits, so this phone's copy
+    // A shirt saves on its own (1.9.0), and so does how a remote person gets it (12/27/2026): a size has nothing to do with the habits, so this phone's copy
     // of them doesn't go along (it could be older than what they saved on another one). The days go
     // with the pages that show them, and with the rest once they're their own pick (setupFromDraft).
     var picks = section === 'track' || section === 'days';
-    var body = section === 'shirt' ? { shirt: d.shirt, size: d.size } : { setup: setupFromDraft(d, !picks && (S.me.person.setup.pickDays || S.me.person.setup.pickSkillDays)) };
+    var body = section === 'shirt' ? { shirt: d.shirt, size: d.size } : section === 'delivery' ? deliveryBody(d) : { setup: setupFromDraft(d, !picks && (S.me.person.setup.pickDays || S.me.person.setup.pickSkillDays)) };
     var back = editBack(), save = editSave();
     api('setup', body).then(function (r) {
       var still = save.landed();
@@ -4630,6 +4751,12 @@
 
   document.addEventListener('change', function (e) {
     var el = e.target;
+    // (The State list: a phone filling the address in may only say it changed.)
+    if (el.tagName === 'SELECT' && el.dataset.field) {
+      var sd = route().name === 'edit' && S.edit ? S.edit.d : S.draft;
+      if (sd[el.dataset.field] !== el.value) { setDraftField(sd, el.dataset.field, el.value); if (sd === S.draft) saveDraft(); }
+      return;
+    }
     if (el.type !== 'checkbox' || !el.dataset || !el.dataset.field) return;
     if (route().name === 'edit' && S.edit) setDraftField(S.edit.d, el.dataset.field, el.checked);
     else { setDraftField(S.draft, el.dataset.field, el.checked); saveDraft(); }
@@ -4789,6 +4916,14 @@
         rerender();
         focusOn('[data-act="size"][data-size="' + d.size + '"]');
         break;
+      case 'delivery':
+        d.delivery = el.dataset.val;
+        ['delivery', 'street', 'apt', 'city', 'state', 'zip'].forEach(function (k) { delete S.errors[k]; });
+        rerender();
+        focusOn('[data-act="delivery"][data-val="' + d.delivery + '"]');
+        showAboveBar('.delivery', '.delivery');
+        break;
+      case 'shirt-pickup': cardSave('shirt', { delivery: 'pickup' }, '[data-act="shirt-pickup"]', 'Saved. You can change it on your Profile until shirts are ordered.'); break;
       case 'goal':
         d.goal = el.dataset.goal;
         delete S.errors.goal;
