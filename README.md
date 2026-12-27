@@ -63,7 +63,7 @@ Changes to Settings and Days show in the app within about a minute.
   At a gym with `One Team` on, everyone with no Team typed is on the gym's team (see [One-team gyms](#one-team-gyms)).
 - **Remove someone:** set `Status` to `Removed`. They're signed out and can't sign back in.
 - **Close sign-ups:** set `registration_open` to FALSE in Settings. Signing in keeps working.
-- **Close sign-ups by themselves** (12/27/2026): type the last day in `registration_close` on the Settings
+- **Close sign-ups by themselves** (1.19.0, 12/27/2026): type the last day in `registration_close` on the Settings
   tab, like `2027-01-17` (Kevin's date, a Sunday). People can sign up through the end of that day, Mountain
   time (the app's clock, for every gym: 1 AM Central). After that it's as if `registration_open` were
   FALSE: the front page says "Sign-ups are closed for now" with the gym's contact email, and a sign-up
@@ -627,7 +627,7 @@ sizes. Picking one is turned down on the last step, and the page comes back with
 
 ### Remote people's shirts
 
-Kevin, 12/27/2026: "ask remote people their address at sign up and give them an option between pick up at
+1.19.0, Kevin 12/27/2026: "ask remote people their address at sign up and give them an option between pick up at
 the gym or shipping. As long as it's a US address we won't charge them extra", and for an address outside
 the US, "tell them to contact us for options". People of Type Remote, at any gym, are asked "How do you want
 your shirt?" under the shirt size on the About you step. Members aren't asked: theirs is at their gym.
@@ -914,7 +914,7 @@ with no email listed: it goes to the gym's `Contact Email`, its [owner's](#gym-o
 `contact_email`). Every question is also kept on the Questions tab. Five an hour and twenty a day per person, up to 2,000
 characters. Coaches' addresses never reach the app.
 
-**When a question's email doesn't go out** (12/27/2026): its `Emailed` cell on the Questions tab says
+**When a question's email doesn't go out** (1.19.0, 12/27/2026): its `Emailed` cell on the Questions tab says
 `NOT SENT` (the app told them "Saved. The Koda team will get back to you"), and `node dev/live.js
 summary` lists it under `questionsUnsent`: who, their gym, when, and the first 60 characters.
 `node dev/live.js questions-resend` lists them with where each one would go (Coach Riley, the gym's
@@ -1214,11 +1214,11 @@ a Yes on another day stays, a locked day shows the plain row.
 
 ```
 node dev/server.js            # http://localhost:8790, real backend on an in-memory fake sheet
-node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up + phone numbers + T-Shirts only + shirt styles + walkthrough + finisher, skill work and mobility days + six weeks of workouts and skill sessions tests (327)
-node tests/e2e.js             # browser walkthrough (452 checks) + screenshots (needs the dev server;
+node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up + phone numbers + T-Shirts only + shirt styles + walkthrough + finisher, skill work and mobility days + six weeks of workouts and skill sessions + gym links + email typos + repeat sign-ups + remote shirts + plan changes + sign-ups closing + the 1.13.0 page tests (374)
+node tests/e2e.js             # browser walkthrough (481 checks) + screenshots (needs the dev server;
                               #   E2E_BASE=http://localhost:<port> for another port)
 node tests/endbeta-cli.js     # live.js end-beta / purge-tests / beta against the dev server (resets it; 45 checks)
-node tests/email-cli.js       # live.js gyms / gym-set / email-* / addons-* / welcome-resend / questions-resend commands against the dev server (95 checks)
+node tests/email-cli.js       # live.js gyms / gym-set / email-* / addons-* / welcome-resend / questions-resend commands against the dev server (105 checks)
 ```
 
 The two CLI scripts take `BASE=http://localhost:<port>` for a dev server on another port.
@@ -1265,8 +1265,53 @@ clasp update-deployment AKfycbwWjHrhE6k3vVPDXD4qi3VLxZVAXMykAFIKocoUiq0BtXdv2XLy
 Then, from this folder, run `node dev/live.js setup` **before** pushing the front end: it brings
 the sheet up to the new code (new columns, setting descriptions, one-time fixes such as the
 11/10 change of bonus tasks from 4 points to 1). Check the backend version with
-`…/exec?action=res27Health`; `setup` checks it too, and stops if the live backend isn't 1.18 yet
+`…/exec?action=res27Health`; `setup` checks it too, and stops if the live backend isn't 1.19 yet
 (an `update-deployment` that pointed at the wrong version), before anything changes.
+
+**1.19.0 (remote people's shirts, sign-ups closing by themselves and the rest of 12/27/2026; app 1.14.0) deploy
+order:** suites green; `dev/install-backend.js`, diff, push, version, deploy; check the version; `setup`,
+once, at a quiet time (nobody can sign up or save while it runs); type `2027-01-17` in `registration_close`
+on the Settings tab; push the front end; run `node dev/live.js summary`.
+
+- **What `setup` adds:** two columns on Participants, `Shirt Delivery` and `Shipping Address`, right after
+  Size (everything to their right moves over two), and one setting, `registration_close`, blank. Nothing on
+  the Questions tab or any other: `questions-resend` uses the `Emailed` column that's there already.
+- **The backend goes first:** 1.18.0 turns down the plan "Recommended Plan with specific modifications",
+  drops a remote person's shirt choice without a word, and still offers the sizes above 2XL. And `setup`
+  goes before the page: until the columns are there a choice made on a sign-up isn't kept (Today asks again).
+- **`registration_close`:** until the date is typed, sign-ups never close by themselves. It takes up to a
+  minute. In the summary, `signUps` should then say `openNow: true`, `closeDate: 2027-01-17` and no
+  `problem`.
+- **Look at `questionsUnsent` in that summary too.** It goes back to the first question ever asked. Type
+  `Answered` in the `Emailed` cell of any that's been dealt with before running `questions-resend`.
+- **A 1.13.0 page still open can** sign people up (a remote person's two new cells stay blank, and the new
+  page asks them on Today), sign them in, save their days and change their Profile. Sending a sign-up again
+  after its answer got lost now signs them in there too. `tests/old-page.test.js` sends what it sends.
+- **It can't** take a T-Shirt bigger than 2XL (one opened before the deploy still lists them, and says which
+  sizes there are on the last step), offer the new plan or its previews, or ask how a remote person wants
+  their shirt. Someone who picked the new plan on another phone gets an error there on Nutrition › My plan
+  until that page reloads; their days still save. After the closing date it may still show the sign-up, but
+  the last step turns it away.
+- **Then share the new gym links** (`/resolutions/okc/` and so on: see [Six gyms](#six-gyms)). They work only
+  once the page is out.
+
+**Rolling 1.19.0 back:** the page first, then the backend, the other way round from 1.18.0 (the 1.13.0 page works
+with 1.19.0, but the 1.14.0 page offers a plan 1.18.0 turns down). Before either, move anyone on "Recommended
+Plan with specific modifications" to Resolutions Recommended Plan (the summary's `plans` counts them; they can do
+it on their Profile). Then:
+
+1. The page: `git checkout a76451e -- index.html assets`, commit, push. Leave the six gym folders (`okc/` and
+   the rest) where they are: they work with the 1.13.0 page, and without them every link shared since is a
+   "not found".
+2. The backend, only if it has to go too: point the deployment back at the 1.18.0 version and push its file
+   (`git show a76451e:apps-script/Resolutions27.js`).
+
+With only the page back, sign-ups still close by themselves, the emails keep their new words and nothing on the
+sheet is lost; remote people just can't say how they want their shirt. With the backend back too:
+`registration_close` does nothing, so set `registration_open` to FALSE by hand after January 17; sizes above
+2XL are offered again; a sign-up sent again after a lost answer is told the email is taken; and
+`questions-resend`, `chargeList`, `questionsUnsent` and the remote shirt lists are gone. The two columns, what's
+in them and the setting can stay: 1.18.0 ignores them, and they're picked up again when 1.19.0 is back.
 
 **1.18.0 (phone numbers) deploy order:** suites green; `dev/install-backend.js`, diff, push, version,
 deploy; check the version; `setup`, once, at a quiet time (it adds the Phone column after Email, so

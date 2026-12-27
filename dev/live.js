@@ -56,7 +56,7 @@
  *                                                      hourly limit included: lists them with a code;
  *                                                      --yes=<code> sends exactly that list. Junk on it?
  *                                                      Set Status to Removed on those rows first)
- * Questions whose email to the coach or gym didn't go (12/27/2026):
+ * Questions whose email to the coach or gym didn't go (1.19.0, 12/27/2026):
  *   node dev/live.js questions-resend [--yes=<code>]  (lists them with a code; --yes=<code> sends exactly
  *                                                      that list)
  * T-Shirts only, and filming a walkthrough (1.13.0, 12/11/2026):
@@ -345,10 +345,10 @@ function printGym(g, counts) {
     // and the Gyms tab's Member Price, Member Billing and Spouse Discount; 1.10.0: the Gyms tab's
     // Pay Link, Pay Note and One Team, Participants' Add-ons, and the Add-ons and Add-on Requests
     // tabs; 1.11.0: the Gyms tab's Spouse Card URL; 1.13.0: its T-Shirt Only, and Settings'
-    // tour_email; 1.16.0: the Gyms tab's Assistant Coaches; 1.18.0: Participants' Phone; then
-    // Participants' Shirt Delivery and Shipping Address, 12/27/2026), and the page would then go out
-    // against it.
-    await needVersion(1, 18, 'setup for this front end (the phone number on the sign-up)');
+    // tour_email; 1.16.0: the Gyms tab's Assistant Coaches; 1.18.0: Participants' Phone; 1.19.0:
+    // Participants' Shirt Delivery and Shipping Address, and Settings' registration_close), and the
+    // page would then go out against it.
+    await needVersion(1, 19, 'setup for this front end (how remote people get their shirt)');
     const settings = flags['--welcome'] !== undefined ? { welcome_email: /^true$/i.test(flags['--welcome']) } : undefined;
     out = await post({ action: 'adminSetup', key, settings });
   } else if (cmd === 'setting') {
@@ -695,8 +695,8 @@ function printGym(g, counts) {
     }
   } else if (cmd === 'questions-resend') {
     // (12/27/2026) Like welcome-resend: the list first, with a code; --yes=<code> sends exactly that list.
+    await needVersion(1, 19, 'questions-resend');
     const list = await post({ action: 'adminQuestionResend', key, dryRun: true });
-    if (list.code === 'unknown') throw new Error(WHERE + ' doesn’t have questions-resend yet (deploy first)');
     if (!list.ok) throw new Error('listing the questions that didn’t go failed: ' + list.error);
     const items = list.questions.map((q) => ({ id: q.key }));
     if (flags['--yes']) confirmCode(flags['--yes'], items, 'node dev/live.js questions-resend');
