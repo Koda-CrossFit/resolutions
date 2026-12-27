@@ -5777,11 +5777,12 @@ function res27HomeScreen_(site) {
   var link = site ? '<a href="' + res27Html_(site) + '" style="color:#0F1925">the app link</a>' : 'the app link';
   var iphone = ' in Safari, tap Share, then “Add to Home Screen”.';
   var android = 'open it in Chrome, tap the menu (three dots), then “Add to Home screen”.';
+  var inside = 'If it opens inside your email app, use the menu there to open it in Safari or Chrome first.';
   var last = 'Then sign in once there and it remembers you.';
   return {
     html: '<div style="background:#F0F2F5;border-radius:12px;padding:14px 16px;margin:18px 0 0"><b>' + head + '</b><br>' +
-      '<b>iPhone:</b> open ' + link + iphone + '<br><b>Android:</b> ' + android + '<br>' + last + '</div>',
-    text: head + '\niPhone: open the app link' + (site ? ' (' + site + ')' : '') + iphone + '\nAndroid: ' + android + '\n' + last,
+      '<b>iPhone:</b> open ' + link + iphone + '<br><b>Android:</b> ' + android + '<br>' + inside + '<br>' + last + '</div>',
+    text: head + '\niPhone: open the app link' + (site ? ' (' + site + ')' : '') + iphone + '\nAndroid: ' + android + '\n' + inside + '\n' + last,
   };
 }
 

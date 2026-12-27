@@ -785,9 +785,9 @@ test('the welcome email ends with the home-screen steps, in both parts, with the
   for (const [email, link] of [['ann@example.com', 'https://koda-crossfit.github.io/resolutions/?gym=okc'], ['bea@example.com', 'https://koda-crossfit.github.io/resolutions/']]) {
     const m = mailTo(gas, email)[0];
     assert.ok(m.htmlBody.includes('<b>Put Resolutions on your home screen</b><br><b>iPhone:</b> open <a href="' + link + '" style="color:#0F1925">the app link</a> in Safari, tap Share, then “Add to Home Screen”.<br>' +
-      '<b>Android:</b> open it in Chrome, tap the menu (three dots), then “Add to Home screen”.<br>Then sign in once there and it remembers you.</div>'), m.htmlBody);
+      '<b>Android:</b> open it in Chrome, tap the menu (three dots), then “Add to Home screen”.<br>If it opens inside your email app, use the menu there to open it in Safari or Chrome first.<br>Then sign in once there and it remembers you.</div>'), m.htmlBody);
     assert.ok(m.body.endsWith('\n\nPut Resolutions on your home screen\niPhone: open the app link (' + link + ') in Safari, tap Share, then “Add to Home Screen”.\n' +
-      'Android: open it in Chrome, tap the menu (three dots), then “Add to Home screen”.\nThen sign in once there and it remembers you.'), m.body);
+      'Android: open it in Chrome, tap the menu (three dots), then “Add to Home screen”.\nIf it opens inside your email app, use the menu there to open it in Safari or Chrome first.\nThen sign in once there and it remembers you.'), m.body);
     assert.ok(!/Tip:/.test(m.htmlBody + m.body), 'the old tip is gone');
   }
 });

@@ -827,7 +827,7 @@ overdue if they didn't enter monday's points."
 - **What:** today's day, video, action and bonus; "Log yesterday's points" (from Day 2); on Mondays
   "Last week locks tonight at midnight". Days 1, 2 and 3 end with "Put Resolutions on your home
   screen" (Kevin, 12/27/2026: "Add steps to emails"): the iPhone steps in Safari, the Android ones in
-  Chrome, and that they sign in once there. The welcome email ends with the same block
+  Chrome, how to get there if the link opens inside their email app, and that they sign in once there. The welcome email ends with the same block
   (`res27HomeScreen_`), in place of its old one-line tip; the beta's welcome doesn't have it. Nothing to do
   on the sheet. The **Overdue** box only for people with nothing logged
   two days ago, and only while that day can still be filled in (so never on Tuesdays: Sunday locked
