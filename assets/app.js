@@ -1667,7 +1667,7 @@
     var choices = c.registrationOpen
       ? '<button class="choice" data-act="choose-type" data-type="member"><span class="c-icon">' + kx() .replace('class="kx"', 'class="kx" style="width:30px;height:17px;fill:#fff"') + '</span><span><span class="c-title">Current Koda Member' + memberBadge + '</span><span class="c-sub">' + esc(chosen ? 'I train at ' + g.label : 'I train at a Koda gym') + '</span></span><span class="chev">' + icon('chevR') + '</span></button>' +
         '<button class="choice" data-act="choose-type" data-type="remote"><span class="c-icon silver">' + icon('globe', 'ico-lg') + '</span><span><span class="c-title">Remote Participant <span class="badge badge-brand">' + esc(money(g.remotePrice)) + '</span></span><span class="c-sub">Join from anywhere with the full program</span></span><span class="chev">' + icon('chevR') + '</span></button>'
-      : '<div class="card card-pad" style="grid-column:1/-1;box-shadow:var(--shadow-lg)"><b>Sign-ups are closed for now.</b><p class="muted" style="margin:6px 0 0">Already signed up? <a href="#/signin">Sign in</a>. Questions? Email <a href="mailto:' + esc(g.contactEmail) + '">' + esc(g.contactEmail) + '</a>.</p></div>';
+      : '<div class="card card-pad" style="grid-column:1/-1;box-shadow:var(--shadow-lg)"><b>Sign-ups are closed.</b><p class="muted" style="margin:6px 0 0">Already signed up? <a href="#/signin">Sign in</a>. Questions? Email <a href="mailto:' + esc(g.contactEmail) + '">' + esc(g.contactEmail) + '</a>.</p></div>';
     // With a gym chosen, its name is in the hero ("Koda OKC · Resolutions 2027"); Iron View's stays as it was.
     var titleGym = chosen && chosen !== GYM_DEFAULT ? ' ' + esc(g.short) : '';
     return '<div class="landing">' +

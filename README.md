@@ -66,7 +66,7 @@ Changes to Settings and Days show in the app within about a minute.
 - **Close sign-ups by themselves** (1.19.0, 12/27/2026): type the last day in `registration_close` on the Settings
   tab, like `2027-01-17` (Kevin's date, a Sunday). People can sign up through the end of that day, Mountain
   time (the app's clock, for every gym: 1 AM Central). After that it's as if `registration_open` were
-  FALSE: the front page says "Sign-ups are closed for now" with the gym's contact email, and a sign-up
+  FALSE: the front page says "Sign-ups are closed" with the gym's contact email, and a sign-up
   from a page left open is turned away with the same email. Nothing changes for people already signed
   up, and one whose signal dropped on the last step just before midnight still gets in. New
   walkthrough accounts (`+tour`) and beta sign-ups stop then too. Blank (as `setup` adds it): they never

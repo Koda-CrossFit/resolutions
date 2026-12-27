@@ -80,7 +80,7 @@ test('open through the end of the day in Mountain time, then closed at every gym
   gas.state.cache.clear();
   const shut = GYMS.map((gym) => signUp(post, 'Bea', { gym }));
   shut.forEach((r, i) => assert.deepEqual([r.ok, r.code], [false, 'closed'], GYMS[i]));
-  assert.equal(shut[1].error, 'Sign-ups are closed right now. Questions? Email owner.okc@example.com.');
+  assert.equal(shut[1].error, 'Sign-ups are closed. Questions? Email owner.okc@example.com.');
   assert.equal(signUp(post, 'Bea', { gym: undefined }).code, 'closed', 'a page from before the gyms');
   // The very same answer as the switch gives.
   setSetting(gas, 'registration_close', '');

@@ -7325,7 +7325,7 @@ const stayLocal = (route) => {
   await pShut.screenshot({ path: path.join(OUT, 'signups-closed.png') });
   const afterIv = await front('2027-01-18T00:01:00-07:00', 'gym=ironview');
   check('registration_close: the front page takes sign-ups through the last day, then says they’re closed with that gym’s contact email',
-    closeSet && lastDay.choices === 2 && after.choices === 0 && /^Sign-ups are closed for now\./.test(after.box) && after.mail === 'mailto:hello.okc@example.com' && afterIv.choices === 0 && /closed/.test(afterIv.box) && !!afterIv.mail && afterIv.mail !== after.mail, JSON.stringify({ closeSet, lastDay, after, afterIv }));
+    closeSet && lastDay.choices === 2 && after.choices === 0 && /^Sign-ups are closed\./.test(after.box) && after.mail === 'mailto:hello.okc@example.com' && afterIv.choices === 0 && /closed/.test(afterIv.box) && !!afterIv.mail && afterIv.mail !== after.mail, JSON.stringify({ closeSet, lastDay, after, afterIv }));
   const shutIn = await api({ action: 'login', email: 'mo.difier@example.com', password: 'koda2027' });
   await pShut.click('.l-choices a[href="#/signin"]');
   await pShut.waitForSelector('[data-field="signinEmail"], input[type="email"]');

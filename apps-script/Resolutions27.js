@@ -3331,7 +3331,7 @@ function res27Register_(d) {
   var cfg = res27Settings_();
   if (!res27SignUpsOpen_(cfg) && !res27SignedUpAlready_(d)) {
     var at = res27GymId_(d.gym);
-    res27Fail_('Sign-ups are closed right now. Questions? Email ' + (at ? res27Gym_(at).contactEmail : cfg.contact_email) + '.', 'closed');
+    res27Fail_('Sign-ups are closed. Questions? Email ' + (at ? res27Gym_(at).contactEmail : cfg.contact_email) + '.', 'closed');
   }
   // The person's gym (11/23/2026) picks their payment details, coaches, colors and leaderboards.
   // A request with no gym at all comes from a page cached from before the gyms, which has no gym
