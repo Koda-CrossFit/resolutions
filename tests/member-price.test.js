@@ -436,3 +436,41 @@ test('2nd review: set-gym on their own gym keeps the coach ranking; a Remote row
   assert.deepEqual([re.Price, re.Paid, mn.Price, mn.Paid, mn.Payment], [99, '', '', 'n/a', '']);
   assert.deepEqual(post({ action: 'adminSummary', key: ADMIN }).priceCheck, []);
 });
+
+test('chargeList: everyone to charge with their email and sign-up date; the same name twice, and a discount whose partner isn’t there at the full price', () => {
+  const { gas, post } = world();
+  ironViewPricing(post);
+  const go = (first, extra) => {
+    const r = signUp(post, first, Object.assign({ price: 99 }, extra || {}));
+    assert.equal(r.ok, true, r.error);
+  };
+  const half = (spouseName, extra) => Object.assign({ price: 49.5, spouse: true, spouseName }, extra || {});
+  go('Kev');
+  go('Liz', half('kev  PRICE'));
+  gas.setNow('2026-12-20T23:30:00-07:00');
+  go('Lou', half('Kev')); // a first name alone, same last name
+  go('Una', half('Nobody Here'));
+  go('Vic', half('Una Price')); // she took the discount too
+  go('Wes', half('Wes Price')); // himself
+  go('Zoë', { email: 'zoe1@example.com' });
+  go('Zoe', { email: 'zoe2@example.com' });
+  go('Ola', { gym: 'okc', price: 0 });
+  go('Pam', half('Ola Price')); // at another gym
+  go('Rem', { memberType: 'remote', payment: 'zelle' });
+  go('Sue', half('Rem Price')); // a remote partner at the full price is one
+  go('Tia', { email: 'tia1@example.com' });
+  go('Tia', { email: 'tia2@example.com' });
+  go('Gia', { email: 'gia1@example.com' });
+  go('Gia', { email: 'gia2@example.com' });
+  const set = (email, header, value) => gas.sheet('Participants').getRange(row(gas, email)._row, headers(gas, 'Participants').indexOf(header) + 1).setValue(value);
+  set('tia2@example.com', 'Status', 'Removed');
+  set('gia2@example.com', 'Type', 'Test');
+  set('kev@example.com', 'Paid', true); // paid already: still a partner, not on the list
+  gas.state.cache.clear();
+  const sum = post({ action: 'adminSummary', key: ADMIN });
+  assert.deepEqual(sum.chargeList[0], { name: 'Liz Price', email: 'liz@example.com', gym: 'Iron View', price: 49.5, billing: 'Zen Planner', spouse: 'kev PRICE', signedUp: '2026-12-05', sameName: false, discountNoPartner: false });
+  assert.equal(sum.chargeList.find((x) => x.email === 'una@example.com').signedUp, '2026-12-20', 'Mountain time');
+  assert.deepEqual(sum.chargeList.map((x) => x.name), sum.membersToCharge.map((l) => l.split(' · ')[0]), 'the same people, in the same order');
+  assert.deepEqual(sum.chargeList.filter((x) => x.sameName).map((x) => x.email), ['zoe1@example.com', 'zoe2@example.com']);
+  assert.deepEqual(sum.chargeList.filter((x) => x.discountNoPartner).map((x) => x.name), ['Una Price', 'Vic Price', 'Wes Price', 'Pam Price']);
+});

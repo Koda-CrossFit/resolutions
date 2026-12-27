@@ -53,7 +53,7 @@ Changes to Settings and Days show in the app within about a minute.
   everyone's checklist that day only and adds its points on top of the day's score out of 10.
 - **Mark a payment:** type `TRUE` in `Paid` (a remote spot when it comes in, a member once you've
   charged them in Zen Planner). Their app then says it's paid. To waive it, type `comp` (their app
-  says "All set"). `node dev/live.js summary` lists who's left: `membersToCharge` (with the amount and
+  says "All set"). `node dev/live.js summary` lists who's left: `membersToCharge` and `chargeList` (with the amount and
   any spouse discount) and `remoteUnpaid`, and `priceCheck` lists rows to look at before charging
   (see "Member price and spouse discount"). At a gym with a `Pay Link` people pay in its PushPress:
   `payLinkUnpaid` lists who's left there (see [Pay links](#pay-links-pushpress)).
@@ -351,8 +351,19 @@ What lands on Participants: `Payment` = the gym's Member Billing (Zen Planner) f
 Venmo / Zelle / Credit Card for a remote spot; `Price` = what they owe ($99 or $49.50); `Spouse` =
 the name they gave (who's paying $99); `Paid` blank until you mark it. **To charge members:** `node dev/live.js
 summary` → `membersToCharge` lists everyone still owing at a gym that charges members (name · gym ·
-amount · spouse). Charge each one's card on file in Zen Planner, then type `TRUE` in Paid. Check
-that the person named for a discount really did sign up at the full price.
+amount · spouse), and `chargeList` has the same people with what you need to charge them (below).
+Charge each one's card on file in Zen Planner, then type `TRUE` in Paid.
+
+**`chargeList`** (12/27/2026): for each person on `membersToCharge`, in the same order, their name,
+`email`, gym, `price`, `billing` (Zen Planner), `spouse`, the date they signed up (`signedUp`), and two
+warnings to clear up before charging:
+- `sameName: true`: somebody else at that gym (not Test, not Removed) has the same first and last name.
+  Usually one person who signed up twice: set `Status` to Removed on the extra row.
+- `discountNoPartner: true`: they're at the spouse or family price, but nobody at their gym has the
+  name on their `Spouse` cell and the full price. The partner hasn't signed up, took the discount too,
+  is at another gym, or is on the sheet under another spelling ("Kate" for "Katherine"). Look before
+  charging. Capitals, accents, periods and apostrophes don't matter, and a first name alone is enough when the
+  last names match.
 
 How `Paid` is read, everywhere (the app, the summary, every re-price):
 

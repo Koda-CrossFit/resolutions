@@ -8404,6 +8404,45 @@ function res27BetaDates_(cfg) {
   return { start: beta.start, end: res27AddDays_(beta.start, beta.length - 1), days: beta.length, lastOpen: lastOpen, lockedFrom: res27AddDays_(lastOpen, 1) };
 }
 
+/** A name as two rows are compared: lower case, no accents, apostrophes or periods, single spaces. */
+function res27NameKey_(name) {
+  return String(name || '').normalize('NFD').replace(/[\u0300-\u036f'’.]/g, '').replace(/[\s,-]+/g, ' ').trim().toLowerCase();
+}
+
+/**
+ * One person on the summary's chargeList (12/27/2026), with what to look at before charging them.
+ * people: everyone real (not Test, not Removed). sameName: somebody else at their gym has the same first
+ * and last name (a second sign-up?). discountNoPartner: they're at the spouse or family price, and
+ * nobody else at their gym has the name on their Spouse cell and that gym's full price. A first name
+ * alone counts as the spouse's when the last names match.
+ */
+function res27ChargeLine_(p, people) {
+  var g = res27Gym_(p.gym);
+  var mine = res27NameKey_(p.first + ' ' + p.last);
+  var others = people.filter(function (o) {
+    return o.id !== p.id && o.gym === p.gym;
+  });
+  var spouse = res27NameKey_(p.spouse);
+  if (spouse && spouse.indexOf(' ') < 0) spouse += ' ' + res27NameKey_(p.last);
+  var full = res27PriceFor_(g, p.type, false);
+  var discounted = p.price < full && p.price === res27PriceFor_(g, p.type, true);
+  return {
+    name: p.first + ' ' + p.last,
+    email: p.email,
+    gym: g.short,
+    price: p.price,
+    billing: p.payment || '?',
+    spouse: res27SpouseFor_(p, g),
+    signedUp: p.signedUp ? Utilities.formatDate(new Date(p.signedUp), RES27_TZ, 'yyyy-MM-dd') : '',
+    sameName: others.some(function (o) {
+      return res27NameKey_(o.first + ' ' + o.last) === mine;
+    }),
+    discountNoPartner: discounted && !others.some(function (o) {
+      return !!spouse && res27NameKey_(o.first + ' ' + o.last) === spouse && o.price > 0 && o.price === res27PriceFor_(g, o.type, false);
+    }),
+  };
+}
+
 function res27AdminSummary_(d) {
   var cfg = res27Settings_();
   var everyone = res27AllPeople_();
@@ -8411,6 +8450,15 @@ function res27AdminSummary_(d) {
     return p && p.id && !/removed/i.test(p.status) && p.type !== 'Test';
   });
   var requests = res27CountedRequests_(everyone);
+  // (1.9.0) Members to charge on the card on file, per gym system (Zen Planner at Iron View): a
+  // Price, Paid still owed, at a gym that charges members (a member typed over to a gym that
+  // doesn't is on priceCheck instead). Kevin marks Paid TRUE once it's charged, or comp to waive it.
+  // (1.10.0) Never at a gym with a Pay Link (members there pay in its PushPress: payLinkUnpaid), and
+  // never anyone whose Payment is PushPress (moved away before being marked paid: priceCheck).
+  var toCharge = people.filter(function (p) {
+    var g = res27Gym_(p.gym);
+    return p.type === 'Member' && p.price && res27PaidState_(p.paid, p.price) === 'owed' && g.memberPrice > 0 && !g.payLink && !res27IsPushPress_(p.payment);
+  });
   var count = function (list, fn) {
     var out = {};
     list.forEach(function (p) {
@@ -8443,18 +8491,15 @@ function res27AdminSummary_(d) {
       var spouse = res27SpouseFor_(p, g);
       return p.first + ' ' + p.last + ' (' + res27Money_(p.price || g.remotePrice) + (p.payment ? ' ' + p.payment : ', no way to pay picked yet') + (spouse ? ', spouse discount: ' + spouse : '') + ')';
     }),
-    // (1.9.0) Members to charge on the card on file, per gym system (Zen Planner at Iron View): a
-    // Price, Paid still owed, at a gym that charges members (a member typed over to a gym that
-    // doesn't is on priceCheck instead). Kevin marks Paid TRUE once it's charged, or comp to waive it.
-    // (1.10.0) Never at a gym with a Pay Link (members there pay in its PushPress: payLinkUnpaid), and
-    // never anyone whose Payment is PushPress (moved away before being marked paid: priceCheck).
-    membersToCharge: people.filter(function (p) {
-      var g = res27Gym_(p.gym);
-      return p.type === 'Member' && p.price && res27PaidState_(p.paid, p.price) === 'owed' && g.memberPrice > 0 && !g.payLink && !res27IsPushPress_(p.payment);
-    }).map(function (p) {
+    membersToCharge: toCharge.map(function (p) {
       var g = res27Gym_(p.gym);
       var spouse = res27SpouseFor_(p, g);
       return p.first + ' ' + p.last + ' · ' + g.short + ' · ' + res27Money_(p.price) + ' in ' + (p.payment || '?') + (spouse ? ' (spouse discount: ' + spouse + ')' : '');
+    }),
+    // (12/27/2026) The same people in the same order, with their email, when they signed up and two
+    // things to check before charging (res27ChargeLine_).
+    chargeList: toCharge.map(function (p) {
+      return res27ChargeLine_(p, people);
     }),
     // (1.9.0 review) Rows whose Price or Payment don't match what their gym and type give today, and
     // that aren't marked paid or settled: a Gym or Type typed by hand (only the app, set-gym and
