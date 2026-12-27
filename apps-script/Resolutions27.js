@@ -5590,10 +5590,13 @@ function res27SendWelcome_(cfg, p, opts) {
       // we'll add one later"): the line Iron View's welcome email had before it had one.
       : 'pay by card. We’ll email you a secure link within a day';
     var button = venmo ? res27MailButton_(gym, venmo, 'Pay ' + price + ' on Venmo', true) : card ? res27MailButton_(gym, card, 'Pay ' + price + ' by card', true) : '';
-    // On a card checkout, the gym's Pay Note under the button, and a line for someone who paid already.
+    // On a card checkout, the gym's Pay Note under the button. And, at a gym that takes Venmo, Zelle or
+    // a card link, a line for someone who paid already: the sign-up shows its Venmo and Zelle before
+    // there's an account (12/27/2026; the app's mayHavePaid).
+    var mayHavePaid = !!(gym.venmo || gym.zelle || gym.cardUrl || card);
     payHtml = box('<b>Your ' + price + ' remote spot:</b> ' + how + '.' + (button ? '<br>' + button + '<br>' : ' ') +
       (card && gym.payNote ? '<span style="font-size:13px;color:#5F6B7A">' + res27Html_(gym.payNote) + '</span><br>' : '') +
-      (card ? 'Already paid? You’re all set: we’ll mark it in the app.' : 'We’ll mark you paid in the app.') + spouseLine);
+      (mayHavePaid ? 'Already paid? You’re all set: we’ll mark it in the app.' : 'We’ll mark you paid in the app.') + spouseLine);
   } else if (p.type === 'Member' && p.price) {
     // A member at a gym that charges members (Iron View: Zen Planner, Kevin 12/5/2026): nothing to do.
     payHtml = box('<b>Your ' + price + ' spot:</b> we’ll charge it to the card on file in your ' + res27Html_(gym.memberBilling || gym.name) +

@@ -1649,8 +1649,8 @@ const stayLocal = (route) => {
   check('with a Card URL (Native) the card is that checkout: “Secure online checkout”, the button once the account is made (no link out of the sign-up), then “Pay $99 by card” in the welcome email, on Today and the Profile',
     nativeSub === 'Secure online checkout' && nativeDetail.text === 'Pay $99 by cardYou’ll get the button to our secure checkout as soon as you create your account.' && nativeDetail.links === 0 && nativeDetail.outside === 0 && !nativeDetail.later &&
     nate.ok && /pay by card\.<br><a href="https:\/\/pay\.example\.com\/native"[^>]*>Pay \$99 by card<\/a><br>Already paid\? You’re all set: we’ll mark it in the app\./.test(nateMail.htmlBody || '') && !/secure link/.test(nateMail.htmlBody || '') &&
-    /Payment pending\. Pay \$99 by card\. Already paid\? You’re all set: we’ll mark it here once we see it\./.test(natePay.today.text) && natePay.today.links.join('|') === nateButton &&
-    !!natePay.profile && natePay.profile.text === 'Pay $99 by card. Already paid? You’re all set: we’ll mark it here once we see it.' && natePay.profile.links.join('|') === nateButton,
+    /Payment pending\. Pay \$99 by card\. Already paid\? You’re all set: we’ll mark it in the app\./.test(natePay.today.text) && natePay.today.links.join('|') === nateButton &&
+    !!natePay.profile && natePay.profile.text === 'Pay $99 by card. Already paid? You’re all set: we’ll mark it in the app.' && natePay.profile.links.join('|') === nateButton,
     JSON.stringify({ nativeSub, nativeDetail, err: nate.error, natePay }).slice(0, 600));
 
   // (8d) Day 1 by each gym's own clock: 11:30 PM in Denver on Jan 10 is 12:30 AM on Day 1 in Oklahoma.
@@ -1964,7 +1964,7 @@ const stayLocal = (route) => {
     });
     const mail = ((await get('/dev/emails')).filter((m) => m.to === email).pop() || {}).htmlBody || '';
     zpSeen[first] = { err: reg.error, today, profile, mail: (/remote spot:<\/b>([\s\S]*?)<\/div>/.exec(mail) || [])[1] };
-    const btn = ZP + ' Pay ' + price + ' by card _blank noopener', line = 'Pay ' + price + ' by card (choose the ' + price + ' price at checkout). Already paid? You’re all set: we’ll mark it here once we see it.';
+    const btn = ZP + ' Pay ' + price + ' by card _blank noopener', line = 'Pay ' + price + ' by card (choose the ' + price + ' price at checkout). Already paid? You’re all set: we’ll mark it in the app.';
     check('a ' + price + ' card payer at Iron View: the same page on Today, the Profile and the welcome email, each saying to choose the ' + price + ' price and where the form is',
       today.text.indexOf(ZPNOTE) > 0 && !!profile && profile.note === ZPNOTE && mail.indexOf('>' + ZPNOTE + '</span>') > 0 && mail.indexOf('Already paid? You’re all set') > 0 &&
       reg.ok && today.text.indexOf('Payment pending. ' + line) === 0 && today.links.join('|') === btn && !!profile && profile.text.indexOf(line) === 0 && profile.links.join('|') === btn &&
@@ -1984,7 +1984,7 @@ const stayLocal = (route) => {
   await wait(600); // (the sheet slides up)
   await pmp.screenshot({ path: path.join(OUT, 'card-link-welcome.png') });
   check('Review says “$49.50 by credit card” (no link to wait for), and the welcome sheet has the button and the price to choose',
-    /Remote participant\$49\.50 by credit card(?! ·)/.test(zpReview) && /^One more step: pay your \$49\.50 by card with the button below, and choose the \$49\.50 price at checkout\./.test(zpSheet.text) && zpSheet.text.indexOf(ZPNOTE) > 0 && /Already paid there\? You’re all set\.$/.test(zpSheet.text) && zpSheet.links.join('|') === ZP + ' Pay $49.50 by card', JSON.stringify({ zpReview, zpSheet }));
+    /Remote participant\$49\.50 by credit card(?! ·)/.test(zpReview) && /^One more step: pay your \$49\.50 by card with the button below, and choose the \$49\.50 price at checkout\./.test(zpSheet.text) && zpSheet.text.indexOf(ZPNOTE) > 0 && /Already paid\? You’re all set: we’ll mark it in the app\.$/.test(zpSheet.text) && zpSheet.links.join('|') === ZP + ' Pay $49.50 by card', JSON.stringify({ zpReview, zpSheet }));
   await gymCell('ironview', 'Card URL', '');
   await gymCell('ironview', 'Spouse Card URL', '');
   await gymCell('ironview', 'Pay Note', '');
@@ -6747,6 +6747,44 @@ const stayLocal = (route) => {
     /Get matched up with a coach/.test(promises.ironview.perk) && /a Koda coach and a team\./.test(promises.ironview.lead) && promises.okc.perk === 'Support and guidanceSupport and guidance from your gym’s coaches.' &&
     /support from Koda (?:CrossFit )?OKC’s coaches and a team\./.test(promises.okc.lead), JSON.stringify(promises));
   await cCoach.close();
+
+  // (5) A remote spot at Iron View can be paid by Venmo or Zelle from page 2, before there's an account. The welcome, Today
+  // and the Profile ask for the $99 with "Already paid?" next to it; Native, which takes neither here, has no such line.
+  const PAID_LINE = 'Already paid? You’re all set: we’ll mark it in the app.';
+  const cPaid = await phone();
+  const pPaid = watch(await cPaid.newPage());
+  const payCards = async () => {
+    const today = await pPaid.evaluate(() => (Array.from(document.querySelectorAll('#main .callout')).find((c) => /Payment pending/.test(c.textContent)) || {}).textContent || '');
+    await pPaid.click('.tabbar a[href="#/profile"]');
+    await pPaid.waitForSelector('#gymRow');
+    return { today, profile: await pPaid.evaluate(() => (Array.from(document.querySelectorAll('#main section.card')).find((x) => (x.querySelector('h3') || {}).textContent === 'Payment') || {}).textContent || '') };
+  };
+  await pPaid.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=ironview#/'));
+  await pPaid.waitForSelector('[data-type="remote"]');
+  await pPaid.evaluate(() => localStorage.setItem('res27.draft', JSON.stringify({
+    gym: 'ironview', memberType: 'remote', payment: 'venmo', first: 'Vera', last: 'Venmo', phone: '(303) 555-0123', email: 'vera.venmo@example.com', shirt: 'tee', size: 'M', goal: 'health', plan: 'recommended', sleepHours: 7,
+    track: { nutrition: true, workout: true, sleep: true, protein: false, hydration: false, finishers: false, skill: false, mobility: false, recovery: false, other: false }, other: [''], coaches: [],
+  })));
+  await pPaid.goto(BASE + '/?gym=ironview&restored=paid#/join/review');
+  await pPaid.waitForSelector('[data-field="password"]');
+  await pPaid.fill('[data-field="password"]', 'koda2027');
+  await pPaid.click('[data-act="next"]');
+  await pPaid.waitForSelector('#sheet');
+  const veraSheet = await pPaid.textContent('#sheet .callout');
+  await pPaid.click('#sheet [data-act="close-sheet"]');
+  const vera = await payCards();
+  const zed = await api({ action: 'register', gym: 'ironview', memberType: 'remote', payment: 'zelle', price: 99, first: 'Zed', last: 'Zelle', email: 'zed.zelle@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M', setup: GYM_SETUP });
+  await pPaid.goto(asUrl('zed.zelle@example.com', '#/today'));
+  await pPaid.waitForSelector('#main .callout');
+  const zedCards = await payCards();
+  const nat = await api({ action: 'register', gym: 'native', memberType: 'remote', payment: 'card', price: 99, first: 'Nat', last: 'Native', email: 'nat.native@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M', setup: GYM_SETUP });
+  await pPaid.goto(asUrl('nat.native@example.com', '#/today'));
+  await pPaid.waitForSelector('#main .callout');
+  const natCards = await payCards();
+  check('Iron View remote, Venmo or Zelle: the welcome, Today and the Profile say "Already paid? You’re all set" next to the $99; Native, with only a link by email, doesn’t',
+    zed.ok && nat.ok && [veraSheet, vera.today, vera.profile, zedCards.today, zedCards.profile].every((t) => t.split(PAID_LINE).length === 2 && /\$99/.test(t)) &&
+    [natCards.today, natCards.profile].every((t) => /secure link/.test(t) && !/Already paid/.test(t)), JSON.stringify({ veraSheet, vera, zedCards, natCards }).slice(0, 1200));
+  await cPaid.close();
 
   // (2) The signal goes just as the sign-up is sent. The first try is saved but its answer is lost, the second gets a page
   // that isn't an answer, and the third goes through: no failure shown meanwhile, the welcome, one row, one email.

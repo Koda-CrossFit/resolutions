@@ -406,6 +406,12 @@ Changing one while the other still has the old link comes back with a warning.
 - **The app can't see Zen Planner:** so it says "Already paid? You're all set" next to the button
   until Paid is marked. Check the event's sign-ups, then type `TRUE` in Paid.
   `remoteUnpaid` in the summary lists who's left.
+- **Venmo and Zelle say it too** (Kevin, 12/27/2026): the sign-up shows them on page 2, before there's an
+  account, so someone may have paid by the time the app asks for the $99. The welcome screen, Today, the
+  Profile and the welcome email say "Already paid? You're all set: we'll mark it in the app." to every
+  unpaid remote person at a gym with a Venmo, Zelle or Card URL, however they said they'd pay. So match
+  what came in against `remoteUnpaid` and type `TRUE` in Paid, as before. A gym with none of the three
+  has no such line, and one with a Pay Link keeps [PushPress's own](#pay-links-pushpress).
 - **It closes with the event:** every past one now says "Registration is closed for this event" (the
   2025 and 2026 ones were dated Day 3 and Day 5). The 2027 event is dated January 11 at 12:05 AM, so
   expect it to stop taking people as Day 1 starts, while the app keeps taking sign-ups. Kevin moves

@@ -2609,7 +2609,7 @@
     var pay = p.type === 'Remote' && !p.paid ? '<div class="callout callout-warn" style="margin-bottom:14px">' + icon('info') + '<span><b style="color:inherit">One more step:</b> ' +
       esc(step + '.') +
       (btn ? '<span style="display:block;margin-top:10px">' + btn + '</span>' : '') + cardNoteHtml(p, g) +
-      (paysByLink(p, g) ? '<span class="pp-already">Already paid there? You\u2019re all set.</span>' : '') + '</span></div>'
+      (mayHavePaid(g) || paysByLink(p, g) ? '<span class="pp-already">' + ALREADY_PAID + '</span>' : '') + '</span></div>'
       // A member at a gym that charges members (Iron View, 12/5/2026): nothing to do, it goes on their card on file.
       : p.type === 'Member' && p.price && p.paid === false ? '<div class="note member-charge-note" style="margin-bottom:14px">' + icon('info', 'ico-sm') + ' Your ' + esc(due) + ' goes on the card on file in your ' + esc(billingName(g)) + ' account. Nothing to pay here.</div>' : '';
     // A gym with a Pay Link (1.10.0, design review 12/8/2026): this is the main place to pay, member
@@ -3216,6 +3216,13 @@
     var url = (S.me && S.me.payUrl) || venmoPayUrl('Koda Resolutions 2027 - ' + person.first + ' ' + person.last, g, owed(person, g));
     return url ? '<a class="' + cls + '" href="' + esc(url) + '" target="_blank" rel="noopener">' + icon('phone', 'ico-sm') + 'Pay ' + esc(due) + ' on Venmo</a>' : '';
   }
+  /**
+   * Whether a remote participant may have paid their gym already, before this app knew it (12/27/2026):
+   * its Venmo or Zelle shows on the sign-up before there's an account, and its card link can be opened
+   * from anywhere. They're told a second payment isn't wanted. (A gym with a Pay Link says so its own way.)
+   */
+  function mayHavePaid(g) { return !g.payLink && !!(g.venmo || g.zelle || g.cardUrl); }
+  var ALREADY_PAID = 'Already paid? You’re all set: we’ll mark it in the app.';
   /** The payment-pending sentence for a remote participant (Today before Day 1, the Profile). */
   function payPendingText(p) {
     var g = gymInfo(p.gym), how = payHow(p, g), due = money(owed(p, g));
@@ -3223,14 +3230,15 @@
     // to a gym without one may have paid already (Kevin checks before anyone is charged).
     if (g.payLink) return payLinkFor(g, p.type, owed(p, g)) ? 'If you haven’t yet, pay your ' + due + ' in ' + g.name + '’s PushPress.' : g.short + ' will send you a PushPress link for ' + due + '.';
     if (p.payment === 'PushPress') return 'Already paid in PushPress? You’re all set: we’ll sort it out.';
-    if (!how) return 'We’ll email you how to pay the ' + due + '. We’ll mark it here when it comes in.';
+    var tail = ' ' + (mayHavePaid(g) ? ALREADY_PAID : 'We’ll mark it here when it comes in.');
+    if (!how) return 'We’ll email you how to pay the ' + due + '.' + tail;
     if (p.payment === 'Credit Card') {
       var pick = cardPick(g, owed(p, g));
-      // (Kevin marks card payments by hand, so someone who just paid is told it isn't lost: review, 12/9/2026.)
-      return cardUrlFor(g, owed(p, g)) ? 'Pay ' + due + ' by card' + (pick ? ' (' + pick + ')' : '') + '. Already paid? You’re all set: we’ll mark it here once we see it.'
-        : 'Send ' + due + ' by card — watch your email for a secure link. We’ll mark it here when it comes in.';
+      // (Kevin marks payments by hand, so someone who just paid is told it isn't lost: review, 12/9/2026.)
+      return cardUrlFor(g, owed(p, g)) ? 'Pay ' + due + ' by card' + (pick ? ' (' + pick + ')' : '') + '. ' + ALREADY_PAID
+        : 'Send ' + due + ' by card — watch your email for a secure link.' + tail;
     }
-    return 'Send ' + due + ' ' + how + ' with your name in the note. We’ll mark it here when it comes in.';
+    return 'Send ' + due + ' ' + how + ' with your name in the note.' + tail;
   }
 
   function viewBefore() {

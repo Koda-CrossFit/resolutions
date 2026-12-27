@@ -282,7 +282,7 @@ test('payment is per gym: its own Venmo and Zelle, and a card at every gym (a se
   assert.equal(b.ok, true, b.error);
   assert.match(b.me.payUrl, /recipients=koda-okc&amount=89&note=Koda%20Resolutions%202027%20-%20Rem%20Ote/);
   const mailB = mailTo('b@example.com');
-  assert.match(mailB.htmlBody, /Your \$89 remote spot:<\/b> pay on Venmo to <b>@koda-okc<\/b>\.<br><a href="https:\/\/venmo\.com\/[^"]+"[^>]*>Pay \$89 on Venmo<\/a><br>We’ll mark you paid in the app\./);
+  assert.match(mailB.htmlBody, /Your \$89 remote spot:<\/b> pay on Venmo to <b>@koda-okc<\/b>\.<br><a href="https:\/\/venmo\.com\/[^"]+"[^>]*>Pay \$89 on Venmo<\/a><br>Already paid\? You’re all set: we’ll mark it in the app\./);
   assert.ok(!/kevin-schuetz/.test(mailB.htmlBody), 'never Iron View’s Venmo');
   assert.equal(mailB.replyTo, 'hello@okc.example.com');
   // A card with no checkout link yet, at OKC and at Tulsa: the sign-up goes through, and the welcome
@@ -290,7 +290,7 @@ test('payment is per gym: its own Venmo and Zelle, and a card at every gym (a se
   // no card button.
   const c = remote('c@example.com', 'okc', 'card');
   assert.equal(c.ok, true, c.error);
-  assert.match(mailTo('c@example.com').htmlBody, /Your \$89 remote spot:<\/b> pay by card\. We’ll email you a secure link within a day\. We’ll mark you paid in the app\.<\/div>/);
+  assert.match(mailTo('c@example.com').htmlBody, /Your \$89 remote spot:<\/b> pay by card\. We’ll email you a secure link within a day\. Already paid\? You’re all set: we’ll mark it in the app\.<\/div>/);
   const tulsaVenmo = remote('t@example.com', 'tulsa', 'venmo');
   assert.deepEqual([tulsaVenmo.code, tulsaVenmo.error], ['bad_request', 'Choose how you’d like to pay.'], 'Tulsa has no Venmo (and never Iron View’s)');
   const t = remote('t@example.com', 'tulsa', 'card');

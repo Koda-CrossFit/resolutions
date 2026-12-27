@@ -104,7 +104,20 @@ test('the gym’s Pay Note goes under the card button in the email, and only the
   signUp(post, 'Mem', { memberType: 'member', payment: '' });
   assert.equal(payBox(mailTo(gas, 'full@example.com')).text, 'Your $99 remote spot: pay by card (choose the $99 price at checkout). Pay $99 by card ' + NOTE + ' Already paid? You’re all set: we’ll mark it in the app.');
   for (const who of ['early', 'vern', 'mem']) assert.ok(!mailTo(gas, who + '@example.com').includes('Sign Up Now'), who + ' isn’t told about a page they don’t use');
-  assert.match(mailTo(gas, 'early@example.com'), /pay by card\. We’ll email you a secure link within a day\. We’ll mark you paid in the app\./);
+  assert.match(mailTo(gas, 'early@example.com'), /pay by card\. We’ll email you a secure link within a day\. Already paid\? You’re all set: we’ll mark it in the app\./);
+});
+
+/* Kevin, 12/27/2026: the sign-up shows Venmo and Zelle before there's an account, so some have paid by the time they're asked. */
+test('"Already paid?" in the welcome email for a remote spot, however they pay, at a gym that takes Venmo, Zelle or a card link; not at one that takes none, nor for members', () => {
+  const PAID = 'Already paid? You’re all set: we’ll mark it in the app.', WAIT = 'We’ll mark you paid in the app.';
+  const { gas, post } = world();
+  const said = (who) => { const m = mailTo(gas, who + '@example.com'); return [m.includes(PAID), m.includes(WAIT)]; };
+  signUp(post, 'Vern', { payment: 'venmo' });
+  signUp(post, 'Zoe', { payment: 'zelle' });
+  signUp(post, 'Cardy');
+  signUp(post, 'Mem', { memberType: 'member', payment: '' });
+  signUp(post, 'Tully', { gym: 'tulsa' });
+  assert.deepEqual(['vern', 'zoe', 'cardy', 'mem', 'tully'].map(said), [[true, false], [true, false], [true, false], [false, false], [false, true]]);
 });
 
 test('a link of their own for spouses: each goes to theirs, with nothing to choose', () => {
