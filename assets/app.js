@@ -1239,7 +1239,7 @@
     var key = location.hash + '|' + (r.name === 'forgot' ? S.resetStage : '');
     if (key === S.lastRouteKey) return;
     S.lastRouteKey = key;
-    if (document.querySelector('.plan-sheet')) closeSheet(); // (the phone's Back with a plan's preview open)
+    if (document.querySelector('.plan-sheet')) closeSheet(false, true); // (an address opened under a plan's preview)
     settle(); // (its forward button waits a moment: a second tap meant for the page before isn't for this one)
     var fix = S.scrollToError ? app.querySelector('.track.is-missing, .is-invalid, .error') : null;
     S.scrollToError = false;
@@ -4717,15 +4717,19 @@
       box.tabIndex = -1;
       el.dataset.back = opts.back;
       box.focus({ preventScroll: true });
+      // The phone's Back only closes it (popstate): it gets a place of its own in the history, at the same address.
+      try { history.pushState({ sheet: 1 }, '', location.href); el.dataset.pushed = '1'; } catch (e) {}
     }
     // The welcome's "Let's go" comes up right where "Create my account" was (on a computer, the dimmed
     // page around it is there): a tap still on its way to that one doesn't close this unread (12/27/2026).
     settle();
   }
-  function closeSheet(keepState) {
+  /** moved: the phone's Back (or a new address) took it away, so its place in the history is behind them already. */
+  function closeSheet(keepState, moved) {
     if (S.tourBusy && !keepState) return; // a day is loading: tourGo closes the list
     var el = document.getElementById('sheet');
     if (el) el.remove();
+    if (el && el.dataset.pushed && !moved) history.back();
     if (!keepState) S.sheet = null;
     // (Its buttons sat right over the sign-up's Continue: a second tap on one doesn't go on a page.)
     if (el && el.dataset.back) { settle(); focusOn(el.dataset.back); }
@@ -5166,6 +5170,7 @@
   // Back from the gym step of a gym's link, after another gym was picked there: its ?gym= changed too
   // (setLinkGym), so the browser fires no hashchange, and Back did nothing the first time (12/15/2026).
   window.addEventListener('popstate', function () {
+    if (document.querySelector('.plan-sheet')) closeSheet(false, true); // (Back with a plan's preview open: it closes, the page stays)
     setTimeout(function () { if (!S.token && location.hash !== S.lastPaintHash) addressChanged(); }, 0);
   });
 

@@ -571,7 +571,7 @@ in `C.otherPlans` for Macros, Whole30 and Carnivore, and "Avoid on every plan" u
 words in `assets/content.js` and both places follow.
 
 - Looking never picks a plan. **Choose this plan** picks it and closes; **Close**, Escape, a tap outside or the
-  phone's Back only closes.
+  phone's Back only closes, and the page underneath stays as it was.
 - The list scrolls and the two buttons stay in view, down to a 320 px phone. The keyboard stays inside it
   while it's open and goes back to where it was after.
 - The half-second hold (Double taps) covers it both ways: a second tap on Preview can't choose a plan unread,

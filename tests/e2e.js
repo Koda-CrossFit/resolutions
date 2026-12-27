@@ -7167,10 +7167,36 @@ const stayLocal = (route) => {
   await pPeek.click('[data-act="plan-preview"][data-id="macros"]');
   await pPeek.waitForSelector('.plan-sheet');
   await pPeek.goBack();
-  await pPeek.waitForSelector('[data-act="track"]');
+  await wait(300);
   const backed = await peek();
-  check('a second tap never chooses a plan unread or skips a page, and Back closes the preview',
-    hasty.open && hasty.picked === 'plant' && !tapped.open && tapped.picked === 'carnivore' && tapped.hash === '#/join/details' && !backed.open, JSON.stringify({ hasty: [hasty.open, hasty.picked], tapped: [tapped.open, tapped.picked, tapped.hash], backed: backed.open }));
+  await pPeek.goBack(); // (nothing of the preview is left in the way: the next Back is the page before)
+  await pPeek.waitForSelector('[data-act="track"]', { timeout: 5000 }).catch(() => {});
+  const backTwice = await peek();
+  check('a second tap never chooses a plan unread or skips a page; Back closes the preview and stays on the step, and Back again goes to the step before',
+    hasty.open && hasty.picked === 'plant' && !tapped.open && tapped.picked === 'carnivore' && tapped.hash === '#/join/details' && !backed.open && backed.hash === '#/join/details' && backed.picked === 'carnivore' && backed.focus === 'plan-preview:macros' && backTwice.hash === '#/join/track',
+    JSON.stringify({ hasty: [hasty.open, hasty.picked], tapped: [tapped.open, tapped.picked, tapped.hash], backed: [backed.open, backed.hash, backed.picked, backed.focus], backTwice: backTwice.hash }));
+  // On the Profile the same list isn't saved until Save: Back on a preview, or its Close, keeps what was changed.
+  await api({ action: 'register', gym: 'okc', memberType: 'member', first: 'Peg', last: 'Peeker', email: 'peg.peeker@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M', setup: { goal: 'health', track: { nutrition: true, workout: true }, plan: 'recommended' } });
+  const pPeg = watch(await cPeek.newPage());
+  await pPeg.goto(asUrl('peg.peeker@example.com', '#/profile'));
+  await pPeg.waitForSelector('a[href="#/edit/track"]');
+  await pPeg.click('a[href="#/edit/track"]');
+  await pPeg.waitForSelector('[data-act="track"][data-id="sleep"][data-val="1"]');
+  await pPeg.click('[data-act="track"][data-id="sleep"][data-val="1"]');
+  const pegNow = () => pPeg.evaluate(() => ({ open: !!document.querySelector('.plan-sheet'), hash: location.hash, sleep: (document.querySelector('[data-act="track"][data-id="sleep"][data-val="1"]') || { className: '' }).className }));
+  const pegOn = (await pegNow()).sleep, pegSeen = [];
+  for (const how of ['back', 'close']) {
+    await pPeg.click('[data-act="plan-preview"][data-id="whole30"]');
+    await pPeg.waitForSelector('.plan-sheet');
+    await settled(pPeg);
+    if (how === 'back') await pPeg.goBack(); else await pPeg.click('.plan-sheet [data-act="close-sheet"]');
+    await wait(400);
+    pegSeen.push(await pegNow());
+  }
+  await pPeg.goBack();
+  await pPeg.waitForSelector('a[href="#/edit/track"]', { timeout: 5000 }).catch(() => {});
+  check('Profile: closing a plan preview with the phone’s Back or its Close button stays on the page with the unsaved changes, and Back after that goes to the Profile',
+    /is-on/.test(pegOn) && pegSeen.every((x) => !x.open && x.hash === '#/edit/track' && x.sleep === pegOn) && /#\/profile$/.test(pPeg.url()), JSON.stringify({ pegOn, pegSeen, url: pPeg.url() }));
   await cPeek.close();
   }
 
