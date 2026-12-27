@@ -235,6 +235,38 @@ test('setup adds the two columns right after Size on the live sheet and changes 
   assert.deepEqual([cells(gas, 'Amy'), row(gas, 'Amy').Goal, row(gas, 'Bo').Notes], [['Pick up', ''], before[0].Goal, 'Kevin’s own note']);
 });
 
+test('a setup cut off between the two new columns is finished by the next one: every cell stays under its header, Paid stays column J', () => {
+  const { gas, post } = world();
+  const sheet = gas.sheet('Participants');
+  for (const h of ['Shipping Address', 'Shirt Delivery']) sheet.deleteColumn(heads(gas).indexOf(h) + 1);
+  gas.state.cache.clear();
+  for (const [name, paid] of [['Amy', 'yes'], ['Bo', true], ['Cy', ''], ['Di', 'comp']]) {
+    joined(post, name);
+    setCell(gas, name, 'Paid', paid);
+  }
+  // A blank spacer, then a column of Kevin's own.
+  const own = heads(gas).length + 2;
+  sheet.getRange(1, own).setValue('My list');
+  sheet.getRange(3, own).setValue('call Bo');
+  assert.equal(heads(gas).indexOf('Paid') + 1, 10);
+  const before = gas.rows('Participants'), old = heads(gas), at = old.indexOf('Size') + 1;
+  // What's there when it stops after the first insert, before the header is even written, and after it.
+  for (const header of ['', 'Shirt Delivery']) {
+    sheet.insertColumnsAfter(at, 1);
+    if (header) sheet.getRange(1, at + 1).setValue(header);
+    gas.state.cache.clear();
+    assert.equal(post({ action: 'adminSetup', key: ADMIN }).ok, true);
+    const now = heads(gas);
+    assert.deepEqual(now.slice(at, at + 2), ['Shirt Delivery', 'Shipping Address']);
+    assert.deepEqual([now.indexOf('Paid') + 1, now.filter((h) => h).length], [10, new Set(now.filter((h) => h)).size]);
+    assert.deepEqual(gas.rows('Participants').map(({ '': spacer, ...r }) => r), before.map(({ '': spacer, ...r }) => Object.assign({}, r, { 'Shirt Delivery': '', 'Shipping Address': '' })), header || 'no header yet');
+    for (const h of ['Shipping Address', 'Shirt Delivery']) sheet.deleteColumn(heads(gas).indexOf(h) + 1);
+    if (!header) sheet.deleteColumn(at + 1); // (the empty one that was left)
+    gas.state.cache.clear();
+    assert.deepEqual(heads(gas), old);
+  }
+});
+
 test('a walkthrough of a remote sign-up (Kevin filming) shows it as a real one would', () => {
   const { gas, post } = world({ tour_email: 'film@example.com', welcome_email: true });
   const film = joined(post, 'Film', { email: 'film+tour@example.com', delivery: 'pickup' });
