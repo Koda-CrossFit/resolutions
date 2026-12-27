@@ -3281,11 +3281,12 @@ function res27OtherName_(row, first, last) {
 
 /**
  * Whether a sign-up sent again has other answers than the ones saved the first time (answers: its columns
- * on Participants). A column the tab doesn't have yet isn't looked at.
+ * on Participants). A column the tab doesn't have yet isn't looked at. Both sides go through res27CellText_:
+ * a phone like +44… or words starting with - are written with an apostrophe a plain-text cell may keep.
  */
 function res27AnswersDiffer_(row, answers) {
   return Object.keys(answers).some(function (h) {
-    return row[h] !== undefined && String(row[h]).trim() !== String(answers[h]).trim();
+    return row[h] !== undefined && res27CellText_(row[h]) !== res27CellText_(answers[h]);
   });
 }
 
@@ -3469,8 +3470,11 @@ function res27Register_(d) {
         if (/removed/i.test(String(already['Status'])) || !res27SameSignUp_(existing, password)) res27Fail_('That email already has an account. Sign in instead.', 'exists');
         if (res27OtherName_(already, first, last)) res27Fail_('That email already has an account. Sign in instead.', 'exists');
         var answer = res27SignedUpAnswer_(String(existing['ID']), d, gym, picks, tour);
-        // Changed between the tries: what was saved first stands, and the page says so.
-        if (res27AnswersDiffer_(already, answers)) answer.answersDiffer = true;
+        // Changed between the tries: what was saved first stands, and the page says so. An add-on unticked
+        // between them counts too: its request was made the first time and still stands.
+        var asked = (answer.me && answer.me.person && answer.me.person.addOns) || [];
+        var dropped = asked.some(function (a) { return !picks.some(function (p) { return p.key === a.key; }); });
+        if (res27AnswersDiffer_(already, answers) || dropped) answer.answersDiffer = true;
         return answer;
       }
       // A sign-up that died between its writes left an account with no participant: finish it.

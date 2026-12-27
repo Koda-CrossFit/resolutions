@@ -21,8 +21,8 @@ const NOW = '2026-12-28T10:00:00-07:00';
 const later = (minutes) => new Date(new Date(NOW).getTime() + minutes * 60000).toISOString();
 const TAKEN = 'That email already has an account. Sign in instead.';
 
-function world() {
-  const gas = createGas();
+function world(options) {
+  const gas = createGas(options);
   gas.setNow(NOW);
   const post = (body) => gas.post(Object.assign({ type: 'res27' }, body));
   const setup = post({ action: 'adminSetup', key: ADMIN, days: DAYS, settings: { notify_email: 'owner@example.com' } });
@@ -105,6 +105,12 @@ test('a repeat says what happened to the add-ons asked for, from the sheet, and 
   assert.deepEqual(post(Object.assign({}, BODY, { addOns: ['recovery-pass'] })).addOnRequests, first.addOnRequests);
   // One picked between the tries wasn't saved, and it says so.
   assert.deepEqual(post(Object.assign({}, BODY, { addOns: ['recovery-pass', 'coaching'] })).addOnsNotSaved, ['coaching']);
+  // One unticked between the tries still stands (its request went out the first time), and it says so.
+  assert.equal('answersDiffer' in post(Object.assign({}, BODY, { addOns: ['recovery-pass'] })), false, 'the same add-ons');
+  for (const addOns of [[], ['coaching'], undefined]) {
+    const r = post(Object.assign({}, BODY, { addOns }));
+    assert.deepEqual([r.ok, r.answersDiffer, r.me.person.addOns.map((a) => a.key)], [true, true, ['recovery-pass']], JSON.stringify(addOns) + ' ' + r.error);
+  }
   assert.equal(everything(gas), before);
 });
 
@@ -136,6 +142,23 @@ test('answers changed between the tries aren’t saved, and the answer says so',
     assert.deepEqual(r.me.person, first.me.person);
   }
   assert.equal(everything(gas), before);
+});
+
+test('the very same sign-up isn’t called changed when a plain-text cell keeps the apostrophe put before + or -', () => {
+  // (A phone from outside the US and words that start with a dash are written with a leading apostrophe.)
+  const MODS = { goal: 'health', track: { nutrition: true, workout: true }, plan: 'modified', planOther: '- no dairy' };
+  for (const options of [undefined, { textKeepsApostrophe: true }]) {
+    const { gas, post } = world(options);
+    const body = Object.assign({}, BODY, { phone: '+44 7911 123456', setup: MODS });
+    const first = post(body);
+    assert.equal(first.ok, true, first.error);
+    const before = everything(gas);
+    const again = post(body);
+    assert.deepEqual([again.ok, 'answersDiffer' in again], [true, false], JSON.stringify(options) + ' ' + again.error);
+    const changed = post(Object.assign({}, body, { setup: Object.assign({}, MODS, { planOther: '- no dairy, no eggs' }) }));
+    assert.deepEqual([changed.ok, changed.answersDiffer], [true, true], JSON.stringify(options) + ' ' + changed.error);
+    assert.equal(everything(gas), before);
+  }
 });
 
 test('a sign-up that was cut off before its row was written is still finished by the next try', () => {
