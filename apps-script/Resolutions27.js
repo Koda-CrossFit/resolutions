@@ -142,6 +142,7 @@ var RES27_MAIL_RESERVE = 25; // welcome/notify emails leave this many sends for 
 // all, and the sheet takes about 100 sign-ups an hour comfortably. Past it a sign-up still goes
 // through, with Welcome Email "HELD (hourly limit)" (node dev/live.js welcome-resend).
 var RES27_WELCOME_PER_HOUR = 150;
+var RES27_HOME_STEPS_DAYS = 3; // the daily emails for Days 1 to 3 end with the home-screen steps
 var RES27_WELCOME_HELD = 'HELD (hourly limit)';
 var RES27_WELCOME_NOT_SENT = 'NOT SENT (see Log)';
 var RES27_WELCOME_ALERT_SECONDS = 21600; // one "welcome emails are on hold" email to Kevin in this long (the cache keeps nothing longer)
@@ -5702,6 +5703,23 @@ function res27MailButton_(gym, href, label, small) {
 }
 
 /**
+ * "Put Resolutions on your home screen" (Kevin, 12/27/2026: "Add steps to emails"), for the welcome
+ * email and the first three daily ones: { html, text }. site: the app link in that person's email.
+ */
+function res27HomeScreen_(site) {
+  var head = 'Put Resolutions on your home screen';
+  var link = site ? '<a href="' + res27Html_(site) + '" style="color:#0F1925">the app link</a>' : 'the app link';
+  var iphone = ' in Safari, tap Share, then “Add to Home Screen”.';
+  var android = 'open it in Chrome, tap the menu (three dots), then “Add to Home screen”.';
+  var last = 'Then sign in once there and it remembers you.';
+  return {
+    html: '<div style="background:#F0F2F5;border-radius:12px;padding:14px 16px;margin:18px 0 0"><b>' + head + '</b><br>' +
+      '<b>iPhone:</b> open ' + link + iphone + '<br><b>Android:</b> ' + android + '<br>' + last + '</div>',
+    text: head + '\niPhone: open the app link' + (site ? ' (' + site + ')' : '') + iphone + '\nAndroid: ' + android + '\n' + last,
+  };
+}
+
+/**
  * Whether res27Mail_ could send at all right now, in its own order: an email provider that's set
  * up, else Gmail with at least `reserve` sends left today. (The reset asks first, so "can't send"
  * is the same answer for every email: review, 11/24/2026.) A provider that's set up counts even
@@ -5940,12 +5958,12 @@ function res27SendWelcome_(cfg, p, opts) {
     sent = res27Mail_(cfg, p.email, 'You’re in the beta: ' + String(cfg.program_name || 'Koda Resolutions 2027'), res27EmailFrame_(cfg, 'Welcome to the beta test', betaBody, gym),
       'Hi ' + p.first + ', you are in the beta test of the Resolutions app, ' + res27DayText_(beta.start) + ' to ' + res27DayText_(betaEnd) + '. Open the app: ' + betaLink + addOnText, RES27_MAIL_RESERVE, gym.contactEmail, res27FromName_(gym));
   } else if (wanted) {
+    var steps = res27HomeScreen_(site);
     var body = '<p style="margin:0 0 14px">Hi ' + res27Html_(p.first) + ', you’re signed up! Day 1 is <b>' + startText + '</b>.</p>' + payHtml + shipHtml + addOnHtml +
       '<p style="margin:0 0 14px">Every day you’ll open the app, watch a short video, and check off your own daily list. Your checklist is already built from your answers, and you can change it any time on the Profile tab.</p>' +
-      (site ? '<p style="margin:0 0 18px">' + res27MailButton_(gym, site, 'Open the app') + '</p>' : '') +
-      '<p style="margin:0;color:#5F6B7A">Tip: open the link on your phone and add it to your home screen, then sign in once there. It remembers you after that.</p>';
+      (site ? '<p style="margin:0 0 18px">' + res27MailButton_(gym, site, 'Open the app') + '</p>' : '') + steps.html;
     sent = res27Mail_(cfg, p.email, 'You’re in: ' + String(cfg.program_name || 'Koda Resolutions 2027'), res27EmailFrame_(cfg, 'Welcome to the challenge', body, gym),
-      'Hi ' + p.first + ', you are signed up! Day 1 is ' + startText + '.' + shipText + ' Open the app: ' + site + addOnText, RES27_MAIL_RESERVE, gym.contactEmail, res27FromName_(gym));
+      'Hi ' + p.first + ', you are signed up! Day 1 is ' + startText + '.' + shipText + ' Open the app: ' + site + addOnText + '\n\n' + steps.text, RES27_MAIL_RESERVE, gym.contactEmail, res27FromName_(gym));
   }
   res27MarkWelcome_(p.id, sent ? 'Sent' : wanted ? RES27_WELCOME_NOT_SENT : 'Off');
   if (notify) {
@@ -6572,6 +6590,12 @@ function res27DailyShared_(cfg, gym, prog, date, content) {
     rest += '<p style="margin:0 0 12px"><a href="' + res27Html_(logUrl) + '" style="display:inline-block;background:#FFFFFF;color:' + m.ink + ';border:2px solid ' + m.button +
       ';text-decoration:none;padding:10px 18px;border-radius:10px;font-weight:600">Log yesterday’s points</a></p>';
     textRest.push('Log yesterday’s points: ' + logUrl);
+  }
+  // Days 1 to 3 only: how to put the app on the home screen (Kevin, 12/27/2026).
+  if (!prog.after && n <= RES27_HOME_STEPS_DAYS) {
+    var steps = res27HomeScreen_(res27SiteLink_(cfg, gym.id, ''));
+    rest += steps.html;
+    textRest.push(steps.text);
   }
   // Each Monday from the second one (and the Monday after the end), the week before locks at midnight.
   if (n > 1 && (n - 1) % 7 === 0) {

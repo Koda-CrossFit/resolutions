@@ -1141,3 +1141,19 @@ test('a forced send by hand while a run’s send is failing (11/24 review #4): t
   assert.throws(() => w.gas.call('res27DailyEmails'), /OKC: 1 of 1 not sent \(nothing went out, so the next run sends it again/);
   assert.deepEqual([w.gas.state.properties.get('RES27_DAILY_okc'), w.gas.state.properties.get('RES27_DAILY_CLAIM_okc')], [undefined, undefined]);
 });
+
+test('the home-screen steps are in the emails for Days 1, 2 and 3 only, in both parts (Kevin, 12/27/2026)', () => {
+  const { gas, post } = world({}, '2027-01-03T10:00:00-07:00');
+  join(post, 'Ann', 'okc');
+  for (const [day, has] of [['2027-01-11', true], ['2027-01-12', true], ['2027-01-13', true], ['2027-01-14', false], ['2027-01-18', false], ['2027-02-22', false]]) {
+    const from = gas.state.fetches.length;
+    run(gas, chicago(day));
+    const [m] = sent(gas, from);
+    assert.ok(m, 'an email on ' + day);
+    for (const part of [m.html, m.text]) {
+      assert.equal(/Put Resolutions on your home screen/.test(part), has, day);
+      assert.equal(/in Safari, tap Share, then “Add to Home Screen”/.test(part) && /in Chrome, tap the menu \(three dots\), then “Add to Home screen”/.test(part) && /sign in once there and it remembers you/.test(part), has, day);
+    }
+    if (has) assert.ok(m.html.includes('href="' + SITE + '?gym=okc"') && m.text.includes('(' + SITE + '?gym=okc)'), 'the gym’s app link');
+  }
+});
