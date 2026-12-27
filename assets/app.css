@@ -706,6 +706,10 @@ select.input { height: 48px; padding-right: 8px; }
   display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; padding: 16px; border-radius: var(--radius-lg);
   background: var(--surface); border: 1.5px solid var(--border); transition: border-color .15s, box-shadow .15s, background .15s;
 }
+/* A nutrition plan and its Preview button (12/27/2026), under the plan's words: 76px is the icon's column. */
+.plan-pick { position: relative; }
+.plan-pick .option { padding-bottom: 62px; }
+.plan-pick .plan-peek { position: absolute; left: 76px; bottom: 14px; }
 @media (hover: hover) { .option:hover { border-color: var(--silver-400); } }
 .option.is-on { border-color: var(--line); box-shadow: 0 0 0 3px var(--focus); }
 .option .o-icon { width: 46px; height: 46px; border-radius: 13px; background: var(--surface-3); display: grid; place-items: center; flex: none; color: var(--text); }
@@ -851,6 +855,13 @@ select.input { height: 48px; padding-right: 8px; }
 @keyframes up { from { transform: translateY(40px); opacity: .6; } }
 .sheet h2 { margin: 0 0 6px; font-size: 21px; letter-spacing: -0.02em; }
 .sheet .grab { width: 40px; height: 5px; border-radius: 99px; background: var(--silver-300); margin: -8px auto 16px; }
+/* A plan's preview (12/27/2026): its words scroll, and the buttons under them stay put however short the screen. */
+.sheet.plan-sheet { display: flex; flex-direction: column; overflow: hidden; padding: 0; max-height: 92dvh; outline: 0; }
+.plan-sheet-body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 22px 20px 20px; border-radius: 22px 22px 0 0; }
+.plan-sheet-body:focus-visible { outline: 2px solid var(--line); outline-offset: -4px; }
+.plan-sheet-foot { flex: none; display: flex; gap: 10px; padding: 12px 20px calc(14px + var(--safe-bottom)); border-top: 1px solid var(--border); }
+.plan-sheet-foot .btn { padding: 0 14px; }
+.plan-sheet-foot .btn-primary { flex: 1; }
 .edit-wait { display: flex; align-items: center; gap: 12px; margin: 40px 0; color: var(--muted); font-weight: 600; }
 .spinner { width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite; display: inline-block; }
 @keyframes spin { to { transform: rotate(360deg); } }

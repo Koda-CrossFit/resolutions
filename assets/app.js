@@ -1087,10 +1087,10 @@
    * settling() says so where each one is handled. The buttons carry is-settling meanwhile (no tap
    * reaches them: app.css), and a timer takes it off. The clock is the page's own, which a changed
    * date or time can't move. FORWARD is every button it covers: the sign-up's Continue, Forgot
-   * password's button, an add-on's Send request and Cancel, and a sheet's own button.
+   * password's button, an add-on's Send request and Cancel, and a sheet's own buttons.
    */
   var SETTLE_MS = 500, settleUntil = 0, settleTimer = null;
-  var FORWARD = '[data-act="next"], [data-form="forgot"] button[type="submit"], [data-act="addon-send"], [data-act="addon-cancel"], [data-act="close-sheet"]';
+  var FORWARD = '[data-act="next"], [data-form="forgot"] button[type="submit"], [data-act="addon-send"], [data-act="addon-cancel"], [data-act="close-sheet"], [data-act="plan-choose"]';
   function ticks() { return window.performance && performance.now ? performance.now() : Date.now(); }
   function settling() { return ticks() < settleUntil; }
   function markSettling() { Array.prototype.forEach.call(document.querySelectorAll(FORWARD), function (b) { b.classList.add('is-settling'); }); }
@@ -1233,6 +1233,7 @@
     var key = location.hash + '|' + (r.name === 'forgot' ? S.resetStage : '');
     if (key === S.lastRouteKey) return;
     S.lastRouteKey = key;
+    if (document.querySelector('.plan-sheet')) closeSheet(); // (the phone's Back with a plan's preview open)
     settle(); // (its forward button waits a moment: a second tap meant for the page before isn't for this one)
     var fix = S.scrollToError ? app.querySelector('.track.is-missing, .is-invalid, .error') : null;
     S.scrollToError = false;
@@ -2220,6 +2221,20 @@
     if (d.track && d.track.other === true) touched.other = true;
   }
 
+  /**
+   * A plan's preview (Kevin, 12/27/2026: "Let's add a preview button to the nutrition plans when signing
+   * up"), from what the Nutrition tab says about it. The words scroll; the two buttons under them stay put.
+   */
+  function planPreview(id, g) {
+    var info = planInfo(id), guide = C.guides[id];
+    var text = guide ? '<p>' + esc(guide.intro) + '</p>'
+      : id === 'other' ? '<p>A plan of your own. You’ll tell us about it in a line.</p>'
+      : planBody(id, g).map(function (x) { return '<p>' + x + '</p>'; }).join('');
+    return '<div class="plan-sheet-body" tabindex="0" role="region" aria-label="About this plan"><div class="grab"></div><h2 id="planSheetTitle">' + esc(info.label) + '</h2><div class="prose">' + text + '</div>' +
+      (guide ? guideHtml(id, true) : id === 'other' ? '' : avoidHtml()) + '</div>' +
+      '<div class="plan-sheet-foot"><button class="btn btn-primary" data-act="plan-choose" data-id="' + id + '">Choose this plan</button><button class="btn btn-secondary" data-act="close-sheet">Close</button></div>';
+  }
+
   function stepDetails(d, editing) {
     var t = d.track, parts = [];
     if (t.nutrition) {
@@ -2233,7 +2248,9 @@
       parts.push('<section class="card detail-card"><h3>' + icon('plate') + 'Your nutrition plan</h3><p class="lead-sm">Choose the plan you’ll follow for all six weeks.</p><div class="option-list">' +
         C.plans.map(function (p) {
           var on = d.plan === p.id;
-          return '<button class="option' + (on ? ' is-on' : '') + '" data-act="plan" data-plan="' + p.id + '" aria-pressed="' + on + '"><span class="o-icon">' + icon(p.icon) + '</span><span class="o-text"><span class="o-title">' + esc(p.label) + (p.recommended ? ' <span class="badge badge-silver">Recommended</span>' : '') + '</span><span class="o-sub">' + esc(p.blurb) + '</span></span><span class="radio"></span></button>';
+          return '<div class="plan-pick"><button class="option' + (on ? ' is-on' : '') + '" data-act="plan" data-plan="' + p.id + '" aria-pressed="' + on + '"><span class="o-icon">' + icon(p.icon) + '</span><span class="o-text"><span class="o-title">' + esc(p.label) + (p.recommended ? ' <span class="badge badge-silver">Recommended</span>' : '') + '</span><span class="o-sub">' + esc(p.blurb) + '</span></span><span class="radio"></span></button>' +
+            // (Next to the card's own button, not in it: tapping it never picks the plan.)
+            '<button class="btn btn-secondary btn-sm plan-peek" type="button" data-act="plan-preview" data-id="' + p.id + '" aria-haspopup="dialog" aria-label="Preview ' + esc(p.label) + '">Preview</button></div>';
         }).join('') + '</div>' + fieldErr('plan') + macros + other + '</section>');
     }
     if (t.sleep) {
@@ -3911,9 +3928,9 @@
     }).join('');
   }
 
-  /** A plan's paragraphs, in words that fit whether their gym has coaches listed. */
-  function planBody(id) {
-    var g = gymInfo(S.me.person.gym), x = C.otherPlans[id];
+  /** A plan's paragraphs, in words that fit whether their gym (gym: the one picked, on the sign-up) has coaches listed. */
+  function planBody(id, gym) {
+    var g = gym || gymInfo(S.me.person.gym), x = C.otherPlans[id];
     return (!hasCoaches(g) && x.noCoach || x.body).map(function (b) { return coachWords(b, g); });
   }
   function otherPlansHtml() {
@@ -4658,7 +4675,12 @@
   }
   /** Puts keyboard focus back on an element after a repaint replaced it (no scrolling). */
   function focusOn(sel) { var n = document.querySelector(sel); if (n) n.focus({ preventScroll: true }); }
-  function openSheet(html) {
+  /**
+   * opts (a plan's preview, 12/27/2026): cls, a class for the sheet; title, the id of its heading; back,
+   * what gets the keyboard focus again once it's closed. With them the focus goes into the sheet and Tab
+   * stays in it (keydown).
+   */
+  function openSheet(html, opts) {
     closeSheet(true);
     var el = document.createElement('div');
     el.className = 'sheet-backdrop';
@@ -4666,6 +4688,14 @@
     el.innerHTML = '<div class="sheet" role="dialog" aria-modal="true">' + html + '</div>';
     el.addEventListener('click', function (e) { if (e.target === el && !settling()) closeSheet(); });
     document.body.appendChild(el);
+    if (opts) {
+      var box = el.firstChild;
+      box.classList.add(opts.cls);
+      box.setAttribute('aria-labelledby', opts.title);
+      box.tabIndex = -1;
+      el.dataset.back = opts.back;
+      box.focus({ preventScroll: true });
+    }
     // The welcome's "Let's go" comes up right where "Create my account" was (on a computer, the dimmed
     // page around it is there): a tap still on its way to that one doesn't close this unread (12/27/2026).
     settle();
@@ -4675,6 +4705,8 @@
     var el = document.getElementById('sheet');
     if (el) el.remove();
     if (!keepState) S.sheet = null;
+    // (Its buttons sat right over the sign-up's Continue: a second tap on one doesn't go on a page.)
+    if (el && el.dataset.back) { settle(); focusOn(el.dataset.back); }
   }
 
   /* ============================================================ events */
@@ -4794,6 +4826,13 @@
 
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && document.getElementById('sheet')) closeSheet();
+    var modal = e.key === 'Tab' && document.querySelector('.plan-sheet');
+    if (modal) {
+      // Tab goes round inside the preview, never to the page behind it.
+      var stops = modal.querySelectorAll('[tabindex="0"], a[href], button'), at = document.activeElement;
+      var first = stops[0], last = stops[stops.length - 1], inside = modal.contains(at) && at !== modal;
+      if (!inside || at === (e.shiftKey ? first : last)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+    }
     if (e.key === 'Enter' && route().name === 'join' && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') {
       var next = app.querySelector('[data-act="next"]');
       // (A key held down is one Enter, not one for every step that goes by under it.)
@@ -4941,6 +4980,14 @@
         if (el.dataset.id === 'other' && d.track.other !== true) delete S.errors.other;
         rerender(); break;
       case 'plan': d.plan = el.dataset.plan; delete S.errors.plan; rerender(); break;
+      case 'plan-preview':
+        openSheet(planPreview(el.dataset.id, gymInfo(d.gym)), { cls: 'plan-sheet', title: 'planSheetTitle', back: '[data-act="plan-preview"][data-id="' + el.dataset.id + '"]' });
+        break;
+      case 'plan-choose':
+        if (settling()) break;
+        d.plan = el.dataset.id; delete S.errors.plan;
+        closeSheet(); rerender(); focusOn('[data-act="plan"][data-plan="' + d.plan + '"]');
+        break;
       case 'sleep': d.sleepHours = Number(el.dataset.val); rerender(); break;
       case 'pick':
         // A day for finishers, skill work or mobility, or an area (1.9.0). The button keeps focus through the repaint.

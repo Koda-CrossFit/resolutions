@@ -7058,6 +7058,96 @@ const stayLocal = (route) => {
   await api({ action: 'adminSetup', key: ADMINKEY, settings: { shirt_changes_until: '' } });
   await cShip.close();
   }
+
+  // A nutrition plan's preview (Kevin, 12/27/2026: "Let's add a preview button to the nutrition plans when signing up."), on
+  // the narrowest phone: what's in each one, the list scrolls with both buttons in reach, and looking never picks a plan.
+  {
+  const cPeek = await browser.newContext({ viewport: { width: 320, height: 568 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const pPeek = watch(await cPeek.newPage());
+  const peekDraft = { gym: 'okc', memberType: 'member', first: 'Pru', last: 'Viewer', phone: '(303) 555-0123', email: 'pru.view@example.com', shirt: 'tee', size: 'M', goal: 'health', plan: '', sleepHours: 7,
+    track: { nutrition: true, workout: true, sleep: true, protein: false, hydration: false, finishers: false, skill: false, mobility: false, recovery: false, other: false }, other: [''], coaches: [] };
+  await pPeek.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=okc#/'));
+  await pPeek.waitForSelector('[data-type="member"]');
+  await pPeek.evaluate((d) => localStorage.setItem('res27.draft', JSON.stringify(d)), peekDraft);
+  await pPeek.goto(BASE + '/?gym=okc&restored=peek#/join/details');
+  await pPeek.waitForSelector('[data-act="plan-preview"]');
+  const peek = () => pPeek.evaluate(() => {
+    const box = document.querySelector('.plan-sheet'), body = document.querySelector('.plan-sheet-body');
+    const inView = (n) => { const r = n.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && r.height >= 40; };
+    return {
+      picked: Array.from(document.querySelectorAll('[data-act="plan"][aria-pressed="true"]')).map((e) => e.dataset.plan).join(), wide: document.documentElement.scrollWidth - innerWidth,
+      open: !!box, title: box ? document.getElementById(box.getAttribute('aria-labelledby')).textContent : '', dialog: !!box && box.getAttribute('role') === 'dialog' && box.getAttribute('aria-modal') === 'true',
+      text: body ? body.textContent.replace(/\s+/g, ' ') : '', scrolls: !!body && body.scrollHeight > body.clientHeight, sideways: body ? body.scrollWidth - body.clientWidth : 0,
+      buttons: box ? Array.from(box.querySelectorAll('.plan-sheet-foot button')).map((b) => b.textContent + ':' + inView(b)).join('|') : '', inside: !!box && box.contains(document.activeElement),
+      focus: document.activeElement.dataset.act + ':' + (document.activeElement.dataset.id || document.activeElement.dataset.plan || ''), hash: location.hash,
+    };
+  });
+  const seen = {};
+  const peekIds = await pPeek.$$eval('[data-act="plan-preview"]', (els) => els.map((e) => e.dataset.id));
+  const peekNames = await pPeek.$$eval('[data-act="plan-preview"]', (els) => els.every((e) => /^Preview ./.test(e.getAttribute('aria-label')) && e.textContent === 'Preview' && !e.closest('[data-act="plan"]')));
+  await pPeek.screenshot({ path: path.join(OUT, 'plan-cards-320.png'), fullPage: true });
+  for (const id of peekIds) {
+    await pPeek.click('[data-act="plan-preview"][data-id="' + id + '"]');
+    await pPeek.waitForSelector('.plan-sheet');
+    await wait(300); // (it has slid up)
+    seen[id] = await peek();
+    if (id === 'recommended') { await pPeek.screenshot({ path: path.join(OUT, 'plan-preview-320.png') }); }
+    await settled(pPeek);
+    await pPeek.click('.plan-sheet [data-act="close-sheet"]');
+    seen[id].after = await peek();
+  }
+  const each = Object.values(seen);
+  check('every plan has a Preview button of its own; at 320 px each opens a named dialog with both buttons in view and nothing off the side, and closing it picks nothing and puts the focus back',
+    peekNames && peekIds.length >= 6 && each.every((x) => x.open && x.dialog && x.title && x.buttons === 'Choose this plan:true|Close:true' && x.inside && x.picked === '' && x.wide <= 0 && x.sideways <= 0) &&
+    peekIds.every((id) => { const a = seen[id].after; return !a.open && a.picked === '' && a.focus === 'plan-preview:' + id; }), JSON.stringify(seen).slice(0, 1500));
+  check('the previews say what each plan is: food lists that scroll, the other plans’ own words (no coach of "yours" at a gym with none listed) with what every plan avoids, and one line for Other',
+    /Build every meal from the approved list/.test(seen.recommended.text) && /Oatmeal/.test(seen.recommended.text) && /Not approved/.test(seen.recommended.text) && /Avoid on every plan/.test(seen.recommended.text) && seen.recommended.scrolls &&
+    /In moderation/.test(seen.plant.text) && /Same principles, built around plant proteins/.test(seen.plant.text) && /whole30\.com/.test(seen.whole30.text) && /Animal foods only/.test(seen.carnivore.text) &&
+    /daily protein, carb and fat targets/.test(seen.macros.text) && ['macros', 'whole30', 'carnivore'].every((id) => /No alcohol of any kind/.test(seen[id].text)) && !/your coach/i.test(seen.macros.text + seen.carnivore.text) &&
+    seen.other.text === 'OtherA plan of your own. You’ll tell us about it in a line.', JSON.stringify([seen.other.text, seen.macros.text]));
+  // The keyboard: Enter opens it, Tab stays in it both ways, Escape closes it, and Choose this plan picks it.
+  await pPeek.focus('[data-act="plan-preview"][data-id="plant"]');
+  await pPeek.keyboard.press('Enter');
+  await pPeek.waitForSelector('.plan-sheet');
+  const tabs = [];
+  for (const key of ['Tab', 'Tab', 'Tab', 'Tab', 'Shift+Tab']) { await pPeek.keyboard.press(key); tabs.push(await pPeek.evaluate(() => (document.activeElement.closest('.plan-sheet') ? document.activeElement.dataset.act || 'list' : 'OUT'))); }
+  await pPeek.keyboard.press('Escape');
+  const escaped = await peek();
+  await pPeek.keyboard.press('Enter');
+  await pPeek.waitForSelector('.plan-sheet');
+  await settled(pPeek);
+  await pPeek.focus('[data-act="plan-choose"]');
+  await pPeek.keyboard.press('Enter');
+  const chose = await peek();
+  check('by keyboard: Tab goes round inside the preview, Escape closes it with nothing picked, and Enter on Choose this plan picks it with the focus on its card',
+    tabs.join() === 'list,plan-choose,close-sheet,list,close-sheet' && !escaped.open && escaped.picked === '' && escaped.focus === 'plan-preview:plant' && !chose.open && chose.picked === 'plant' && chose.focus === 'plan:plant', JSON.stringify({ tabs, escaped, chose }));
+  // Two quick taps on Preview don't choose anything, two on Choose this plan don't go on a page, and the phone's Back takes the preview away.
+  await settled(pPeek);
+  await pPeek.click('[data-act="plan-preview"][data-id="carnivore"]');
+  await pPeek.waitForSelector('.plan-sheet');
+  await pPeek.evaluate(() => document.querySelector('[data-act="plan-choose"]').click());
+  const hasty = await peek();
+  await settled(pPeek);
+  await wait(300);
+  const chb = await pPeek.locator('[data-act="plan-choose"]').boundingBox(), chx = chb.x + chb.width / 2, chy = chb.y + chb.height / 2;
+  await pPeek.touchscreen.tap(chx, chy);
+  await wait(120);
+  await pPeek.touchscreen.tap(chx, chy);
+  await wait(300);
+  const tapped = await peek();
+  await pPeek.evaluate(() => { location.hash = '#/join/track'; });
+  await pPeek.waitForSelector('[data-act="track"]');
+  await pPeek.evaluate(() => { location.hash = '#/join/details'; });
+  await pPeek.waitForSelector('[data-act="plan-preview"]');
+  await pPeek.click('[data-act="plan-preview"][data-id="macros"]');
+  await pPeek.waitForSelector('.plan-sheet');
+  await pPeek.goBack();
+  await pPeek.waitForSelector('[data-act="track"]');
+  const backed = await peek();
+  check('a second tap never chooses a plan unread or skips a page, and Back closes the preview',
+    hasty.open && hasty.picked === 'plant' && !tapped.open && tapped.picked === 'carnivore' && tapped.hash === '#/join/details' && !backed.open, JSON.stringify({ hasty: [hasty.open, hasty.picked], tapped: [tapped.open, tapped.picked, tapped.hash], backed: backed.open }));
+  await cPeek.close();
+  }
   for (const [col] of ivPricing) await get('/dev/gym?gym=ironview&col=' + encodeURIComponent(col) + '&value=');
   await browser.close();
 

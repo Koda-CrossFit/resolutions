@@ -539,6 +539,23 @@ Avery B, Blake C; Jamie: Casey D"`, which turns down a head coach who isn't in `
 that team is just left out. `live.js gyms` prints each head coach's assistants after their name. Blank
 (every gym but Iron View): the cards are as they were.
 
+### Nutrition plan previews
+
+Kevin, 12/27/2026: "Let's add a preview button to the nutrition plans when signing up." Every plan on the
+sign-up (and on Profile › checklist, which is the same list) has a small **Preview** button. It opens a sheet
+with what the Nutrition tab says about that plan: the food lists for Recommended and Plant Based, the few lines
+in `C.otherPlans` for Macros, Whole30 and Carnivore, and "Avoid on every plan" under each of them. Change the
+words in `assets/content.js` and both places follow.
+
+- Looking never picks a plan. **Choose this plan** picks it and closes; **Close**, Escape, a tap outside or the
+  phone's Back only closes.
+- The list scrolls and the two buttons stay in view, down to a 320 px phone. The keyboard stays inside it
+  while it's open and goes back to where it was after.
+- The half-second hold (Double taps) covers it both ways: a second tap on Preview can't choose a plan unread,
+  and a second tap on Choose this plan can't land on Continue behind it.
+
+Nothing to do on the sheet.
+
 ### Shirt styles
 
 Kevin, 12/15/2026: "add a 3rd apparel option for 'Cropped Muscle Tank'". Sign-up's About you step and
