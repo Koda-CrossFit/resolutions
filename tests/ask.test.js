@@ -170,3 +170,107 @@ test('setup adds the Questions tab and the coach_emails setting, and retires edi
   assert.ok(keys.includes('coach_emails'));
   assert.ok(!keys.includes('edit_days_back'));
 });
+
+/* ------------------------------------------------------------------ questions-resend (12/27/2026) ---- */
+
+/** A cell on the Questions tab (rows counted from 0), as typed by Kevin. */
+function setQuestion(gas, i, header, value) {
+  const sheet = gas.sheet('Questions');
+  sheet.getRange(i + 2, sheet.getDataRange().getValues()[0].indexOf(header) + 1).setValue(value);
+}
+const summary = (post) => post({ action: 'adminSummary', key: ADMIN });
+const mailDown = (gas) => {
+  gas.state.beforeMail = () => {
+    throw new Error('Service invoked too many times for one day: email.');
+  };
+};
+
+test('a question whose email didn’t go is on questionsUnsent, and questions-resend sends exactly that list and marks it', () => {
+  const { gas, post } = world({ coach_emails: COACHES });
+  const ann = join(post, 'Ann');
+  const bea = join(post, 'Bea', { gym: 'okc' });
+  const LONG = 'Can I have oat milk in my coffee?\nAnd is honey okay on the Recommended plan too?';
+  mailDown(gas);
+  assert.equal(post({ action: 'ask', token: ann.token, question: LONG }).sent, false);
+  gas.setNow('2027-01-20T19:05:00-07:00');
+  assert.equal(post({ action: 'ask', token: bea.token, question: '=What about beans?' }).sent, false);
+  gas.state.beforeMail = null;
+  assert.equal(post({ action: 'ask', token: ann.token, question: 'This one went.' }).sent, true);
+  const before = summary(post).questionsUnsent;
+  assert.deepEqual(before, [
+    'Ann Asker <ann@example.com> · Iron View · Jan 20, 7:00 PM: Can I have oat milk in my coffee? And is honey okay on the R',
+    'Bea Asker <bea@example.com> · OKC · Jan 20, 7:05 PM: =What about beans?',
+  ]);
+  // A coach since then: it goes to whoever answers theirs now.
+  setCell(gas, 'ann@example.com', 'Coach', 'Riley');
+  gas.setNow('2027-01-21T09:00:00-07:00');
+  const list = post({ action: 'adminQuestionResend', key: ADMIN, dryRun: true });
+  assert.equal(list.ok, true, list.error);
+  assert.deepEqual(list.questions.map((q) => [q.name, q.gym, q.asked, q.to, q.coach]), [['Ann Asker', 'ironview', 'Jan 20, 7:00 PM', 'coach', 'Riley'], ['Bea Asker', 'okc', 'Jan 20, 7:05 PM', list.questions[1].to, '']]);
+  assert.ok(list.questions.every((q) => q.question.length <= 60));
+  assert.ok(!JSON.stringify(list).includes('riley.coach@'), 'never where it goes');
+  const keys = list.questions.map((q) => q.key);
+  const mails = gas.state.mail.length;
+  assert.equal(post({ action: 'adminQuestionResend', key: ADMIN, keys: keys.slice(1) }).code, 'changed');
+  assert.equal(post({ action: 'adminQuestionResend', key: ADMIN }).code, 'changed');
+  assert.equal(post({ action: 'adminQuestionResend', key: 'nope', keys }).code, 'forbidden');
+  assert.equal(gas.state.mail.length, mails, 'nothing sent');
+  assert.deepEqual(post({ action: 'adminQuestionResend', key: ADMIN, keys }), { ok: true, sent: 2, notSent: 0, left: 0, skipped: 0 });
+  const [toRiley, toGym] = gas.state.mail.slice(mails);
+  assert.deepEqual([toRiley.to, toRiley.replyTo, toRiley.subject], ['riley.coach@example.com', 'ann@example.com', 'Resolutions question from Ann Asker']);
+  assert.match(toRiley.htmlBody, /oat milk in my coffee\?<br>And is honey okay on the Recommended plan too\?/, 'all of it, not the first 60 characters');
+  assert.match(toRiley.htmlBody, /This was asked on Jan 20, 7:00 PM\. The email didn’t go out then, so it’s coming to you late\./);
+  assert.match(toRiley.body, /asked on Jan 20, 7:00 PM/);
+  assert.equal(toGym.replyTo, 'bea@example.com');
+  assert.match(toGym.htmlBody, />=What about beans\?</);
+  assert.deepEqual(gas.rows('Questions').map((q) => [q['Emailed'], q['Coach'], q['Sent To'] === '']), [['Sent', 'Riley', false], ['Sent', '', false], ['Sent', '', false]]);
+  assert.deepEqual(summary(post).questionsUnsent, []);
+  assert.equal(gas.rows('Log').filter((l) => l.What === 'Questions resent')[0].Detail, '2 sent');
+  assert.ok(!gas.rows('Log').some((l) => /oat milk|beans/.test(l.Detail)), 'the Log never has a question');
+});
+
+test('questions-resend: never a blank Emailed, a note of Kevin’s, a copied row twice, or someone Removed, on Test or gone; one that fails again stays', () => {
+  const { gas, post } = world({ coach_emails: COACHES });
+  mailDown(gas);
+  const people = ['Ann', 'Bea', 'Cal', 'Dee', 'Eve', 'Fay'].map((first) => join(post, first));
+  people.forEach((r, i) => assert.equal(post({ action: 'ask', token: r.token, question: 'Question number ' + i }).sent, false));
+  setQuestion(gas, 0, 'Emailed', ''); // from before the column: never known
+  setQuestion(gas, 1, 'Emailed', 'Answered');
+  setCell(gas, 'cal@example.com', 'Status', 'Removed');
+  setCell(gas, 'dee@example.com', 'Type', 'Test');
+  const sheet = gas.sheet('Questions');
+  sheet.appendRow(sheet.getDataRange().getValues()[6]); // Fay's, copied
+  gas.state.cache.clear();
+  const names = () => summary(post).questionsUnsent.map((l) => l.split(' ')[0]);
+  assert.deepEqual(names(), ['Eve', 'Fay']);
+  const keys = () => post({ action: 'adminQuestionResend', key: ADMIN, dryRun: true }).questions.map((q) => q.key);
+  assert.deepEqual(post({ action: 'adminQuestionResend', key: ADMIN, keys: keys() }), { ok: true, sent: 0, notSent: 2, left: 0, skipped: 0 });
+  assert.deepEqual(names(), ['Eve', 'Fay'], 'still waiting');
+  // Marked by hand while the run is going: skipped.
+  const mails = gas.state.mail.length;
+  gas.state.beforeMail = () => {
+    gas.state.beforeMail = null;
+    setQuestion(gas, 5, 'Emailed', 'Answered');
+    setQuestion(gas, 6, 'Emailed', 'Answered');
+  };
+  assert.deepEqual(post({ action: 'adminQuestionResend', key: ADMIN, keys: keys() }), { ok: true, sent: 1, notSent: 0, left: 0, skipped: 1 });
+  assert.equal(gas.state.mail.length, mails + 1);
+  assert.deepEqual(gas.rows('Questions').map((q) => q['Emailed']), ['', 'Answered', 'NOT SENT', 'NOT SENT', 'Sent', 'Answered', 'Answered']);
+  // One run at a time.
+  setQuestion(gas, 5, 'Emailed', 'NOT SENT (see Log)');
+  gas.context.CacheService.getScriptCache().put('res27:qresend', '1', 360);
+  assert.equal(post({ action: 'adminQuestionResend', key: ADMIN, keys: keys() }).code, 'busy');
+});
+
+test('a Questions tab without the Emailed column: setup adds it, and its rows stay blank and off the list', () => {
+  const { gas, post } = world();
+  const ann = join(post, 'Ann');
+  mailDown(gas);
+  post({ action: 'ask', token: ann.token, question: 'An old question' });
+  const sheet = gas.sheet('Questions');
+  sheet.deleteColumn(sheet.getDataRange().getValues()[0].indexOf('Emailed') + 1);
+  assert.deepEqual(summary(post).questionsUnsent, [], 'before setup');
+  assert.equal(post({ action: 'adminSetup', key: ADMIN }).ok, true);
+  assert.equal(gas.rows('Questions')[0]['Emailed'], '');
+  assert.deepEqual(summary(post).questionsUnsent, []);
+});

@@ -56,6 +56,9 @@
  *                                                      hourly limit included: lists them with a code;
  *                                                      --yes=<code> sends exactly that list. Junk on it?
  *                                                      Set Status to Removed on those rows first)
+ * Questions whose email to the coach or gym didn't go (12/27/2026):
+ *   node dev/live.js questions-resend [--yes=<code>]  (lists them with a code; --yes=<code> sends exactly
+ *                                                      that list)
  * T-Shirts only, and filming a walkthrough (1.13.0, 12/11/2026):
  *   node dev/live.js gym-set <gym> "T-Shirt Only" TRUE   (that gym offers neither tank; the summary's
  *                                                      shirtCheck lists anyone there who picked one)
@@ -192,6 +195,7 @@ const COMMANDS = {
   'addons-resend': { words: [0, 0], flags: ['--yes'] },
   'addons-test': { words: [2, 2], flags: [] },
   'welcome-resend': { words: [0, 0], flags: ['--yes'] },
+  'questions-resend': { words: [0, 0], flags: ['--yes'] },
 };
 
 // Where an add-on's requests are emailed, as the backend says it (never the address).
@@ -686,6 +690,25 @@ function printGym(g, counts) {
       out = { ok: true, dryRun: true, count: list.people.length, note: list.people.length ? 'Nothing sent. Any that look like junk? Set their Status to Removed on Participants, then list again. To send exactly these: node dev/live.js welcome-resend --yes=' + listCode(list.people) : 'Nothing to send.' };
     } else {
       out = await post({ action: 'adminWelcomeResend', key, ids: list.people.map((p) => p.id) });
+      if (out.ok) console.log('Sent ' + out.sent + (out.notSent ? ', not sent ' + out.notSent + ' (the Log tab says why)' : '') + (out.skipped ? ', skipped ' + out.skipped + ' (their row changed since the list)' : '') + (out.left ? ', ' + out.left + ' left: list them again and send the rest' : '') + '.');
+    }
+  } else if (cmd === 'questions-resend') {
+    // (12/27/2026) Like welcome-resend: the list first, with a code; --yes=<code> sends exactly that list.
+    const list = await post({ action: 'adminQuestionResend', key, dryRun: true });
+    if (list.code === 'unknown') throw new Error(WHERE + ' doesn’t have questions-resend yet (deploy first)');
+    if (!list.ok) throw new Error('listing the questions that didn’t go failed: ' + list.error);
+    const items = list.questions.map((q) => ({ id: q.key }));
+    if (flags['--yes']) confirmCode(flags['--yes'], items, 'node dev/live.js questions-resend');
+    // Where each one goes, in words, as addons-resend says it (never an address).
+    const goesTo = (q) => q.to === 'coach' ? 'Coach ' + q.coach : { 'gym contact': 'the gym’s Contact Email', 'settings contact': 'Settings’ contact_email', none: 'NOWHERE: no coach’s email, gym Contact Email or contact_email' }[q.to];
+    console.log((flags['--yes'] ? 'Sending ' : '') + list.questions.length + ' question(s) whose email didn’t go:');
+    if (!list.questions.length) console.log('  (none)');
+    list.questions.forEach((q) => console.log('  - ' + q.name + ' <' + q.email + '> · ' + q.gym + ' · asked ' + q.asked + ' · to ' + goesTo(q) + ' · ' + q.question));
+    if (flags['--yes'] && list.questions.length) console.log('This can take a few minutes. If it stops part way, wait 6 minutes and list them again: the ones that went are marked Sent.');
+    if (!flags['--yes']) {
+      out = { ok: true, dryRun: true, count: list.questions.length, note: list.questions.length ? 'Nothing sent. Any answered already? Type Answered in their Emailed cell on the Questions tab, then list again. To send exactly these: node dev/live.js questions-resend --yes=' + listCode(items) : 'Nothing to send.' };
+    } else {
+      out = await post({ action: 'adminQuestionResend', key, keys: list.questions.map((q) => q.key) });
       if (out.ok) console.log('Sent ' + out.sent + (out.notSent ? ', not sent ' + out.notSent + ' (the Log tab says why)' : '') + (out.skipped ? ', skipped ' + out.skipped + ' (their row changed since the list)' : '') + (out.left ? ', ' + out.left + ' left: list them again and send the rest' : '') + '.');
     }
   }

@@ -515,6 +515,7 @@ function res27Route_(d) {
     adminAddOnResend: res27AdminAddOnResend_,
     adminAddOnTest: res27AdminAddOnTest_,
     adminWelcomeResend: res27AdminWelcomeResend_,
+    adminQuestionResend: res27AdminQuestionResend_,
     adminEmailPreview: res27AdminEmailPreview_,
     adminEmailSend: res27AdminEmailSend_,
     adminEmailTriggers: res27AdminEmailTriggers_,
@@ -4178,6 +4179,7 @@ var RES27_ASK_MAX = 2000;
 var RES27_ASK_PER_HOUR = 5;
 var RES27_ASK_PER_DAY = 20;
 var RES27_ASK_ALL_PER_HOUR = 40; // the whole app, so questions can't use up the shared daily email allowance
+var RES27_ASK_NOT_SENT = 'NOT SENT'; // a Questions row's Emailed when its email failed (questions-resend sends those)
 
 /** A gym's Coach Emails cell ("Riley: riley@x.com, Maggie: maggie@x.com" or one per line) as { riley: 'riley@x.com' }. */
 function res27CoachEmails_(text) {
@@ -4215,6 +4217,8 @@ function res27CoachEmail_(coachEmails, coach) {
  * coaches listed, like the one-team ones, needs no reason: 1.11.0). Every question is also kept on
  * the Questions tab. The coach's address never goes back to the app. Since 11/23/2026 both come from
  * the person's gym (Gyms tab: Coach Emails, Contact Email; a blank Contact Email is Settings').
+ * One whose email fails is kept with Emailed "NOT SENT": the summary's questionsUnsent lists it, and
+ * node dev/live.js questions-resend sends it (12/27/2026).
  */
 function res27Ask_(d, auth) {
   var cfg = res27Settings_();
@@ -4241,12 +4245,37 @@ function res27Ask_(d, auth) {
   }
   res27Bump_('res27:ask:h:' + p.id + ':' + hour, 3700);
   res27Bump_('res27:ask:all:' + hour, 3700);
-  var coach = res27CleanText_(p.coach, 60);
-  var coachEmail = res27CoachEmail_(gym.coachEmails, coach);
-  var to = coachEmail || res27CleanEmail_(gym.contactEmail) || res27CleanEmail_(cfg.contact_email);
-  var name = p.first + ' ' + p.last;
   var program = res27Program_(cfg, p, d.today);
   var when = program.phase === 'during' ? 'Day ' + program.dayNumber + ' of ' + program.length : program.phase === 'before' ? 'before Day 1' : 'after the challenge';
+  var mail = res27EmailQuestion_(cfg, p, gym, q, when, '');
+  var kept = true;
+  try {
+    res27AppendRow_('questions', { 'When': new Date(res27Now_()), 'ID': p.id, 'Name': p.first + ' ' + p.last, 'Email': p.email, 'Team': res27TeamOf_(p), 'Coach': mail.coach, 'Sent To': mail.to, 'Question': q, 'Emailed': mail.sent ? 'Sent' : RES27_ASK_NOT_SENT });
+  } catch (e) {
+    kept = false;
+  }
+  if (!mail.sent && !kept) res27Fail_('That didn’t go through. Please try again in a minute, or email ' + gym.contactEmail + '.', 'server');
+  return { ok: true, sent: mail.sent, to: mail.toCoach ? 'coach' : 'gym', coach: mail.toCoach && mail.sent ? mail.coach : '' };
+}
+
+/** Where a person's question goes now: { to, coach, toCoach }: their coach, else the gym's contact, else Settings'. */
+function res27QuestionRoute_(cfg, p, gym) {
+  var coach = res27CleanText_(p.coach, 60);
+  var coachEmail = res27CoachEmail_(gym.coachEmails, coach);
+  return { to: coachEmail || res27CleanEmail_(gym.contactEmail) || res27CleanEmail_(cfg.contact_email), coach: coach, toCoach: !!coachEmail };
+}
+
+/**
+ * Emails one question to whoever answers this person's now (res27QuestionRoute_). when: where they
+ * were in the challenge ("Day 10 of 42"), or when it was asked for one sent again. late: a line
+ * saying why it comes late, '' for a new one. Returns the route with sent.
+ */
+function res27EmailQuestion_(cfg, p, gym, q, when, late) {
+  var route = res27QuestionRoute_(cfg, p, gym);
+  var coach = route.coach;
+  var coachEmail = route.toCoach;
+  var to = route.to;
+  var name = p.first + ' ' + p.last;
   var note = coachEmail ? '' : coach ? 'We don’t have an email address for Coach ' + coach + ' yet (Coach Emails on the Gyms tab), so this came to you.'
     : gym.coaches.length ? p.first + ' doesn’t have a coach assigned yet, so this came to you.' : '';
   // (1.13.0) A walkthrough's question comes back to its own address; the app answers as if it had gone on.
@@ -4264,19 +4293,163 @@ function res27Ask_(d, auth) {
   var html = res27EmailFrame_(cfg, 'A question from ' + name,
     '<div style="background:#F0F2F5;border-radius:12px;padding:14px 16px;margin:0 0 16px;font-size:15px;color:#0F1925">' + res27Html_(q).replace(/\n/g, '<br>') + '</div>' +
     '<p style="margin:0 0 6px"><b>' + res27Html_(name) + '</b> · ' + res27Html_(p.email) + (res27TeamOf_(p) ? ' · Team ' + res27Html_(res27TeamOf_(p)) : '') + ' · ' + res27Html_(gym.name) + ' · ' + res27Html_(when) + '</p>' +
+    (late ? '<p style="margin:0 0 6px;color:#5F6B7A">' + res27Html_(late) + '</p>' : '') +
     (note ? '<p style="margin:0 0 6px;color:#5F6B7A">' + res27Html_(note) + '</p>' : '') +
     '<p style="margin:12px 0 0;color:#5F6B7A">' + res27Html_(replyLine) + '</p>', gym);
-  var text = q + '\n\n- ' + name + ' (' + p.email + ')' + (note ? '\n' + note : '') + '\n' + replyLine;
+  var text = q + '\n\n- ' + name + ' (' + p.email + ')' + (late ? '\n' + late : '') + (note ? '\n' + note : '') + '\n' + replyLine;
   var subject = (p.tour ? '[Walkthrough] ' : p.type === 'Test' ? '[Beta] ' : '') + 'Resolutions question from ' + name;
-  var sent = to ? res27Mail_(cfg, to, subject, html, text, RES27_MAIL_RESERVE, replyTo || gym.contactEmail) : false;
-  var kept = true;
-  try {
-    res27AppendRow_('questions', { 'When': new Date(res27Now_()), 'ID': p.id, 'Name': name, 'Email': p.email, 'Team': res27TeamOf_(p), 'Coach': coach, 'Sent To': to, 'Question': q, 'Emailed': sent ? 'Sent' : 'NOT SENT' });
-  } catch (e) {
-    kept = false;
+  route.to = to;
+  route.sent = to ? res27Mail_(cfg, to, subject, html, text, RES27_MAIL_RESERVE, replyTo || gym.contactEmail) : false;
+  return route;
+}
+
+/** The Questions tab's rows as questions-resend knows them. key: who, when and how it starts (a row number can change). */
+function res27QuestionRows_() {
+  return res27AllRows_('questions').map(function (r) {
+    var id = res27CellText_(r['ID']);
+    var at = res27Time_(r['When']);
+    var question = res27CellText_(r['Question']);
+    return {
+      key: id + '|' + at + '|' + res27CleanText_(question, 60), id: id, at: at, question: question, row: r._row,
+      sent: /^sent$/i.test(res27CellText_(r['Emailed'])), waiting: /^not sent( \(see log\))?$/i.test(res27CellText_(r['Emailed'])),
+    };
+  });
+}
+
+/**
+ * The questions whose email didn't go (12/27/2026): Emailed says NOT SENT, from someone still taking
+ * part (on Participants, not Removed, not a Test account). A blank Emailed was never recorded either
+ * way, so it's never sent again, and anything else typed there ("Answered") is Kevin's call. A row
+ * somebody copied on the sheet counts once, and not at all once either one says Sent.
+ * [{ key, p, gym, at, question }], in sheet order. No Questions tab yet: none.
+ */
+function res27UnsentQuestions_(everyone) {
+  if (!res27Book_().getSheetByName(RES27_TABS.questions.name)) return [];
+  var people = {};
+  everyone.forEach(function (p) {
+    if (p && p.id && !/removed/i.test(p.status) && p.type !== 'Test') people[p.id] = p;
+  });
+  var rows = res27QuestionRows_();
+  var seen = {};
+  rows.forEach(function (r) {
+    if (r.sent) seen[r.key] = true;
+  });
+  return rows.filter(function (r) {
+    if (!people[r.id] || !r.question || seen[r.key] || !r.waiting) return false;
+    seen[r.key] = true;
+    return true;
+  }).map(function (r) {
+    return { key: r.key, p: people[r.id], gym: people[r.id].gym, at: r.at, question: r.question };
+  });
+}
+
+/** When a question was asked, for people: "Jan 20, 7:00 PM". */
+function res27AskedText_(at) {
+  return at ? Utilities.formatDate(new Date(at), RES27_TZ, 'MMM d, h:mm a') : '?';
+}
+
+/**
+ * adminQuestionResend { dryRun?, keys? } (12/27/2026, node dev/live.js questions-resend): sends the
+ * questions whose email didn't go (res27UnsentQuestions_, the summary's questionsUnsent) to whoever
+ * answers that person's now, and marks each one as it goes. dryRun: the list ({ key, name, email, gym,
+ * asked, question (its first 60 characters), to: 'coach', 'gym contact', 'settings contact' or 'none',
+ * never the address, coach }). Otherwise keys must be exactly that list's (else code 'changed',
+ * nothing sent). Each row is read again right before its email goes, so one marked meanwhile is
+ * skipped. Reply: { ok, sent, notSent, left, skipped }, as adminWelcomeResend's, and one run at a time
+ * (code 'busy') for the same reason.
+ */
+function res27AdminQuestionResend_(d) {
+  var cfg = res27Settings_();
+  var list = res27UnsentQuestions_(res27AllPeople_());
+  if (d.dryRun === true) {
+    return {
+      ok: true,
+      dryRun: true,
+      questions: list.map(function (x) {
+        var gym = res27Gym_(x.gym);
+        var route = res27QuestionRoute_(cfg, x.p, gym);
+        return {
+          key: x.key, name: (x.p.first + ' ' + x.p.last).trim(), email: x.p.email, gym: x.gym, asked: res27AskedText_(x.at), question: res27CleanText_(x.question, 60),
+          to: route.toCoach ? 'coach' : res27CleanEmail_(gym.contactEmail) ? 'gym contact' : route.to ? 'settings contact' : 'none', coach: route.toCoach ? route.coach : '',
+        };
+      }),
+    };
   }
-  if (!sent && !kept) res27Fail_('That didn’t go through. Please try again in a minute, or email ' + gym.contactEmail + '.', 'server');
-  return { ok: true, sent: sent, to: coachEmail ? 'coach' : 'gym', coach: coachEmail && sent ? coach : '' };
+  var want = [].concat(d.keys === undefined || d.keys === null ? [] : d.keys).map(function (k) {
+    return String(k);
+  }).sort();
+  var have = list.map(function (x) {
+    return x.key;
+  }).sort();
+  if (want.join('\n') !== have.join('\n')) {
+    res27Fail_('The questions to send aren’t the ones on the list (' + have.length + ' now, ' + want.length + ' listed). Nothing was sent: list them again.', 'changed');
+  }
+  var cache = CacheService.getScriptCache();
+  if (cache.get('res27:qresend')) res27Fail_('Questions are still being sent, or a send was cut off in the last few minutes. Wait 6 minutes, then list them again: the ones that went are marked Sent.', 'busy');
+  cache.put('res27:qresend', '1', 360);
+  var t0 = Date.now();
+  var sent = 0;
+  var notSent = 0;
+  var left = 0;
+  var skipped = 0;
+  list.forEach(function (listed) {
+    if (Date.now() - t0 > RES27_WELCOME_RESEND_MS) {
+      left += 1;
+      return;
+    }
+    var ok = false;
+    RES27_REQ_.headers = {}; // in case somebody moved a column meanwhile
+    try {
+      var row = res27FindRow_('participants', 'ID', listed.p.id);
+      var x = res27UnsentQuestions_(row ? [res27Person_(row, null)] : []).filter(function (q) {
+        return q.key === listed.key;
+      })[0];
+      if (!x) {
+        skipped += 1;
+        return;
+      }
+      var asked = res27AskedText_(x.at);
+      var mail = res27EmailQuestion_(cfg, x.p, res27Gym_(x.gym), x.question, 'asked ' + asked, 'This was asked on ' + asked + '. The email didn’t go out then, so it’s coming to you late.');
+      ok = mail.sent;
+      if (ok) res27MarkQuestion_(listed.key, mail);
+      else if (!mail.to) res27Log_(x.p.email, 'Email not sent', 'Question · there’s no coach’s email or contact email to send it to');
+    } catch (e) {
+      console.error('res27 questions-resend ' + listed.p.id + ': ' + e);
+      try {
+        res27Log_(listed.p.email, 'Email not sent', 'Question · ' + String(e).slice(0, 200));
+      } catch (ignore) {}
+    }
+    if (ok) sent += 1;
+    else notSent += 1;
+    try {
+      SpreadsheetApp.flush();
+    } catch (ignore) {}
+  });
+  try {
+    cache.remove('res27:qresend');
+  } catch (ignore) {}
+  try {
+    if (list.length) res27Log_('(admin)', 'Questions resent', sent + ' sent' + (notSent ? ', ' + notSent + ' not sent (see Log)' : '') + (skipped ? ', ' + skipped + ' skipped (their row changed)' : '') + (left ? ', ' + left + ' left for another run' : ''));
+  } catch (e) {}
+  return { ok: true, sent: sent, notSent: notSent, left: left, skipped: skipped };
+}
+
+/** Marks a question that was just sent again (a copied row too). One more try if the sheet can't be written, then the Log says so. */
+function res27MarkQuestion_(key, mail) {
+  for (var attempt = 0; attempt < 2; attempt++) {
+    RES27_REQ_.headers = {}; // an email takes a few seconds: a column could have moved meanwhile
+    try {
+      res27QuestionRows_().forEach(function (r) {
+        if (r.key !== key || !r.waiting) return;
+        res27AssertRow_('questions', r.row, 'ID', r.id);
+        res27UpdateRow_('questions', r.row, { 'Emailed': 'Sent', 'Sent To': mail.to, 'Coach': mail.coach });
+      });
+      return;
+    } catch (e) {}
+  }
+  try {
+    res27Log_(key.split('|')[0], 'Questions row not marked', 'Its email went out again: type Sent in its Emailed cell');
+  } catch (ignore) {}
 }
 
 /* ================================================================ add-ons ==== */
@@ -8400,6 +8573,11 @@ function res27AdminSummary_(d) {
     // tried): node dev/live.js welcome-resend sends them.
     welcomeUnsent: res27UnsentWelcomes_(everyone).map(function (p) {
       return p.first + ' ' + p.last + ' <' + p.email + '> · ' + res27GymDef_(p.gym).short + ': ' + res27WelcomeWord_(p);
+    }),
+    // (12/27/2026) Questions whose email to the coach or gym didn't go: who, their gym, when, and how it
+    // starts (60 characters at most). node dev/live.js questions-resend sends them.
+    questionsUnsent: res27UnsentQuestions_(everyone).map(function (x) {
+      return x.p.first + ' ' + x.p.last + ' <' + x.p.email + '> · ' + res27GymDef_(x.gym).short + ' · ' + res27AskedText_(x.at) + ': ' + res27CleanText_(x.question, 60);
     }),
     // Gym cells that aren't a gym (a typo): counted as Iron View until fixed.
     unknownGym: everyone.filter(function (p) {

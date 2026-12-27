@@ -13,6 +13,7 @@
  * /dev/extras    the same extras on the world that's running (DEV_EXTRAS=1 at start does it too)
  * /dev/time      ?set=ISO moves the fake clock, ?clear=1 goes back to the real time
  * /dev/emails    what's been "sent", as JSON. ?clear=1 empties it afterward
+ * /dev/mail-down the fake Gmail turns every email down until ?off=1 (a question that doesn't go out)
  * /dev/rows      ?tab=Participants — a tab's rows, as the sheet would show them
  * /dev/slow      ?ms=900 adds that much delay to every /api call (Apps Script is not instant)
  * /dev/run-daily the daily email at the fake clock's time (see runDaily below), so its emails show
@@ -318,6 +319,11 @@ const server = http.createServer(async (req, res) => {
         gas.state.delivered.length = 0;
       }
       return send(res, 200, mail);
+    }
+    if (url.pathname === '/dev/mail-down') {
+      const down = url.searchParams.get('off') !== '1';
+      gas.state.beforeMail = down ? () => { throw new Error('Service invoked too many times for one day: email.'); } : null;
+      return send(res, 200, { ok: true, down });
     }
     if (url.pathname === '/dev/rows') {
       return send(res, 200, gas.rows(url.searchParams.get('tab') || 'Participants'));

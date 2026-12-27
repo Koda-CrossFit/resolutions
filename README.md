@@ -888,6 +888,18 @@ with no email listed: it goes to the gym's `Contact Email`, its [owner's](#gym-o
 `contact_email`). Every question is also kept on the Questions tab. Five an hour and twenty a day per person, up to 2,000
 characters. Coaches' addresses never reach the app.
 
+**When a question's email doesn't go out** (12/27/2026): its `Emailed` cell on the Questions tab says
+`NOT SENT` (the app told them "Saved. The Koda team will get back to you"), and `node dev/live.js
+summary` lists it under `questionsUnsent`: who, their gym, when, and the first 60 characters.
+`node dev/live.js questions-resend` lists them with where each one would go (Coach Riley, the gym's
+Contact Email: never the address) and a code; `--yes=<code>` sends exactly that list to whoever answers
+that person's questions now, says in the email that it's late, and marks each one `Sent`. It works as
+`welcome-resend` does: if the list changed since you looked nothing goes, one run at a time (6 minutes),
+and it exits 1 when the backend says no. Left out: anyone Removed, on Test or no longer on Participants;
+a blank `Emailed` (nobody knows if that one went, so it's never sent again); and anything you type there
+yourself, so type `Answered` for one you've dealt with. Nothing to do on the sheet: the `Emailed`
+column has been there since the tab was made (`setup` adds it if it's ever gone).
+
 ### Missed days (Overdue) and the weekly window
 
 Kevin, 11/11: people can enter or change their scores for **any day of the week until midnight on
@@ -1180,7 +1192,7 @@ node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons,
 node tests/e2e.js             # browser walkthrough (452 checks) + screenshots (needs the dev server;
                               #   E2E_BASE=http://localhost:<port> for another port)
 node tests/endbeta-cli.js     # live.js end-beta / purge-tests / beta against the dev server (resets it; 45 checks)
-node tests/email-cli.js       # live.js gyms / gym-set / email-* / addons-* / welcome-resend commands against the dev server (95 checks)
+node tests/email-cli.js       # live.js gyms / gym-set / email-* / addons-* / welcome-resend / questions-resend commands against the dev server (95 checks)
 ```
 
 The two CLI scripts take `BASE=http://localhost:<port>` for a dev server on another port.
@@ -1196,7 +1208,7 @@ Resend instead (a made-up key; the mock answers on this computer), and
 Dev-only URLs: `/dev/reset?demo=1&at=2027-01-20T19:30:00-07:00` (fresh world plus a demo
 member, `demo@koda.test` / `koda2027`, with check-ins), `/dev/time?set=ISO`, `/dev/emails`,
 `/dev/rows?tab=Participants`, `/dev/as?email=…&password=…&to=%23%2Fprogress` (signs a browser in),
-`/dev/slow?ms=900`. `dev/shot.ps1` takes headless-Edge screenshots of any page.
+`/dev/slow?ms=900`, `/dev/mail-down` (the fake Gmail refuses every email until `?off=1`). `dev/shot.ps1` takes headless-Edge screenshots of any page.
 
 1.10.0's pay links, a one-team gym and add-ons are opt-in in the dev world (the plain world, which
 the tests use, has none of them; the e2e's last part resets to the extras and walks through them,

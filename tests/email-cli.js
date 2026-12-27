@@ -3,7 +3,7 @@
 /**
  * dev/live.js's six-gym and daily-email commands (gyms, set-gym, email-preview, email-send,
  * email-triggers), its add-on commands (addons-load, addons, addons-resend, addons-test: 1.10.0),
- * welcome-resend (1.12.0)
+ * welcome-resend (1.12.0), questions-resend (12/27/2026)
  * and the dev server's /dev/run-daily and /dev/email-off, run for real against the
  * LOCAL dev server (never the live backend; every live.js run is preloaded with local-only-guard.js).
  *   node dev/server.js   (port 8790), then:   node tests/email-cli.js   (it resets that server)
@@ -391,6 +391,33 @@ const join = (email, gym, extra) => api(Object.assign({ action: 'register', gym,
     oneListed && r.code === 0 && /Sent 0, not sent 1 \(the Log tab says why\)\./.test(r.out) && (await get('/dev/emails')).length === 0 && (await rows('Log')).some((l) => l.Who === 'dee@example.com' && /^Welcome email · there’s a web link in their name\. Fix it, clear their Welcome Email cell, then run welcome-resend again$/.test(l.Detail)), r.out);
   await cell('dee@example.com', 'First Name', 'dee');
   await api({ action: 'adminSetup', key: KEY, settings: { welcome_email: false } });
+
+  // Questions whose email didn't go (12/27/2026).
+  r = cli(['questions-resend']);
+  check('questions-resend with nothing waiting says so', r.code === 0 && /0 question\(s\) whose email didn’t go:\n {2}\(none\)/.test(r.out) && /"note": "Nothing to send\."/.test(r.out), r.out);
+  const token = (await api({ action: 'login', email: 'dee@example.com', password: 'secret1' })).token;
+  await get('/dev/mail-down');
+  const asked = await api({ action: 'ask', token, question: 'Can I swap Tuesday and Thursday? I work late on Thursdays, every week.' });
+  await get('/dev/mail-down?off=1');
+  await get('/dev/emails?clear=1');
+  r = cli(['summary']);
+  check('summary says whose question didn’t go: who, gym, when and its first 60 characters', asked.ok && asked.sent === false && r.code === 0 && /"questionsUnsent": \[\s*"dee Cli <dee@example\.com> · Downtown · [A-Z][a-z]{2} \d+, \d+:\d\d [AP]M: Can I swap Tuesday and Thursday\? I work late on Thursdays, e"\s*\]/.test(r.out), JSON.stringify(asked) + r.out.slice(0, 1500));
+  r = cli(['questions-resend']);
+  check('questions-resend lists it with where it goes in words, and the code --yes needs; nothing is sent',
+    r.code === 0 && /1 question\(s\) whose email didn’t go:\n {2}- dee Cli <dee@example\.com> · downtown · asked [^\n]*M · to (the gym’s Contact Email|Settings’ contact_email) · Can I swap Tuesday[^\n]*, e\n/.test(r.out) && /To send exactly these: node dev\/live\.js questions-resend --yes=[0-9a-f]{6}/.test(r.out) && (await get('/dev/emails')).length === 0, r.out);
+  const askCode = (/--yes=([0-9a-f]{6})/.exec(r.out) || [])[1];
+  r = cli(['questions-resend', '--yes']);
+  check('…--yes alone asks for the code (exit 1)', r.code === 1 && /--yes needs the code the list printed/.test(r.out), r.out);
+  r = cli(['questions-resend', '--yes=abcdef']);
+  check('…a code that isn’t the list’s sends nothing (exit 1)', r.code === 1 && /The list changed since you looked/.test(r.out) && (await get('/dev/emails')).length === 0, r.out);
+  r = cli(['questions-resend', 'ann@example.com']);
+  check('…and it takes no arguments (exit 1)', r.code === 1 && /questions-resend takes 0 argument\(s\), not 1/.test(r.out), r.out);
+  r = cli(['questions-resend', '--yes=' + askCode]);
+  mail = await get('/dev/emails?clear=1');
+  check('…and --yes=<code> sends exactly that one, to the gym with replies to the person, and marks it Sent',
+    r.code === 0 && /Sent 1\./.test(r.out) && mail.length === 1 && mail[0].replyTo === 'dee@example.com' && /I work late on Thursdays, every week\./.test(mail[0].htmlBody) && (await rows('Questions')).map((q) => q.Emailed).join() === 'Sent', r.out + JSON.stringify(mail.map((m) => [m.to, m.replyTo])));
+  r = cli(['questions-resend', '--yes=' + askCode]);
+  check('…once: the same code again sends nothing (exit 1)', r.code === 1 && /The list changed since you looked/.test(r.out) && (await get('/dev/emails')).length === 0, r.out);
 
   if (fs.existsSync(PREVIEWS)) for (const f of fs.readdirSync(PREVIEWS)) if (!made.has(f)) fs.unlinkSync(path.join(PREVIEWS, f));
   await get('/dev/time?clear=1');
