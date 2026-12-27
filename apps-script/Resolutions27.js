@@ -426,7 +426,7 @@ var RES27_SETTINGS_DEFAULTS = [
   ['coaches', 'Kevin, Riley, Jamie, Maggie', 'Not used since 11/23/2026: each gym’s coaches are on the Gyms tab (this filled in Iron View’s row there once)'],
   ['contact_email', 'kodaironview@gmail.com', 'Where participants send questions (also the reply-to on emails) for any gym whose Contact Email is blank on the Gyms tab'],
   ['site_url', 'https://koda-crossfit.github.io/resolutions/', 'The app link used in emails'],
-  ['shirt_changes_until', '', 'Last day people can change their shirt style or size, e.g. 2026-12-15 (blank = any time)'],
+  ['shirt_changes_until', '', 'Last day people can change their shirt style, size or delivery, e.g. 2026-12-15 (blank = any time). Before then, look at remoteShirtUnanswered in the summary: remote people who haven’t said how they want theirs'],
   ['cookbook_url', 'https://docs.google.com/document/d/1GYO72pgnYteRCpjKJSa0rvk4ZRN1DRvGElrm0lFWy6o/edit?usp=sharing', 'The Koda Cookbook link on the Nutrition tab'],
   ['welcome_email', true, 'TRUE sends a welcome email after sign-up'],
   ['notify_email', '', 'Optional: also email this address about every new sign-up'],

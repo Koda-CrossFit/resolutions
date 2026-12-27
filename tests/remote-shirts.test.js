@@ -219,6 +219,8 @@ test('setup adds the two columns right after Size on the live sheet and changes 
   assert.equal(old[old.indexOf('Size') + 1], 'Goal');
   const amy = joined(post, 'Amy', { delivery: 'pickup' });
   assert.equal(amy.me.person.delivery, '', 'nowhere to keep it yet: the app will ask');
+  const note = () => gas.rows('Settings').find((s) => s.Setting === 'shirt_changes_until')['What it does'];
+  assert.match(note(), /shirt style, size or delivery/);
   assert.equal(save(post, amy, { delivery: 'pickup' }).code, 'not_ready');
   joined(post, 'Bo', MEMBER);
   setCell(gas, 'Bo', 'Notes', 'Kevin’s own note');
