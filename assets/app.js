@@ -930,6 +930,33 @@
   }
   function go(hash) { if (location.hash === hash) render(); else location.hash = hash; }
 
+  /**
+   * A double tap on Continue (12/27/2026). The next step's button sits in the same spot, so the second
+   * tap landed on it and went past a page nobody had seen: Iron View's spouse-or-family price, or
+   * Review itself (the account was made from the page before it). So for half a second after a page,
+   * a sign-up step, a confirm or a sheet appears, its forward button takes no tap, click or Enter:
+   * settling() says so where each one is handled. The buttons carry is-settling meanwhile (no tap
+   * reaches them: app.css), and a timer takes it off. The clock is the page's own, which a changed
+   * date or time can't move. FORWARD is every button it covers: the sign-up's Continue, Forgot
+   * password's button, an add-on's Send request and Cancel, and a sheet's own button.
+   */
+  var SETTLE_MS = 500, settleUntil = 0, settleTimer = null;
+  var FORWARD = '[data-act="next"], [data-form="forgot"] button[type="submit"], [data-act="addon-send"], [data-act="addon-cancel"], [data-act="close-sheet"]';
+  function ticks() { return window.performance && performance.now ? performance.now() : Date.now(); }
+  function settling() { return ticks() < settleUntil; }
+  function markSettling() { Array.prototype.forEach.call(document.querySelectorAll(FORWARD), function (b) { b.classList.add('is-settling'); }); }
+  function settle() {
+    settleUntil = ticks() + SETTLE_MS;
+    markSettling();
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(settled, SETTLE_MS + 30);
+  }
+  function settled() {
+    // (A timer can come a hair early: the mark stays until the moment is over, so a button that looks ready is.)
+    if (settling()) { settleTimer = setTimeout(settled, 30); return; }
+    Array.prototype.forEach.call(document.querySelectorAll('.is-settling'), function (b) { b.classList.remove('is-settling'); });
+  }
+
   // The pages only a signed-in person sees. A link to one where nobody is signed in (the 3 AM email's
   // "Log yesterday's points" opens in the mail app's browser, which a home-screen copy doesn't share
   // its sign-in with) shows Sign in, then that page (review, 11/24/2026: it showed the landing page
@@ -1030,6 +1057,7 @@
     S.lastPaintHash = location.hash;
     if (S.edit && S.edit.section === 'password') syncTyped();
     app.innerHTML = html;
+    if (settling()) markSettling(); // (a repaint in the moment after a step appeared: its new button waits too)
     // Typed passwords (Change password) go back into their fields, shown if they were: a repaint (fresh
     // data when the phone wakes, a save's reply) never takes them (review 12/11/2026).
     if (S.edit && S.edit.section === 'password') ['pwCurrent', 'pwNew'].forEach(function (f) {
@@ -1056,6 +1084,7 @@
     var key = location.hash + '|' + (r.name === 'forgot' ? S.resetStage : '');
     if (key === S.lastRouteKey) return;
     S.lastRouteKey = key;
+    settle(); // (its forward button waits a moment: a second tap meant for the page before isn't for this one)
     var fix = S.scrollToError ? app.querySelector('.track.is-missing, .is-invalid, .error') : null;
     S.scrollToError = false;
     if (fix && fix.scrollIntoView) fix.scrollIntoView({ block: 'center' });
@@ -2543,6 +2572,7 @@
   }
 
   function submitSignIn(form) {
+    if (S.busy) return; // (one sign-in at a time, however the form was sent again)
     var email = form.email.value.trim(), password = form.password.value;
     S.resetEmail = email;
     if (!emailLike(email) || !password) { S.formError = 'Enter your email and password.'; render(); return; }
@@ -2566,6 +2596,10 @@
   }
 
   function submitForgot(form) {
+    // Two pages, like the sign-up's steps: a second Enter or tap in the moment after the code page
+    // appears isn't an answer to it ("Enter the 6-digit code." showed before anyone had read it,
+    // 12/27/2026), nor is one while the first is still being sent (see settle).
+    if (S.busy || settling()) return;
     S.formError = '';
     if (S.resetStage !== 'code') {
       var email = form.email.value.trim();
@@ -4345,8 +4379,11 @@
     el.className = 'sheet-backdrop';
     el.id = 'sheet';
     el.innerHTML = '<div class="sheet" role="dialog" aria-modal="true">' + html + '</div>';
-    el.addEventListener('click', function (e) { if (e.target === el) closeSheet(); });
+    el.addEventListener('click', function (e) { if (e.target === el && !settling()) closeSheet(); });
     document.body.appendChild(el);
+    // The welcome's "Let's go" comes up right where "Create my account" was (on a computer, the dimmed
+    // page around it is there): a tap still on its way to that one doesn't close this unread (12/27/2026).
+    settle();
   }
   function closeSheet(keepState) {
     if (S.tourBusy && !keepState) return; // a day is loading: tourGo closes the list
@@ -4467,7 +4504,8 @@
     if (e.key === 'Escape' && document.getElementById('sheet')) closeSheet();
     if (e.key === 'Enter' && route().name === 'join' && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') {
       var next = app.querySelector('[data-act="next"]');
-      if (next) { e.preventDefault(); next.click(); }
+      // (A key held down is one Enter, not one for every step that goes by under it.)
+      if (next) { e.preventDefault(); if (!e.repeat) next.click(); }
     }
   });
 
@@ -4542,13 +4580,16 @@
         if (S.addonBusy) break;
         S.addonAsk = el.dataset.key; render();
         focusOn('[data-act="addon-send"][data-key="' + S.addonAsk + '"]');
+        // Its Send button has the focus now: Enter pressed twice, or held, sent the request before the
+        // question was read (12/27/2026). Send and Cancel wait a moment, like Continue (see settle).
+        settle();
         break;
       case 'addon-cancel':
-        if (S.addonBusy) break;
+        if (S.addonBusy || settling()) break;
         var asking = S.addonAsk; S.addonAsk = ''; render();
         focusOn('[data-act="addon-ask"][data-key="' + asking + '"]');
         break;
-      case 'addon-send': sendAddOn(el.dataset.key); break;
+      case 'addon-send': if (!settling()) sendAddOn(el.dataset.key); break;
       case 'paid-link':
         // "I’ve paid" (1.10.0): the PushPress reminder on Today goes away on this phone for this person
         // (we can't see PushPress; the Profile keeps the button until the gym marks it paid). Focus
@@ -4642,7 +4683,15 @@
         if (i >= 0) d.coaches.splice(i, 1); else d.coaches.push(name);
         rerender(); break;
       case 'coach-none': d.coaches = []; rerender(); break;
-      case 'next': joinNext(el.dataset.step); break;
+      case 'next':
+        // A second tap, click or Enter in the moment after a step appears, or while the sign-up is being
+        // sent, does nothing (12/27/2026: see settle). The moment starts with the tap that moves on, so
+        // one that lands before the next step is drawn is covered as well.
+        if (S.busy || settling()) break;
+        var cameFrom = location.hash;
+        joinNext(el.dataset.step);
+        if (location.hash !== cameFrom) settle();
+        break;
       case 'jump': S.errors = {}; S.returnToReview = true; S.habitsAt = habitsKey(S.draft); go('#/join/' + el.dataset.step); break;
       case 'back':
         S.errors = {}; S.formError = '';
@@ -4708,7 +4757,7 @@
       case 'install':
         if (S.installEvent) { S.installEvent.prompt(); S.installEvent = null; }
         break;
-      case 'close-sheet': closeSheet(); break;
+      case 'close-sheet': if (!settling()) closeSheet(); break;
       case 'tour': openSheet(tourSheet()); break;
       case 'tour-day': tourGo(Number(el.dataset.day), el); break;
       case 'save-edit': saveEdit(el.dataset.section); break;

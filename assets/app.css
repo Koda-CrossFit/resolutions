@@ -308,6 +308,8 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .btn[disabled], .btn.is-disabled { opacity: .45; pointer-events: none; }
 /* Busy but still focusable (a disabled button drops keyboard focus): it looks the same, and its tap is ignored. */
 .btn[aria-disabled='true'] { opacity: .45; pointer-events: none; }
+/* The half second after a page, step or sheet appears (settle in app.js, 12/27/2026): its forward button looks the same, and the second tap of a double tap doesn't reach it. */
+.btn.is-settling { pointer-events: none; }
 .btn-primary { background: var(--brand); color: var(--on-brand); box-shadow: 0 1px 2px rgba(12,26,43,.2); }
 /* Hover looks are for a mouse: a phone keeps :hover after a tap, so a refused pick looked half-picked (review 12/11/2026). */
 @media (hover: hover) { .btn-primary:hover { background: var(--brand-hover); } }

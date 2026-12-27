@@ -176,6 +176,30 @@ use it to send their own message in Koda's name. Two limits since 1.12.0 (Kevin,
 `node dev/live.js summary` shows `welcomeUnsent` (who's waiting) and, under `email.welcome`, how many
 this hour has used.
 
+### Double taps
+
+A quick double tap on the sign-up's Continue used to go on two pages: the next step's button sits in
+the same spot, so the second tap landed on it. At Iron View that went past the $49.50 spouse-or-family
+choice, and on the page before Review it made the account without Review ever showing. Since
+12/27/2026, for half a second after a step appears its Continue takes no tap, click or Enter
+(`SETTLE_MS` in `assets/app.js`), and none while the sign-up is being sent. A held Enter counts once.
+Nobody reads a page and answers it in half a second, so nobody should notice.
+
+- **Every step**, since they share the one button, and whichever way the step came up (Continue, Back,
+  Edit on Review, a link).
+- **The same half second covers the other two-step places** that had the weakness: Forgot password's
+  code page (Enter twice put "Enter the 6-digit code." on it before it was read), an add-on's "Send
+  request" and "Cancel" (the question opens with the cursor on Send, so Enter twice sent the request
+  unread), and the welcome's "Let's go", which comes up right where "Create my account" was (a tap
+  still on its way to that one closed the welcome, with its payment step, unread).
+- **Back isn't held:** going back a page too many loses nothing, and people tap Back several times on
+  purpose.
+- It's all in the page: nothing on the sheet or in the backend, and nothing to do after a deploy. While
+  it waits, the button has the class `is-settling` (it takes no pointer events: `assets/app.css`), but
+  the check that counts is the app's own, so a phone still holding an older stylesheet is covered too.
+- In `tests/e2e.js` a click or tap on the button waits for it by itself. Before pressing Enter on a
+  step, or tapping a spot on the screen, wait as a person would have: `await settled(page)`.
+
 ### Six gyms
 
 One site, one sheet, six gyms (Kevin, 11/23/2026). Share each gym's own link: it opens in that

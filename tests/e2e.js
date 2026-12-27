@@ -76,6 +76,13 @@ const PROGRAMS = (() => { const window = {}; vm.runInNewContext(fs.readFileSync(
 /** The sign-up's first step: pick a gym (and Continue). */
 const pickGym = async (p, id) => { await p.waitForSelector('.gym-tile'); await p.click(`[data-act="pick-gym"][data-id="${id}"]`); };
 const gymStep = async (p, id) => { await pickGym(p, id); await p.click('[data-act="next"]'); };
+/**
+ * The half second after a page, a sign-up step, a confirm or a sheet appears (settle in assets/app.js, 12/27/2026): its
+ * forward button takes no tap, click or Enter, so a double tap can't go past a page unseen. p.click and p.tap wait for it
+ * by themselves (the button takes no pointer events meanwhile). Wait for this before pressing Enter there, or tapping a
+ * spot on the screen, as a person reading the page would have.
+ */
+const settled = (p) => p.waitForFunction(() => !document.querySelector('.is-settling'));
 /** The habits page as shown: each habit's Yes (Y) / No (N) / unanswered (-), its Recommended badge, the Other habit typed and the lead line. */
 const habitsOn = (p) => p.evaluate(() => {
   const h = {};
@@ -343,9 +350,9 @@ const stayLocal = (route) => {
   await wait(120);
   await page.click('#checklistCard .meal-box[data-key="' + mealKeys[3] + '"]'); // …and untick again, as being saved
   await wait(3500);
-  const settled = await page.textContent('#checklistCard .save-state');
+  const flipState = await page.textContent('#checklistCard .save-state');
   await get('/dev/slow?ms=0');
-  check('saving: flipping a box back to the value being saved still ends on "Saved"', /Saved/.test(settled || ''), settled);
+  check('saving: flipping a box back to the value being saved still ends on "Saved"', /Saved/.test(flipState || ''), flipState);
   await page.click('#checklistCard .meal-box[data-key="' + mealKeys[3] + '"]');
   await wait(1500);
   await page.click('[data-act="answer"][data-key="sleep"][data-val="1"]');
@@ -1451,7 +1458,7 @@ const stayLocal = (route) => {
     await px.fill('[data-field="email"]', 'old.typo@gmail.com.');
     asks.length = 0;
     if (how === 'tap') await px.tap('[data-act="next"]');
-    else await px.press('[data-field="email"]', 'Enter');
+    else { await settled(px); await px.press('[data-field="email"]', 'Enter'); }
     await wait(5000);
     const seen = await px.evaluate(() => {
       const el = document.querySelector('[data-field="email"]');
@@ -3233,6 +3240,7 @@ const stayLocal = (route) => {
     await wait(300);
     await pDesk.keyboard.type('303 555 0123');
     const typedAt = await pDesk.evaluate(() => ({ at: document.activeElement.dataset.field, first: document.querySelector('[data-field="first"]').value, phone: document.querySelector('[data-field="phone"]').value }));
+    await settled(pDesk); // (Enter in the moment after a step appears does nothing: 12/27/2026)
     await pDesk.keyboard.press('Enter');
     await pDesk.waitForSelector('.review-sec');
     const deskYou = await youRow(pDesk);
@@ -3248,6 +3256,7 @@ const stayLocal = (route) => {
     await wait(300);
     await pDesk.keyboard.type('720 555 0144');
     const replaced = await pDesk.inputValue('[data-field="phone"]');
+    await settled(pDesk);
     await pDesk.keyboard.press('Enter');
     await pDesk.waitForSelector('.review-sec');
     const deskAgain = await youRow(pDesk);
@@ -3310,6 +3319,7 @@ const stayLocal = (route) => {
       await gymStep(px, 'okc');
       await px.waitForSelector('[data-field="phone"]');
       await px.fill('[data-field="phone"]', '303-555-012');
+      await settled(px);
       await px.press('[data-field="phone"]', 'Enter');
       await wait(500);
       const at = await phoneBox(px);
@@ -6519,6 +6529,216 @@ const stayLocal = (route) => {
     await at('2027-01-20T19:00:00-07:00');
     await get('/dev/slow?ms=0');
   }
+  }
+
+  // ---------------------------------------------------------------- sign-up flow fixes (12/27/2026)
+  // The extras world (add-ons at every gym, so the page before Review is Add-ons), before the challenge, with Iron View's
+  // member price and its spouse-or-family discount.
+  {
+  await get('/dev/reset?extras=1&at=' + encodeURIComponent('2026-12-28T10:00:00-07:00'));
+  for (const [col, value] of ivPricing) await get('/dev/gym?gym=ironview&col=' + encodeURIComponent(col) + '&value=' + encodeURIComponent(value));
+  const signedUp = async (email) => (await get('/dev/rows?tab=Participants')).filter((r) => r.Email === email).length;
+  const asked = async () => (await get('/dev/rows?tab=' + encodeURIComponent('Add-on Requests'))).length;
+  const spot = async (p, sel) => { const b = await p.locator(sel).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+  const desk = () => browser.newContext({ viewport: { width: 1366, height: 900 } });
+  const NO_HABITS = ['nutrition', 'sleep', 'protein', 'hydration', 'finishers', 'skill', 'mobility', 'recovery', 'other'];
+  /** Where the sign-up is: the step its button is for, the spouse choice, Review, the welcome, and how many boxes are marked wrong. */
+  const where = (p) => p.evaluate(() => ({
+    hash: location.hash, step: (document.querySelector('[data-act="next"]') || { dataset: {} }).dataset.step || '', spouse: !!document.querySelector('[data-act="spouse"]'), review: !!document.querySelector('.review-sec'),
+    sheet: !!document.getElementById('sheet'), marked: document.querySelectorAll('.is-invalid, .flow-body .error').length, focus: (document.activeElement && document.activeElement.dataset && document.activeElement.dataset.field) || '',
+  }));
+
+  // (1) A double tap on Continue. The next step's button sits in the same spot, so the second tap went past a page nobody
+  // had seen: Iron View's spouse-or-family price, or Review itself (the account was made from the page before it). Twice,
+  // 150 ms apart, as a double tap is: with a finger, with a mouse, and (script) two clicks that get past pointer-events:
+  // none, as on a phone still holding an older app.css, where only the app's own check stands in the way.
+  const twice = async (p, how) => {
+    await settled(p);
+    if (!(await p.$('[data-act="next"]'))) return where(p); // (past the sign-up already: the account was made)
+    const [x, y] = await spot(p, '[data-act="next"]');
+    if (how === 'finger') { await p.touchscreen.tap(x, y); await wait(150); await p.touchscreen.tap(x, y); }
+    else if (how === 'mouse') { await p.mouse.click(x, y); await wait(150); await p.mouse.click(x, y); }
+    else await p.evaluate(() => new Promise((done) => { document.querySelector('[data-act="next"]').click(); setTimeout(() => { const again = document.querySelector('[data-act="next"]'); if (again) again.click(); done(); }, 150); })).catch(() => {});
+    await wait(700);
+    return where(p).catch(() => ({}));
+  };
+  const doubles = [];
+  for (const how of ['finger', 'mouse', 'script']) {
+    const cx = how === 'mouse' ? await desk() : await phone();
+    const px = watch(await cx.newPage());
+    const email = 'dot.' + how + '@example.com';
+    await px.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=ironview#/'));
+    await px.waitForSelector('[data-type="member"]');
+    await px.click('[data-type="member"]');
+    await px.waitForSelector('.gym-tile[aria-checked="true"]');
+    const price = await twice(px, how);
+    await px.click('[data-act="next"]');
+    await px.waitForSelector('[data-field="first"]');
+    await px.fill('[data-field="first"]', 'Dot');
+    await px.fill('[data-field="last"]', 'Tapper');
+    await px.fill('[data-field="phone"]', '303-555-0123');
+    await px.fill('[data-field="email"]', email);
+    await px.fill('[data-field="password"]', 'koda2027');
+    await px.click('[data-shirt="tee"]');
+    await px.click('[data-size="M"]');
+    await px.click('[data-act="next"]');
+    await px.waitForSelector('[data-goal="health"]');
+    await px.click('[data-goal="health"]');
+    await px.click('[data-act="next"]');
+    await px.waitForSelector('[data-act="track"]');
+    for (const id of NO_HABITS) await px.click('[data-act="track"][data-id="' + id + '"][data-val="0"]');
+    await px.click('[data-act="next"]');
+    await px.waitForSelector('[data-act="next"][data-step="coaches"]');
+    const addOns = await twice(px, how);
+    const last = await twice(px, how);
+    const before = await signedUp(email);
+    if (how === 'finger') await px.screenshot({ path: path.join(OUT, 'double-tap-review.png') });
+    await px.click('[data-act="next"]', { timeout: 5000 }).catch(() => {});
+    await px.waitForSelector('#sheet', { timeout: 15000 }).catch(() => {});
+    doubles.push([how, price.step + (price.spouse ? '+choice' : ''), addOns.step, last.step + (last.review ? '+shown' : '') + (last.sheet ? '+welcome' : ''), before, await signedUp(email)].join(' '));
+    await cx.close();
+  }
+  check('a double tap on Continue goes on one page, not two (finger, mouse, and with only the app’s own check): from Your gym to Iron View’s price with its spouse-or-family choice, from Coaches to Add-ons, and from Add-ons to Review with no account made until Create my account is tapped there',
+    doubles.join(' | ') === ['finger', 'mouse', 'script'].map((h) => h + ' payment+choice addons review+shown 0 1').join(' | '), doubles.join(' | '));
+
+  // Enter (a computer). In the name box on the price step, pressed twice: the second one was About you's own Continue, so
+  // that page opened with every box marked wrong. And held down: one Enter, however long (a key that repeats).
+  const cEnter = await desk();
+  const pEnter = watch(await cEnter.newPage());
+  await pEnter.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=ironview#/'));
+  await pEnter.waitForSelector('[data-type="member"]');
+  await pEnter.click('[data-type="member"]');
+  await gymStep(pEnter, 'ironview');
+  await pEnter.click('[data-act="spouse"][data-on="1"]');
+  await pEnter.fill('[data-field="spouseName"]', 'Sam Spouse');
+  await settled(pEnter);
+  await pEnter.press('[data-field="spouseName"]', 'Enter');
+  await wait(120);
+  await pEnter.keyboard.press('Enter');
+  await wait(700);
+  const enterTwice = await where(pEnter);
+  await pEnter.click('[data-act="back"]');
+  await pEnter.waitForSelector('[data-field="spouseName"]');
+  await pEnter.focus('[data-field="spouseName"]');
+  await settled(pEnter);
+  await pEnter.keyboard.down('Enter');
+  await wait(700);
+  await pEnter.keyboard.down('Enter'); // (still down: the key repeating, long after the moment is over)
+  await wait(200);
+  const enterHeld = await where(pEnter);
+  await pEnter.keyboard.up('Enter');
+  await pEnter.keyboard.press('Enter');
+  await wait(300);
+  const enterAgain = await where(pEnter);
+  check('Enter twice in a box goes on one step and the next page opens with nothing marked; a held Enter counts once; pressed again there, it is that page’s Continue',
+    enterTwice.step === 'about' && enterTwice.marked === 0 && enterTwice.focus === 'first' && enterHeld.step === 'about' && enterHeld.marked === 0 && enterAgain.step === 'about' && enterAgain.marked > 3, JSON.stringify({ enterTwice, enterHeld, enterAgain }));
+  await cEnter.close();
+
+  // While the sign-up is on its way more taps send nothing more. And the welcome comes up with "Let's go" right where
+  // "Create my account" was: a click on it the instant it appears (by script, so the stylesheet isn't what stops it) and a
+  // tap on the spot right after don't close it unread.
+  const cSend = await phone();
+  const pSend = watch(await cSend.newPage());
+  const sends = [];
+  pSend.on('request', (req) => { if (/\/api$/.test(req.url()) && /"action":"register"/.test(req.postData() || '')) sends.push(1); });
+  await pSend.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=okc#/'));
+  await pSend.waitForSelector('[data-type="member"]');
+  await pSend.evaluate(() => localStorage.setItem('res27.draft', JSON.stringify({
+    gym: 'okc', memberType: 'member', first: 'Wes', last: 'Waits', phone: '(303) 555-0123', email: 'wes.waits@example.com', shirt: 'tee', size: 'M', goal: 'health', plan: 'recommended', sleepHours: 7,
+    track: { nutrition: true, workout: true, sleep: true, protein: false, hydration: false, finishers: false, skill: false, mobility: false, recovery: false, other: false }, other: [''], coaches: [],
+  })));
+  await pSend.goto(BASE + '/?gym=okc&restored=send#/join/review');
+  await pSend.waitForSelector('[data-field="password"]');
+  await pSend.fill('[data-field="password"]', 'koda2027');
+  await settled(pSend);
+  const [sx, sy] = await spot(pSend, '[data-act="next"]');
+  await pSend.evaluate(() => {
+    new MutationObserver((list, seen) => {
+      const sheet = document.getElementById('sheet');
+      if (!sheet) return;
+      seen.disconnect();
+      sheet.querySelector('[data-act="close-sheet"]').click();
+      window.__welcome = { open: !!document.getElementById('sheet') };
+    }).observe(document.body, { childList: true });
+  });
+  const heldSend = holdRequest('register');
+  await pSend.route('**/api', heldSend.handler);
+  const sending = {};
+  try {
+    await pSend.touchscreen.tap(sx, sy);
+    for (let i = 0; i < 100 && !heldSend.held; i++) await wait(50);
+    await pSend.touchscreen.tap(sx, sy);
+    await wait(150);
+    await pSend.touchscreen.tap(sx, sy);
+    await pSend.evaluate(() => document.querySelector('[data-act="next"]').click());
+    sending.busy = await pSend.evaluate(() => { const b = document.querySelector('[data-act="next"]'); return b.disabled && !!b.querySelector('.spinner'); });
+    heldSend.letGo();
+    await pSend.waitForFunction(() => !!window.__welcome, null, { timeout: 15000 }).catch(() => {});
+    await pSend.touchscreen.tap(sx, sy);
+    await wait(300);
+    sending.welcome = await pSend.evaluate(() => Object.assign({ stillOpen: !!document.getElementById('sheet') }, window.__welcome));
+    await settled(pSend);
+    const go = await pSend.locator('#sheet [data-act="close-sheet"]').boundingBox({ timeout: 5000 }).catch(() => null);
+    sending.sameSpot = !!go && sx > go.x && sx < go.x + go.width && sy > go.y && sy < go.y + go.height;
+    await pSend.click('#sheet [data-act="close-sheet"]', { timeout: 5000 }).catch(() => {});
+    await wait(200);
+    sending.closed = !(await pSend.$('#sheet'));
+  } finally {
+    heldSend.letGo();
+    await pSend.unroute('**/api', heldSend.handler);
+  }
+  check('while the sign-up is being sent, three more taps and a click send nothing more (one request, one row); the welcome’s "Let’s go" sits where the button was, and a tap in the moment it appears doesn’t close it; tapped after that, it closes',
+    sends.length === 1 && sending.busy && (await signedUp('wes.waits@example.com')) === 1 && sending.welcome.stillOpen && sending.welcome.open && sending.sameSpot && sending.closed, JSON.stringify({ sends: sends.length, sending }));
+  await cSend.close();
+
+  // The other two-step places had the same weakness. Add-ons: "Request it" opens a question with the focus on Send
+  // request, so Enter twice sent the request unread, and a second tap in the same spot cancelled it before it was seen.
+  const adaIn = await api({ action: 'register', gym: 'downtown', memberType: 'member', payment: 'pushpress', price: 99, first: 'Ada', last: 'Addon', email: 'ada.addon@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M', setup: GYM_SETUP });
+  const cAda = await phone();
+  const pAda = watch(await cAda.newPage());
+  await pAda.goto(asUrl('ada.addon@example.com', '#/addons'));
+  await pAda.waitForSelector('[data-act="addon-ask"][data-key="recovery-pass"]');
+  await settled(pAda);
+  const askOn = () => pAda.evaluate(() => ({ open: !!document.querySelector('.addon-confirm'), done: Array.from(document.querySelectorAll('.addon-done')).map((d) => d.dataset.done).join() }));
+  const [ax, ay] = await spot(pAda, '[data-act="addon-ask"][data-key="nutrition-coaching"]');
+  await pAda.touchscreen.tap(ax, ay);
+  await wait(150);
+  await pAda.touchscreen.tap(ax, ay);
+  await wait(700);
+  const tapTwice = await askOn();
+  await pAda.click('[data-act="addon-cancel"][data-key="nutrition-coaching"]');
+  await pAda.focus('[data-act="addon-ask"][data-key="recovery-pass"]');
+  await settled(pAda);
+  await pAda.keyboard.press('Enter');
+  await wait(120);
+  await pAda.keyboard.press('Enter');
+  await wait(700);
+  const enterAsk = Object.assign(await askOn(), { sent: await asked() });
+  await pAda.keyboard.press('Enter');
+  await pAda.waitForSelector('[data-done="recovery-pass"]', { timeout: 15000 }).catch(() => {});
+  const enterSent = Object.assign(await askOn(), { sent: await asked() });
+  check('Add-ons: two taps on "Request it" leave its question open, Enter twice sends nothing and leaves it open too, and Enter once it has been up a moment sends the request',
+    adaIn.ok && tapTwice.open && tapTwice.done === '' && enterAsk.open && enterAsk.sent === 0 && enterSent.done === 'recovery-pass' && enterSent.sent === 1, JSON.stringify({ tapTwice, enterAsk, enterSent }));
+  await cAda.close();
+
+  // Forgot password's two pages: Enter twice in the email box put "Enter the 6-digit code." on the code page before it was read.
+  const cCode = await desk();
+  const pCode = watch(await cCode.newPage());
+  await pCode.goto(BASE + '/dev/blank?to=' + encodeURIComponent('#/forgot'));
+  await pCode.waitForSelector('[data-form="forgot"] input[name="email"]');
+  await pCode.fill('[data-form="forgot"] input[name="email"]', 'ada.addon@example.com');
+  await settled(pCode);
+  await pCode.press('[data-form="forgot"] input[name="email"]', 'Enter');
+  await wait(150);
+  await pCode.keyboard.press('Enter');
+  await wait(700);
+  const codePage = await pCode.evaluate(() => ({ h1: document.querySelector('h1').textContent, error: (document.querySelector('.form-error') || {}).textContent || '', focus: (document.activeElement || {}).name || '' }));
+  await pCode.keyboard.press('Enter');
+  await wait(300);
+  const codeAsked = await pCode.evaluate(() => (document.querySelector('.form-error') || {}).textContent || '');
+  check('Forgot password: Enter twice in the email box opens the code page with no error on it; Enter there afterward asks for the code',
+    codePage.h1 === 'Check your email' && codePage.error === '' && codePage.focus === 'code' && codeAsked === 'Enter the 6-digit code.', JSON.stringify({ codePage, codeAsked }));
+  await cCode.close();
   }
   for (const [col] of ivPricing) await get('/dev/gym?gym=ironview&col=' + encodeURIComponent(col) + '&value=');
   await browser.close();
