@@ -231,7 +231,8 @@ test('what it says: Day N of 42, week and theme, title, about, action, bonus, th
   let mark = gas.state.fetches.length;
   run(gas, chicago('2027-01-13'));
   const a = sent(gas, mark)[0];
-  const d3 = DAYS[2];
+  // (OKC lists no coaches here, so its day's words say "a coach at your gym": 12/27/2026, tests/gyms.test.js.)
+  const d3 = Object.assign({}, DAYS[2], { bonus: DAYS[2].bonus.replace('your coach', 'a coach at your gym') });
   assert.equal(a.subject, 'Day 3 · ' + d3.title + ' · Koda Resolutions');
   // Kevin, 11/23: one address for every gym, each gym's own name and reply-to.
   assert.equal(a.from, 'Koda OKC Resolutions <resolutions@example.com>');

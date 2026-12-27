@@ -480,6 +480,21 @@ ends their line with "one team". In the app, their leaderboard has no team stand
 Koda Downtown is one team", with a button to All gyms), nobody there sees "Coach: Assigned soon",
 and their questions go to the gym's owner (see [Gym owners](#gym-owners)).
 
+### Gyms with no coaches listed
+
+A gym with nothing in `Coaches` on the Gyms tab matches nobody with a coach, so since 12/27/2026 (Kevin)
+nothing there promises one. Type the coaches in, and the promises come back by themselves.
+
+- **Before signing up:** "What you get" says "Support and guidance from your gym's coaches." instead of
+  "Get matched up with a coach…", and a remote spot comes with "support from Koda OKC's coaches" instead
+  of "a Koda coach". The plain link with no gym picked is Iron View's page, so it reads as Iron View's.
+- **In the app:** the nutrition pages, and the note after a move from another gym (it no longer says a
+  coach is coming).
+- **Each day's words** (About, Action Item, Bonus Task) on Today and in the 3 AM email: "your coach"
+  reads "a coach at your gym" (`res27CoachWords_`). The Days tab keeps one set of words for everyone, so
+  write "your coach" there as before.
+- The FAQs and the welcome email never promised a coach, so they're the same everywhere.
+
 ### Head coaches and their assistants
 
 Kevin, 12/15/2026: "update the sign up to list the head coach and the assistants underneath". The names

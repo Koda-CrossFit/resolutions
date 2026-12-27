@@ -744,3 +744,52 @@ test('the summary counts people per gym (real, test, daily email on and off), an
   assert.equal(post({ action: 'save', token: cal.token, date: '2026-11-23', answers: { video: 1 }, patch: true }).ok, true);
   assert.equal(gas.rows('Check-ins')[0].Gym, 'OKC');
 });
+
+/* Kevin, 12/27/2026: nobody is matched with a coach at a gym that lists none, so nothing there says so. */
+test('a gym with no coaches listed: "your coach" in a day’s words reads "a coach at your gym", in the app and the 3 AM email; a gym with coaches keeps it', () => {
+  const { gas, post } = world({}, '2026-12-28T10:00:00-07:00');
+  setGym(gas, 'tulsa', 'Coaches', 'Sam, Alex');
+  const okc = join(post, 'Olive', 'okc');
+  const tulsa = join(post, 'Tess', 'tulsa');
+  const halfway = DAYS.findIndex((d) => /halfway check-in with your coach/.test(d.action)) + 1;
+  const goalDay = DAYS.findIndex((d) => /^Send your coach/.test(d.bonus)) + 1;
+  assert.ok(goalDay > 0 && halfway > goalDay);
+  const date = gas.run((ctx) => ctx.res27AddDays_('2027-01-11', halfway - 1));
+  gas.setNow(date + 'T09:00:00-07:00');
+  const dayOf = (r) => post({ action: 'me', token: r.token, today: date }).me.days[halfway - 1];
+  const goalDayOf = (r) => post({ action: 'me', token: r.token, today: date }).me.days[goalDay - 1];
+  assert.equal(dayOf(okc).action, 'Do your 10-minute halfway check-in with a coach at your gym (in person, video or phone).');
+  assert.match(dayOf(okc).about, /for the second half with a coach at your gym\.$/);
+  assert.equal(goalDayOf(okc).bonus, 'Send a coach at your gym your #1 goal and biggest obstacle');
+  assert.equal(dayOf(tulsa).action, 'Do your 10-minute halfway check-in with your coach (in person, video or phone).');
+  assert.equal(goalDayOf(tulsa).bonus, 'Send your coach your #1 goal and biggest obstacle');
+  const mail = (gym) => { const p = post({ action: 'adminEmailPreview', key: ADMIN, gym, date }); assert.equal(p.ok, true, p.error); return JSON.stringify(p); };
+  assert.ok(/check-in with a coach at your gym/.test(mail('okc')) && !/your coach/i.test(mail('okc')));
+  assert.ok(/check-in with your coach/.test(mail('tulsa')) && !/a coach at your gym/.test(mail('tulsa')));
+});
+
+test('no welcome email promises a coach', () => {
+  const { gas, post } = world({ welcome_email: true });
+  join(post, 'Olive', 'okc');
+  join(post, 'Ivy', 'ironview');
+  assert.equal(gas.state.mail.length, 2);
+  gas.state.mail.forEach((m) => assert.ok(!/coach/i.test(m.htmlBody + m.body), m.to));
+});
+
+test('the page: coachWords matches the server’s res27CoachWords_, and every promise of a match has words for a gym with no coaches', () => {
+  const app = fs.readFileSync(path.join(ROOT, 'assets', 'app.js'), 'utf8').replace(/\r\n/g, '\n');
+  const from = app.indexOf('  function hasCoaches('), to = app.indexOf('  /** What a remote spot comes with', from);
+  assert.ok(from > 0 && to > from);
+  const page = vm.runInNewContext('(function () {' + app.slice(from, to) + ' return coachWords; })()');
+  const server = world().gas.context.res27CoachWords_;
+  for (const text of ['Ask your coach.', 'Your coach will help', 'your coaches', 'Send your coach your goal', 'your team or coach', '', null]) {
+    for (const coaches of [[], ['Sam']]) assert.equal(page(text, { coaches }), server(text, { coaches }), String(text));
+  }
+  assert.equal(page('Your coach, then your coach', { coaches: [] }), 'A coach at your gym, then a coach at your gym');
+  const window = {};
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'assets', 'content.js'), 'utf8'), { window });
+  const perks = window.RES27_CONTENT.perks.filter((p) => /matched up with a coach/.test(p.text));
+  assert.equal(perks.length, 1);
+  assert.equal(perks[0].noCoach.text, 'Support and guidance from your gym’s coaches.');
+  assert.ok(!/matched (?:up )?with/i.test(JSON.stringify(window.RES27_CONTENT.faq)));
+});

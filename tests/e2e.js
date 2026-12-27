@@ -6729,6 +6729,25 @@ const stayLocal = (route) => {
     realOne.line === '' && kept.line === 'Did you mean terry@gmail.com?' && passed.step === 'goal', JSON.stringify({ onTheWay, offeredFix, fixTaken, realOne, kept, passed }));
   await cTypo.close();
 
+  // (4) A gym with no coaches listed promises no match: OKC here lists none, Iron View does.
+  const cCoach = await phone();
+  const pCoach = watch(await cCoach.newPage());
+  const promises = {};
+  for (const gym of ['ironview', 'okc']) {
+    await pCoach.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=' + gym + '#/'));
+    await pCoach.waitForSelector('.perks');
+    await wait(500);
+    const perk = await pCoach.evaluate(() => Array.from(document.querySelectorAll('.perk')).map((x) => x.textContent).filter((t) => /Support and guidance/.test(t)).join('|'));
+    await pCoach.click('[data-type="remote"]');
+    await gymStep(pCoach, gym);
+    await pCoach.waitForSelector('[data-act="pay"]');
+    promises[gym] = { perk, lead: await pCoach.textContent('.flow-body .lead') };
+  }
+  check('a gym with coaches promises a match (the landing, a remote spot); one with none listed says support from its gym’s coaches instead',
+    /Get matched up with a coach/.test(promises.ironview.perk) && /a Koda coach and a team\./.test(promises.ironview.lead) && promises.okc.perk === 'Support and guidanceSupport and guidance from your gym’s coaches.' &&
+    /support from Koda (?:CrossFit )?OKC’s coaches and a team\./.test(promises.okc.lead), JSON.stringify(promises));
+  await cCoach.close();
+
   // (2) The signal goes just as the sign-up is sent. The first try is saved but its answer is lost, the second gets a page
   // that isn't an answer, and the third goes through: no failure shown meanwhile, the welcome, one row, one email.
   const cLost = await phone();

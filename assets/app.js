@@ -332,6 +332,19 @@
       addOns: cleanAddOns(live.addOns),
     };
   }
+  /**
+   * Whether people at this gym get a coach of their own (12/27/2026): only where the Gyms tab lists
+   * coaches. Anywhere else nothing promises a match, and "your coach" reads "a coach at your gym"
+   * (coachWords; the server does the same to each day's words: res27CoachWords_).
+   */
+  function hasCoaches(g) { return g.coaches.length > 0; }
+  function coachWords(text, g) {
+    return hasCoaches(g) ? String(text || '') : String(text || '').replace(/\b(y)our coach\b/gi, function (m, y) { return (y === 'Y' ? 'A' : 'a') + ' coach at your gym'; });
+  }
+  /** What a remote spot comes with, on the sign-up's price step. */
+  function remoteLead(g) {
+    return 'The full program from anywhere: daily coaching videos, your own checklist, nutrition guides, ' + (hasCoaches(g) ? 'a Koda coach and a team. ' : 'support from ' + esc(g.name) + '’s coaches and a team. ');
+  }
   /** The sizes this gym's shirt comes in: its own at a T-Shirts-only gym, else the ones that style is made in (1.12.0). */
   function sizesFor(d, g) { var z = S.config.sizes; return (g.teeOnly && z.teeOnly) || z[d.shirt] || []; }
   /**
@@ -1584,7 +1597,7 @@
         '<div class="steps4">' + C.steps.map(function (s, i) { return '<div class="card step4"><div class="n">0' + (i + 1) + '</div><h3>' + esc(s.title) + '</h3><p>' + esc(s.text) + '</p></div>'; }).join('') + '</div>' +
       '</section>' +
       '<section class="l-section"><h2 class="l-callout">What you get</h2><p class="l-callsub">Everything in one place</p>' +
-        '<div class="perks">' + C.perks.map(function (p) { if (g.teeOnly && p.tee) p = Object.assign({}, p, p.tee); return '<div class="card perk"><span class="p-icon">' + icon(p.icon) + '</span><span><b>' + esc(p.title) + '</b><span>' + esc(p.text) + '</span></span></div>'; }).join('') + '</div>' +
+        '<div class="perks">' + C.perks.map(function (p) { if (g.teeOnly && p.tee) p = Object.assign({}, p, p.tee); if (!hasCoaches(g) && p.noCoach) p = Object.assign({}, p, p.noCoach); return '<div class="card perk"><span class="p-icon">' + icon(p.icon) + '</span><span><b>' + esc(p.title) + '</b><span>' + esc(p.text) + '</span></span></div>'; }).join('') + '</div>' +
       '</section>' +
       '<footer class="l-foot"><span>' + esc(g.label + ' · ' + gymPlace(g)) + '</span><span>Questions? <a href="mailto:' + esc(g.contactEmail) + '">' + esc(g.contactEmail) + '</a></span></footer>' +
     '</div>' + toastHtml();
@@ -1739,7 +1752,7 @@
     if (g.payLink) {
       var ppType = member ? 'member' : 'remote';
       return '<h1>' + (member ? 'Current Koda Member' : 'Remote Participant') + '</h1><p class="lead">' +
-        (member ? '' : 'The full program from anywhere: daily coaching videos, your own checklist, nutrition guides, a Koda coach and a team. ') +
+        (member ? '' : remoteLead(g)) +
         '<b style="color:var(--text)">' + esc(money(member ? g.memberPrice : g.remotePrice)) + '</b> for all ' + weeks + ' weeks' + (member ? ', including your challenge ' + (g.teeOnly ? 'T-shirt.' : 'shirt or tank.') : '.') + '</p>' +
         spouseChoice(d, g) + pushPressBox(g, ppType, priceFor(g, ppType, d.spouse), beta);
     }
@@ -1794,7 +1807,7 @@
       '<div class="option-list">' + methods.map(function (m) {
         return '<button class="option' + (picked === m.id ? ' is-on' : '') + '" data-act="pay" data-method="' + m.id + '" aria-pressed="' + (picked === m.id) + '"><span class="o-icon">' + icon(m.icon) + '</span><span class="o-text"><span class="o-title">' + esc(m.title) + '</span><span class="o-sub">' + esc(m.sub) + '</span></span><span class="radio"></span></button>';
       }).join('') + '</div>' + fieldErr('payment') + detail;
-    return '<h1>Remote Participant</h1><p class="lead">The full program from anywhere: daily coaching videos, your own checklist, nutrition guides, a Koda coach and a team. <b style="color:var(--text)">' + esc(money(g.remotePrice)) + '</b> for all ' + weeks + ' weeks.</p>' +
+    return '<h1>Remote Participant</h1><p class="lead">' + remoteLead(g) + '<b style="color:var(--text)">' + esc(money(g.remotePrice)) + '</b> for all ' + weeks + ' weeks.</p>' +
       (beta ? '<div class="callout callout-warn beta-pay" style="margin-bottom:16px">' + icon('info') + '<span><b style="color:inherit">Beta test: don’t send any money.</b> Pick any option to see how it works. Beta sign-ups never pay.</span></div>' : '') +
       (g.spouseDiscount ? spouseChoice(d, g) + '<div style="height:18px"></div>' : '') +
       choose +
@@ -1821,7 +1834,7 @@
    */
   function stepGym(d, editing) {
     var lead = editing ? 'Your gym sets your coaches, your team and your leaderboard. You can change it until Day 1.'
-      : d.memberType === 'remote' ? 'Which Koda gym’s challenge are you joining? Your coach, your team and your leaderboard come from that gym.'
+      : d.memberType === 'remote' ? 'Which Koda gym’s challenge are you joining? Your coaches, your team and your leaderboard come from that gym.'
       : 'Which Koda gym do you train at? Your coaches, your team and your leaderboard are your gym’s.';
     var mine = gymIdOf(d.gym);
     // A remote participant who moves is then asked to pay the new gym: one who already paid the old
@@ -2201,7 +2214,7 @@
   function stepCoaches(d, editing) {
     // The person's gym's own coaches (Gyms tab, 11/23/2026).
     var g = gymInfo(d.gym), coaches = g.coaches;
-    if (!coaches.length) return '<h1>' + (editing ? 'Your coaches' : 'Who would you like to work with?') + '</h1><p class="lead">' + esc(g.name) + ' hasn’t listed its coaches here yet. You’ll be matched with one before Day 1.</p>';
+    if (!coaches.length) return '<h1>' + (editing ? 'Your coaches' : 'Who would you like to work with?') + '</h1><p class="lead">' + esc(g.name) + ' hasn’t listed its coaches here, so there’s nothing to pick. You’ll have support and guidance from your gym’s coaches.</p>';
     // (1.11.0, Kevin 12/15/2026: "list the head coach and the assistants underneath") A gym with
     // Assistant Coaches on its Gyms-tab row: each card is a team. People still rank the head coaches.
     var team = function (name) { return g.assistants[name] || []; };
@@ -3699,7 +3712,7 @@
       var heroCard = '<section class="card card-pad"><div class="plan-hero"><span class="icon-tile">' + icon(info.icon || 'plate', 'ico-lg') + '</span><span><span class="kicker">' + (t.nutrition ? 'Your plan' : 'You’re not tracking nutrition') + '</span><span style="display:block;font-size:20px;font-weight:800;letter-spacing:-0.015em">' + esc(label) + '</span><span class="muted" style="font-size:14px">' + esc(t.nutrition ? info.blurb : 'Here’s our recommended plan if you want it. You can add nutrition to your checklist on the Profile tab.') + '</span></span></div>' +
         (plan === 'macros' && s.macros ? macrosLine(s.macros) : '') + '</section>';
       if (plan === 'recommended' || plan === 'plant') body = heroCard + searchHtml(plan) + guideHtml(plan, true);
-      else body = heroCard + '<section class="card card-pad prose" style="margin-top:16px">' + C.otherPlans[plan].body.map(function (x) { return '<p>' + x + '</p>'; }).join('') + '</section>' + avoidHtml() + searchHtml('recommended', true);
+      else body = heroCard + '<section class="card card-pad prose" style="margin-top:16px">' + planBody(plan).map(function (x) { return '<p>' + x + '</p>'; }).join('') + '</section>' + avoidHtml() + searchHtml('recommended', true);
     }
     return head + body;
   }
@@ -3743,17 +3756,22 @@
     };
     scan(g.approved, 'yes'); scan(g.moderation, 'mod'); scan(g.unapproved, 'no');
     C.avoidAll.forEach(function (a) { if (a.title.toLowerCase().indexOf(q) >= 0 || a.text.toLowerCase().indexOf(q) >= 0) out.push({ item: a.title, cat: 'Every plan', kind: 'no' }); });
-    if (!out.length) return '<div class="result">' + icon('info', 'ico-sm') + '<span>Not on the list. Stick to whole, unprocessed foods, and ask your coach if you’re unsure.</span></div>';
+    if (!out.length) return '<div class="result">' + icon('info', 'ico-sm') + '<span>Not on the list. Stick to whole, unprocessed foods, and ' + coachWords('ask your coach', gymInfo(S.me.person.gym)) + ' if you’re unsure.</span></div>';
     return out.slice(0, 8).map(function (r) {
       return '<div class="result">' + icon(r.kind === 'yes' ? 'check' : r.kind === 'no' ? 'x' : 'info', 'ico-sm') + '<span><b>' + esc(r.item) + '</b> <span class="subtle">· ' + esc(r.cat) + '</span></span><span class="badge ' + (r.kind === 'yes' ? 'badge-good' : r.kind === 'mod' ? 'badge-warn' : '') + '" ' + (r.kind === 'no' ? 'style="background:var(--bad-bg);color:var(--bad)"' : '') + '>' + (r.kind === 'yes' ? 'Approved' : r.kind === 'mod' ? 'In moderation' : 'Not approved') + '</span></div>';
     }).join('');
   }
 
+  /** A plan's paragraphs, in words that fit whether their gym has coaches listed. */
+  function planBody(id) {
+    var g = gymInfo(S.me.person.gym), x = C.otherPlans[id];
+    return (!hasCoaches(g) && x.noCoach || x.body).map(function (b) { return coachWords(b, g); });
+  }
   function otherPlansHtml() {
     return ['macros', 'whole30', 'carnivore', 'other'].map(function (id) {
       var x = C.otherPlans[id], info = planInfo(id) || {};
       return '<section class="card card-pad prose" style="margin-top:16px"><div class="plan-hero" style="margin-bottom:12px"><span class="icon-tile">' + icon(info.icon || 'plate', 'ico-lg') + '</span><span><span style="display:block;font-size:19px;font-weight:800">' + esc(x.title) + '</span><span class="muted" style="font-size:14px">' + esc(info.blurb || '') + '</span></span></div>' +
-        x.body.map(function (b) { return '<p>' + b + '</p>'; }).join('') + '</section>';
+        planBody(id).map(function (b) { return '<p>' + b + '</p>'; }).join('') + '</section>';
     }).join('') + avoidHtml();
   }
 
@@ -3763,7 +3781,7 @@
       '<section class="card card-pad prose" style="margin-top:16px"><div class="plan-hero" style="margin-bottom:12px"><span class="icon-tile">' + icon('scale', 'ico-lg') + '</span><span><span style="display:block;font-size:19px;font-weight:800">InBody scan</span><span class="muted" style="font-size:14px">Optional, at the start and end of the challenge</span></span></div>' +
         '<p><b>Before your scan:</b></p><ul><li>No eating or exercise for 3 hours before.</li><li>Be hydrated (water alongside any coffee).</li><li>No alcohol or flying the night before.</li><li>Light clothes, with arms and thighs not touching.</li><li>Not for anyone with a pacemaker or who is pregnant.</li></ul>' +
         '<p><b>Taking it:</b> download the InBody app, connect to the scanner over Bluetooth, enter your height, stand barefoot with heels on the back edge, and hold the handles out at about 45°.</p></section>' +
-      '<section class="card card-pad" style="margin-top:16px"><b>Questions about your plan?</b><p class="muted" style="margin:4px 0 12px;font-size:14px">Your coach is here to help. You can also email us.</p><a class="btn btn-secondary btn-sm" href="mailto:' + esc(c.contactEmail) + '">' + icon('mail', 'ico-sm') + esc(c.contactEmail) + '</a></section>';
+      '<section class="card card-pad" style="margin-top:16px"><b>Questions about your plan?</b><p class="muted" style="margin:4px 0 12px;font-size:14px">' + (hasCoaches(gymInfo(S.me.person.gym)) ? 'Your coach is here to help.' : 'Your gym’s coaches are here to help.') + ' You can also email us.</p><a class="btn btn-secondary btn-sm" href="mailto:' + esc(c.contactEmail) + '">' + icon('mail', 'ico-sm') + esc(c.contactEmail) + '</a></section>';
   }
 
   /* ============================================================ Koda Cookbook */
@@ -4289,9 +4307,10 @@
         var g = gymInfo(gid), old = gymInfo(was.gym), picks = hadPicks && !(r.me.person.setup.coaches || []).length;
         var c = r.cleared || { team: oldTeam && !r.me.person.team ? oldTeam : '', coach: oldCoach && !r.me.person.coach ? oldCoach : '' };
         // "a team at OKC", not "a OKC team" (review, 11/24/2026: OKC and Iron View need "an").
-        var gone = c.team && c.coach ? 'Your team and coach were ' + old.short + '’s, so they’re cleared: you’ll get ' + g.short + '’s before Day 1.'
+        // (No new coach is promised at a gym that lists none: 12/27/2026.)
+        var gone = c.team && c.coach ? 'Your team and coach were ' + old.short + '’s, so they’re cleared: you’ll get ' + (hasCoaches(g) ? g.short + '’s' : 'a team at ' + g.short) + ' before Day 1.'
           : c.team ? 'Your team was ' + old.short + '’s, so it’s cleared: you’ll get a team at ' + g.short + ' before Day 1.'
-          : c.coach ? 'Your coach was ' + old.short + '’s, so that’s cleared: you’ll get a coach at ' + g.short + ' before Day 1.' : '';
+          : c.coach ? 'Your coach was ' + old.short + '’s, so that’s cleared' + (hasCoaches(g) ? ': you’ll get a coach at ' + g.short + ' before Day 1.' : '.') : '';
         // Into a gym that's one team (1.10.0, Kevin 12/8/2026): they're on it at once, so nobody
         // waits for a team there (their team now is the gym's, not one typed for them).
         var oneTeam = g.oneTeam && lettersOf(String(r.me.person.team || '').replace(/^team\s+/i, '')) === lettersOf(g.short);

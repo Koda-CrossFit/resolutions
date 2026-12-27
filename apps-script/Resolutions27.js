@@ -1980,7 +1980,18 @@ function res27Program_(cfg, person, clientToday) {
   return program;
 }
 
-/** One day as the app shows it to someone at gymId (the videos can differ by gym). */
+/**
+ * A day's words as they read at a gym (Kevin, 12/27/2026): "your coach" is "a coach at your gym" where
+ * the Gyms tab lists no coaches, since nobody there is matched with one. The Days tab keeps one set of
+ * words for every gym. (The app does the same with its own: coachWords.)
+ */
+function res27CoachWords_(text, gym) {
+  return gym.coaches.length ? String(text || '') : String(text || '').replace(/\b(y)our coach\b/gi, function (m, y) {
+    return (y === 'Y' ? 'A' : 'a') + ' coach at your gym';
+  });
+}
+
+/** One day as the app shows it to someone at gymId (the videos and "your coach" can differ by gym). */
 function res27DayPublic_(n, program, content, cfg, gymId) {
   var date = res27AddDays_(program.start, n - 1);
   var c = content[n] || {};
@@ -2002,9 +2013,10 @@ function res27DayPublic_(n, program, content, cfg, gymId) {
       day.videos = [{ label: '', url: 'https://www.youtube.com/watch?v=' + c.standIn, youtube: c.standIn, standIn: true }];
     }
     day.category = c.category || '';
-    day.about = c.about || '';
-    day.action = c.action || '';
-    day.bonus = c.bonus || '';
+    var gym = res27Gym_(gymId);
+    day.about = res27CoachWords_(c.about, gym);
+    day.action = res27CoachWords_(c.action, gym);
+    day.bonus = res27CoachWords_(c.bonus, gym);
     day.bonusPoints = c.bonus ? c.bonusPoints || RES27_POINTS.bonus : 0;
     day.presenter = c.presenter || '';
   } else if (res27Truthy_(cfg.show_upcoming_titles)) {
@@ -6204,20 +6216,22 @@ function res27DailyShared_(cfg, gym, prog, date, content) {
     heading = title || 'Day ' + n;
     top = '<p style="' + kicker + ';margin-bottom:14px">' + res27Html_(where) + '</p>';
     textTop.push(where, heading);
-    var about = res27Short_(c.about, 280);
+    var action = res27CoachWords_(c.action, gym);
+    var bonus = res27CoachWords_(c.bonus, gym);
+    var about = res27Short_(res27CoachWords_(c.about, gym), 280);
     if (about) {
       rest += '<p style="margin:0 0 14px">' + res27Html_(about) + '</p>';
       textRest.push(about);
     }
-    if (c.action) {
-      rest += '<div style="' + box + '"><p style="' + kicker + '">Today’s action</p>' + res27Html_(c.action).replace(/\n/g, '<br>') + '</div>';
-      textRest.push('Today’s action: ' + c.action);
+    if (action) {
+      rest += '<div style="' + box + '"><p style="' + kicker + '">Today’s action</p>' + res27Html_(action).replace(/\n/g, '<br>') + '</div>';
+      textRest.push('Today’s action: ' + action);
     }
-    if (c.bonus) {
+    if (bonus) {
       var bp = c.bonusPoints || RES27_POINTS.bonus;
       var bonusLabel = 'Bonus task (+' + bp + ' point' + (bp === 1 ? '' : 's') + ')';
-      rest += '<div style="' + box + '"><p style="' + kicker + '">' + bonusLabel + '</p>' + res27Html_(c.bonus) + '</div>';
-      textRest.push(bonusLabel + ': ' + c.bonus);
+      rest += '<div style="' + box + '"><p style="' + kicker + '">' + bonusLabel + '</p>' + res27Html_(bonus) + '</div>';
+      textRest.push(bonusLabel + ': ' + bonus);
     }
     // The button opens Today in the app, where the gym's own video plays (or a beta stand-in).
     var hasVideo = res27VideosFor_(c.video, gym.id).length > 0 || !!(prog.beta && c.standIn);

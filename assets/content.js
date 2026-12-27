@@ -285,6 +285,11 @@ window.RES27_CONTENT = {
         'You’ll follow the plan you described when you signed up. Your coach will check in on how it’s going.',
         'Our “avoid on all plans” list still applies.',
       ],
+      // (At a gym with no coaches listed, where nobody has one of their own: 12/27/2026.)
+      noCoach: [
+        'You’ll follow the plan you described when you signed up. Questions about it? Ask a coach at your gym.',
+        'Our “avoid on all plans” list still applies.',
+      ],
     },
   },
 
@@ -343,7 +348,9 @@ window.RES27_CONTENT = {
     { icon: 'play', title: 'Daily coaching videos', text: 'Nutrition, sleep, recovery and mindset, one short lesson a day.' },
     { icon: 'check', title: 'Your own checklist', text: 'Built from your goal and the habits you chose.' },
     { icon: 'plate', title: 'Nutrition guides', text: 'Clear food lists for your plan, plus the Koda Cookbook.' },
-    { icon: 'users', title: 'Support and guidance', text: 'Get matched up with a coach for support and guidance throughout the challenge.' },
+    { icon: 'users', title: 'Support and guidance', text: 'Get matched up with a coach for support and guidance throughout the challenge.',
+      // (noCoach: how it reads at a gym with no coaches listed on the Gyms tab, where nobody is matched: 12/27/2026.)
+      noCoach: { text: 'Support and guidance from your gym’s coaches.' } },
     { icon: 'trophy', title: 'Track your progress', text: 'A daily score out of 10, your streak, and live team standings.' },
     // (tee: how it reads at a gym that does T-Shirts only: Koda Tulsa, Kevin 12/11/2026.)
     { icon: 'shirt', title: 'Challenge shirt or tank', text: 'Your Resolutions 2027 tee, ladies tank or cropped muscle tank.', tee: { title: 'Challenge T-shirt', text: 'Your Resolutions 2027 tee.' } },
