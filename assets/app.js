@@ -2741,6 +2741,11 @@
     return lines.length ? '<div class="note addons-sent" style="margin-bottom:14px">' + icon('info', 'ico-sm') + ' ' + esc(lines.join(' ')) + '</div>' : '';
   }
 
+  /** They changed an answer after a try that was saved already (12/27/2026): it isn't on the sheet, so it says so. */
+  function notKept(reply, g) {
+    return reply && reply.answersDiffer === true ? '<div class="note not-kept" style="margin-bottom:14px">' + icon('info', 'ico-sm') + ' Your first try was already saved, so the changes you made after it weren’t kept. Check your shirt and other answers on your Profile. If something there is wrong and you can’t change it, email <a href="mailto:' + esc(g.contactEmail) + '">' + esc(g.contactEmail) + '</a>.</div>' : '';
+  }
+
   function welcomeSheet(me, emailed, reply) {
     var p = me.person, prog = me.program;
     S.me = S.me || me;
@@ -2779,7 +2784,7 @@
         '<span class="pp-already">Already paid in PushPress? You\u2019re all set.</span></span></div>';
     }
     return '<div class="grab"></div><div class="center" style="margin-bottom:8px"><span class="avatar avatar-lg" style="margin:0 auto 12px">' + icon('check', 'ico-lg') + '</span></div>' +
-      '<h2 class="center">You\u2019re in, ' + esc(p.first) + '!</h2><p class="muted center" style="margin:0 0 18px">' + esc(when) + ' ' + (emailed ? 'We sent a welcome email to ' + esc(p.email) + '. Don’t see it? Check your spam folder.' : 'Bookmark this page so you can find it again.') + '</p>' + pay + addOnsSent(reply, g) +
+      '<h2 class="center">You\u2019re in, ' + esc(p.first) + '!</h2><p class="muted center" style="margin:0 0 18px">' + esc(when) + ' ' + (emailed ? 'We sent a welcome email to ' + esc(p.email) + '. Don’t see it? Check your spam folder.' : 'Bookmark this page so you can find it again.') + '</p>' + notKept(reply, g) + pay + addOnsSent(reply, g) +
       '<div class="note" style="margin-bottom:16px"><b>Tip:</b> add this app to your home screen so it\u2019s one tap away. Sign in once there and it remembers you.</div>' +
       '<button class="btn btn-primary btn-block" data-act="close-sheet">Let\u2019s go</button>';
   }

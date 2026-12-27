@@ -6832,7 +6832,7 @@ const stayLocal = (route) => {
     await pLost.fill('[data-field="password"]', 'koda2027');
   };
   const welcomes = async (email) => (await get('/dev/emails')).filter((m) => m.to === email).length;
-  const reviewNow = () => pLost.evaluate(() => ({ hash: location.hash, error: (document.querySelector('.form-error') || {}).textContent || '', button: (document.querySelector('[data-act="next"]') || {}).textContent || '', pw: (document.querySelector('[data-field="password"]') || {}).value || '', review: (document.querySelector('.review-sec') || {}).textContent || '', sheet: !!document.getElementById('sheet') }));
+  const reviewNow = () => pLost.evaluate(() => ({ hash: location.hash, error: (document.querySelector('.form-error') || {}).textContent || '', button: (document.querySelector('[data-act="next"]') || {}).textContent || '', pw: (document.querySelector('[data-field="password"]') || {}).value || '', review: (document.querySelector('.review-sec') || {}).textContent || '', sheet: !!document.getElementById('sheet'), kept: !!document.querySelector('.not-kept') }));
   let tries = 0, dead = false;
   const badSignal = async (route) => {
     if (!/"action":"register"/.test(route.request().postData() || '')) return route.fallback();
@@ -6866,6 +6866,31 @@ const stayLocal = (route) => {
   check('no signal for four tries: "We couldn’t reach the server…" with everything still there and a Try again button, which signs them up once',
     cutOff.tries === 4 && cutOff.error === 'We couldn’t reach the server. Your sign-up may already be saved: tap Try again.' && cutOff.button === 'Try again' && cutOff.pw === 'koda2027' && /Nell Signal/.test(cutOff.review) && /nell\.signal@example\.com/.test(cutOff.review) &&
     nellIn.sheet && nellIn.hash === '#/today' && (await signedUp('nell.signal@example.com')) === 1 && (await welcomes('nell.signal@example.com')) === 1, JSON.stringify({ cutOff, nellIn }).slice(0, 700));
+  // The same, but the shirt is changed before Try again: the first try's size stands, and the welcome says so.
+  await pLost.unroute('**/api', badSignal);
+  const savedNoAnswer = async (route) => {
+    if (!/"action":"register"/.test(route.request().postData() || '')) return route.fallback();
+    await route.fetch();
+    return route.abort();
+  };
+  await pLost.route('**/api', savedNoAnswer);
+  await readyToSend('Sia', 'sia.signal@example.com');
+  await pLost.click('[data-act="next"]');
+  await pLost.waitForSelector('.form-error', { timeout: 30000 }).catch(() => {});
+  await pLost.unroute('**/api', savedNoAnswer);
+  await pLost.click('[data-act="jump"][data-step="about"]');
+  await pLost.waitForSelector('[data-act="size"][data-size="XL"]');
+  await pLost.click('[data-act="size"][data-size="XL"]');
+  await settled(pLost);
+  await pLost.click('[data-act="next"]');
+  await pLost.waitForSelector('.review-sec');
+  await settled(pLost);
+  await pLost.click('[data-act="next"]');
+  await pLost.waitForSelector('#sheet', { timeout: 20000 }).catch(() => {});
+  const siaIn = await pLost.evaluate(() => ({ hash: location.hash, note: (document.querySelector('#sheet .not-kept') || {}).textContent || '' }));
+  const siaRow = (await get('/dev/rows?tab=Participants')).filter((r) => r.Email === 'sia.signal@example.com').map((r) => r.Size).join();
+  check('a shirt size changed after a try that was already saved isn’t kept, and the welcome says so and to check the Profile (Nell, who changed nothing, isn’t told that)',
+    nellIn.sheet && !nellIn.kept && siaIn.hash === '#/today' && /Your first try was already saved, so the changes you made after it weren’t kept\. Check your shirt and other answers on your Profile\./.test(siaIn.note) && siaRow === 'M', JSON.stringify({ siaIn, siaRow, kept: nellIn.kept }));
   await cLost.close();
 
   // The other two-step places had the same weakness. Add-ons: "Request it" opens a question with the focus on Send
