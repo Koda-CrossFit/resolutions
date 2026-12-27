@@ -1625,9 +1625,9 @@ const stayLocal = (route) => {
   const tara = await api({ action: 'register', gym: 'tulsa', memberType: 'remote', payment: 'card', first: 'Tara', last: 'Card', email: 'tara.tulsa@example.com', phone: '303-555-0123', password: 'koda2027', shirt: 'tee', size: 'M', setup: GYM_SETUP });
   const taraPay = await payView('tara.tulsa@example.com');
   await p18.screenshot({ path: path.join(OUT, 'fix-card-later-profile.png'), fullPage: true });
-  check('a card at a gym with no checkout link yet (Tulsa): Today and the Profile say “Send $99 by card — watch your email for a secure link”, with no card button',
-    tara.ok && /Payment pending\. Send \$99 by card — watch your email for a secure link\. We’ll mark it here when it comes in\./.test(taraPay.today.text) && taraPay.today.links.length === 0 &&
-    !!taraPay.profile && taraPay.profile.text === 'Send $99 by card — watch your email for a secure link. We’ll mark it here when it comes in.' && taraPay.profile.links.length === 0,
+  check('a card at a gym with no checkout link yet (Tulsa): Today and the Profile say “Send $99 by card. Watch your email for a secure link”, with no card button',
+    tara.ok && /Payment pending\. Send \$99 by card\. Watch your email for a secure link\. We’ll mark it here when it comes in\./.test(taraPay.today.text) && taraPay.today.links.length === 0 &&
+    !!taraPay.profile && taraPay.profile.text === 'Send $99 by card. Watch your email for a secure link. We’ll mark it here when it comes in.' && taraPay.profile.links.length === 0,
     JSON.stringify({ err: tara.error, taraPay }).slice(0, 500));
   // A Payment the app can't show (here the "Email them how to pay" of the first six-gym build) still says we'll email them how.
   await get('/dev/cell?email=' + encodeURIComponent('tara.tulsa@example.com') + '&col=Payment&value=' + encodeURIComponent('Email them how to pay'));

@@ -3410,7 +3410,7 @@
       var pick = cardPick(g, owed(p, g));
       // (Kevin marks payments by hand, so someone who just paid is told it isn't lost: review, 12/9/2026.)
       return cardUrlFor(g, owed(p, g)) ? 'Pay ' + due + ' by card' + (pick ? ' (' + pick + ')' : '') + '. ' + ALREADY_PAID
-        : 'Send ' + due + ' by card — watch your email for a secure link.' + tail;
+        : 'Send ' + due + ' by card. Watch your email for a secure link.' + tail;
     }
     return 'Send ' + due + ' ' + how + ' with your name in the note.' + tail;
   }
