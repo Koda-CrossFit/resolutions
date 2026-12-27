@@ -181,6 +181,54 @@
    */
   function emailLike(e) { var email = String(e || '').trim(); return email.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email); }
 
+  /**
+   * The address someone most likely meant, when its domain looks like a slip in a common one
+   * (12/27/2026: name@gmail.con went straight through, and that person never got an email). '' when it
+   * looks right, or is just another domain. Kept to real slips, so nobody's own domain is questioned:
+   *   - the ending: .con, .cmo, .vom… (none of them exists); .co, .cm and .om only after the bigger
+   *     names, since those are real endings;
+   *   - the bigger names one slip away: a letter left out, doubled, swapped with the next one, or the
+   *     key beside it hit. The first letter has to be right (ymail.com, mail.com and email.com are real).
+   */
+  function emailFix(value) {
+    var m = /^\s*([^\s@]+)@([^\s@]+?)\s*$/.exec(String(value || ''));
+    if (!m) return '';
+    var domain = m[2].toLowerCase(), dot = domain.indexOf('.'), name = domain.slice(0, dot), end = domain.slice(dot + 1);
+    if (dot < 1) return '';
+    // Each domain, and how much of it is checked: 3 the ending and the spelling, 2 the ending (.co too), 1 only endings that don't exist.
+    var known = { 'gmail.com': 3, 'yahoo.com': 3, 'hotmail.com': 3, 'outlook.com': 3, 'icloud.com': 3, 'comcast.net': 3, 'sbcglobal.net': 3, 'aol.com': 2, 'msn.com': 2, 'live.com': 1, 'me.com': 1, 'att.net': 1, 'cox.net': 1 };
+    if (known[domain]) return '';
+    var ends = { com: /^(con|cmo|ocm|vom|xom|cim|cpm|ckm|comm|coom|ccom|conm|comn|cop|c0m)$/, net: /^(ney|ner|nte|ent|nett|neet|nnet|met)$/ };
+    var keys = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+    var beside = function (a, b) {
+      return keys.some(function (row, r) {
+        var i = row.indexOf(a), up = keys[r + 1] || '', at = row.indexOf(b), below = up.indexOf(b);
+        return i >= 0 && ((at >= 0 && Math.abs(at - i) === 1) || (below >= 0 && (below === i || below === i - 1)));
+      });
+    };
+    var near = function (a, b) { return beside(a, b) || beside(b, a); };
+    var slip = function (typed, right) {
+      if (typed.charAt(0) !== right.charAt(0)) return false;
+      for (var i = 1; i <= right.length; i++) {
+        var head = right.slice(0, i), at = right.charAt(i), tail = right.slice(i + 1);
+        if (at && typed === head + tail) return true; // left out
+        if (tail && typed === head + tail.charAt(0) + at + tail.slice(1)) return true; // two swapped
+        var got = typed.charAt(i);
+        if (at && typed === head + got + tail && near(got, at)) return true; // the key beside it
+        if (typed === head + got + at + tail && (got === at || got === head.slice(-1) || near(got, head.slice(-1)) || (at && near(got, at)))) return true; // one extra
+      }
+      return false;
+    };
+    // (More than one slip, but common ones.)
+    if (name === 'icould' || name === 'iclould') name = 'icloud';
+    var hit = Object.keys(known).filter(function (k) {
+      var right = k.split('.')[0], ending = k.split('.')[1], how = known[k];
+      var endOk = end === ending || ends[ending].test(end) || (how > 1 && ending === 'com' && name === right && /^(co|cm|om)$/.test(end));
+      return endOk && (name === right || (how === 3 && slip(name, right)));
+    })[0];
+    return hit ? m[1] + '@' + hit : '';
+  }
+
   var store = {
     get: function (k, fallback) { try { var v = localStorage.getItem(k); return v === null ? fallback : JSON.parse(v); } catch (e) { return fallback; } },
     set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
@@ -1913,6 +1961,23 @@
     if (under > 0) window.scrollBy({ top: under, behavior: 'smooth' });
   }
 
+  /** "Did you mean name@gmail.com?" under the email box: one tap puts it in, and they can just carry on. */
+  function emailFixHtml(d) {
+    var fix = S.emailTaken ? '' : emailFix(d.email);
+    return fix ? '<span class="hint email-fix">Did you mean <button class="btn-link" type="button" data-act="email-fix">' + esc(fix) + '</button>?</span>' : '';
+  }
+  /**
+   * That line, brought up to date a moment after the last key (not at each one: "gmail.co" is on the way
+   * to "gmail.com"), without a repaint, so the box keeps its cursor.
+   */
+  function showEmailFix() {
+    clearTimeout(S.emailFixTimer);
+    S.emailFixTimer = setTimeout(function () {
+      var el = document.getElementById('emailFix'), html = emailFixHtml(S.draft);
+      if (el && el.innerHTML !== html) el.innerHTML = html;
+    }, 700);
+  }
+
   function stepAbout(d) {
     return '<h1>About you</h1><p class="lead">You’ll sign in with your email and a simple password. We’ll keep you signed in on this device.</p>' +
       '<div class="row-2">' +
@@ -1923,6 +1988,7 @@
       '<label class="field"><span class="label">Phone number</span><input class="input' + (S.errors.phone ? ' is-invalid' : '') + '" type="tel" inputmode="tel" data-field="phone" value="' + esc(d.phone) + '" autocomplete="tel">' +
         (S.errors.phone ? fieldErr('phone') : '<span class="hint">So your gym can reach you about the challenge.</span>') + '</label>' +
       '<label class="field"><span class="label">Email</span><input class="input' + (S.errors.email ? ' is-invalid' : '') + '" type="email" inputmode="email" data-field="email" value="' + esc(d.email) + '" autocomplete="email" autocapitalize="off" spellcheck="false">' + fieldErr('email') +
+        '<span id="emailFix" role="status">' + emailFixHtml(d) + '</span>' +
         (S.emailTaken ? '<span class="error">This email is already signed up. <a href="#/signin">Sign in instead</a></span>' : '') + '</label>' +
       '<label class="field"><span class="label">Create a password</span><span class="input-wrap"><input class="input' + (S.errors.password ? ' is-invalid' : '') + '" type="password" data-field="password" value="' + esc(S.password) + '" autocomplete="new-password" minlength="6"><button class="icon-btn reveal" type="button" data-act="reveal" aria-label="Show password">' + icon('eye') + '</button></span>' +
         (S.errors.password ? fieldErr('password') : '<span class="hint">At least 6 characters.</span>') + '</label>' +
@@ -4481,7 +4547,7 @@
       setDraftField(S.draft, field, value);
       saveDraft();
     }
-    if (field === 'email') S.emailTaken = false;
+    if (field === 'email') { S.emailTaken = false; showEmailFix(); }
     if ((field === 'bodyweight' || field === 'hydrationOz') && S.errors.hydrationOz) {
       delete S.errors.hydrationOz;
       var hErr = el.closest('.field') && el.closest('.field').querySelector('.error');
@@ -4790,6 +4856,12 @@
       case 'no-install': store.set('res27.noinstall', true); var card = el.closest('.install'); if (card) card.remove(); break;
       case 'install':
         if (S.installEvent) { S.installEvent.prompt(); S.installEvent = null; }
+        break;
+      case 'email-fix':
+        // (Focus goes to the box, so leaving it asks whether this address is signed up already.)
+        d.email = emailFix(d.email) || d.email;
+        S.emailTaken = false; delete S.errors.email;
+        rerender(); focusOn('[data-field="email"]');
         break;
       case 'close-sheet': if (!settling()) closeSheet(); break;
       case 'tour': openSheet(tourSheet()); break;

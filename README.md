@@ -200,6 +200,20 @@ Nobody reads a page and answers it in half a second, so nobody should notice.
 - In `tests/e2e.js` a click or tap on the button waits for it by itself. Before pressing Enter on a
   step, or tapping a spot on the screen, wait as a person would have: `await settled(page)`.
 
+### Email typos
+
+An address like name@gmail.con is a fine address as far as any check can tell, but nobody gets the
+email. Since 12/27/2026 (Kevin) the sign-up's email box says "Did you mean **name@gmail.com**?" under
+it when the domain looks like a slip in gmail, yahoo, hotmail, outlook, icloud, aol, comcast, msn, live,
+me, att, sbcglobal or cox. One tap puts it in. It never stops anyone: Continue works either way.
+
+- The matching is one function, `emailFix` in `assets/app.js` (`tests/email-fix.test.js` has the list of
+  what it catches and what it leaves alone). It only knows endings that don't exist (.con, .cmo), .co,
+  .cm and .om after the bigger names, and one slip in a bigger name (a letter left out, doubled or
+  swapped, or the key beside it). Real domains that look close (ymail.com, mail.com, yahoo.co.uk) and
+  gyms' and companies' own are left alone. When in doubt, it says nothing.
+- It's all in the page. Addresses already on the sheet aren't checked.
+
 ### Lost signal on the last step
 
 A phone that lost its signal just as "Create my account" was sent used to say the sign-up failed, and

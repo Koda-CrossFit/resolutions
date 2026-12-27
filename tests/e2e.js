@@ -6691,6 +6691,44 @@ const stayLocal = (route) => {
     sends.length === 1 && sending.busy && (await signedUp('wes.waits@example.com')) === 1 && sending.welcome.stillOpen && sending.welcome.open && sending.sameSpot && sending.closed, JSON.stringify({ sends: sends.length, sending }));
   await cSend.close();
 
+  // (3) A slip in the email's domain: one line under the box offers the right one, and never stops anyone.
+  const cTypo = await phone();
+  const pTypo = watch(await cTypo.newPage());
+  await pTypo.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=okc#/'));
+  await pTypo.waitForSelector('[data-type="member"]');
+  await pTypo.click('[data-type="member"]');
+  await gymStep(pTypo, 'okc');
+  await pTypo.waitForSelector('[data-field="email"]');
+  const fixLine = () => pTypo.evaluate(() => ({ line: (document.querySelector('.email-fix') || {}).textContent || '', value: document.querySelector('[data-field="email"]').value, focus: document.activeElement.dataset.field || '' }));
+  await pTypo.click('[data-field="email"]');
+  await pTypo.keyboard.type('Terry.Typo@gmail.co', { delay: 20 });
+  const onTheWay = await fixLine(); // (still typing: "gmail.com" may be coming)
+  await pTypo.keyboard.type('n');
+  await wait(1000);
+  const offeredFix = await fixLine();
+  await pTypo.screenshot({ path: path.join(OUT, 'signup-email-typo.png') });
+  await pTypo.tap('[data-act="email-fix"]');
+  await wait(900);
+  const fixTaken = Object.assign(await fixLine(), { saved: await pTypo.evaluate(() => JSON.parse(localStorage.getItem('res27.draft')).email) });
+  await pTypo.fill('[data-field="email"]', 'terry@ymail.com');
+  await wait(1000);
+  const realOne = await fixLine();
+  await pTypo.fill('[data-field="first"]', 'Terry');
+  await pTypo.fill('[data-field="last"]', 'Typo');
+  await pTypo.fill('[data-field="phone"]', '303-555-0123');
+  await pTypo.fill('[data-field="email"]', 'terry@gmail.con');
+  await pTypo.fill('[data-field="password"]', 'koda2027');
+  await pTypo.click('[data-shirt="tee"]');
+  await pTypo.click('[data-size="M"]');
+  const kept = await fixLine();
+  await pTypo.click('[data-act="next"]');
+  await pTypo.waitForSelector('[data-goal="health"]', { timeout: 5000 }).catch(() => {});
+  const passed = await where(pTypo);
+  check('an email typo: "Did you mean Terry.Typo@gmail.com?" a moment after typing stops, one tap puts it in and the line goes; ymail.com gets no line; ignored, Continue goes on',
+    onTheWay.line === '' && offeredFix.line === 'Did you mean Terry.Typo@gmail.com?' && offeredFix.value === 'Terry.Typo@gmail.con' && offeredFix.focus === 'email' && fixTaken.value === 'Terry.Typo@gmail.com' && fixTaken.saved === 'Terry.Typo@gmail.com' && fixTaken.line === '' && fixTaken.focus === 'email' &&
+    realOne.line === '' && kept.line === 'Did you mean terry@gmail.com?' && passed.step === 'goal', JSON.stringify({ onTheWay, offeredFix, fixTaken, realOne, kept, passed }));
+  await cTypo.close();
+
   // (2) The signal goes just as the sign-up is sent. The first try is saved but its answer is lost, the second gets a page
   // that isn't an answer, and the third goes through: no failure shown meanwhile, the welcome, one row, one email.
   const cLost = await phone();
