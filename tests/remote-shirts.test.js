@@ -174,7 +174,7 @@ test('the welcome email says it in one line, to remote people only; the late one
   joined(post, 'Una', { delivery: 'abroad' });
   joined(post, 'Olive');
   joined(post, 'Mia', MEMBER);
-  const lines = { Pia: 'Your shirt: pick up at Koda OKC.', Sam: "Your shirt ships to: 12 O'Dell & 3rd, Apt 4, Louisville, CO 80027.", Una: 'Your shirt: email us about shipping outside the US.' };
+  const lines = { Pia: 'Your shirt: pick up at Koda OKC.', Sam: "Your shirt ships to: 12 O'Dell & 3rd, Apt 4, Louisville, CO 80027.", Una: 'Your shirt: you’re outside the US, so email ' + post({ action: 'config' }).config.contactEmail + ' and we’ll go over your options.' };
   Object.keys(lines).forEach((who) => {
     assert.ok(mail(who).body.includes(lines[who]), mail(who).body);
     assert.ok(mail(who).htmlBody.replace(/&#39;/g, "'").replace(/&amp;/g, '&').includes(lines[who]), who);

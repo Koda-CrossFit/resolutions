@@ -6008,7 +6008,7 @@ function res27SendWelcome_(cfg, p, opts) {
   if (p.type === 'Remote' && p.delivery) {
     var shirtWord = p.delivery === 'pickup' ? 'Your shirt: pick up at ' + gym.name + '.'
       : p.delivery === 'ship' ? 'Your shirt ships to: ' + p.shipTo + '.'
-      : 'Your shirt: email us about shipping outside the US.';
+      : 'Your shirt: you’re outside the US, so email ' + gym.contactEmail + ' and we’ll go over your options.';
     shipHtml = '<p style="margin:0 0 14px">' + res27Html_(shirtWord) + '</p>';
     shipText = ' ' + shirtWord;
   }
