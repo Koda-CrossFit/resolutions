@@ -360,6 +360,7 @@ function printGym(g, counts) {
     if (a === 'email_provider' && PROVIDERS.indexOf(String(value).toLowerCase()) < 0) throw new Error('email_provider is one of ' + PROVIDERS.join(', '));
     if (a === 'email_hour' && !(Number.isInteger(Number(value)) && Number(value) >= 0 && Number(value) <= 11)) throw new Error('email_hour is a whole hour from 0 to 11 (3 = 3 AM)');
     if (a === 'email_hour') value = Number(value);
+    if (a === 'registration_close' && value !== '' && !realDay(String(value))) throw new Error('registration_close is a day like 2027-01-17 (or --clear for no closing date)');
     out = await post({ action: 'adminSetup', key, settings: { [a]: value } });
     if (out.ok && out.unknown && out.unknown.length) out = { ok: false, error: 'No setting is called ' + out.unknown.join(', ') + '; nothing was stored. Check the Settings tab for the exact name.' };
     if (out.ok && MOVED_TO_GYMS[a]) console.log('Note: the app no longer reads ' + a + ' from Settings. Each gym’s ' + MOVED_TO_GYMS[a] + ' is on the Gyms tab: change it there.');

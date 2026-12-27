@@ -63,6 +63,17 @@ Changes to Settings and Days show in the app within about a minute.
   At a gym with `One Team` on, everyone with no Team typed is on the gym's team (see [One-team gyms](#one-team-gyms)).
 - **Remove someone:** set `Status` to `Removed`. They're signed out and can't sign back in.
 - **Close sign-ups:** set `registration_open` to FALSE in Settings. Signing in keeps working.
+- **Close sign-ups by themselves** (12/27/2026): type the last day in `registration_close` on the Settings
+  tab, like `2027-01-17` (Kevin's date, a Sunday). People can sign up through the end of that day, Mountain
+  time (the app's clock, for every gym: 1 AM Central). After that it's as if `registration_open` were
+  FALSE: the front page says "Sign-ups are closed for now" with the gym's contact email, and a sign-up
+  from a page left open is turned away with the same email. Nothing changes for people already signed
+  up, and one whose signal dropped on the last step just before midnight still gets in. New
+  walkthrough accounts (`+tour`) and beta sign-ups stop then too. Blank (as `setup` adds it): they never
+  close by themselves. To open them again, clear it or type a later day. `node dev/live.js summary` shows
+  `signUps`: `openNow`, `closeDate`, and a `problem` if what's typed isn't a date (then nothing closes).
+  A change on the sheet takes up to a minute. **After the deploy:** `setup` adds the setting, then type
+  the date.
 - **Change the dates:** `start_date` and `length_days` in Settings. The app counts from them.
 - **How remote people pay (per gym, Gyms tab):** the gym's `Venmo` (the app and welcome email build
   a "Pay $99 on Venmo" button with the amount and "Koda Resolutions 2027 - Name" filled in) and

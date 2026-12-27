@@ -7232,6 +7232,33 @@ const stayLocal = (route) => {
   await cMod.close();
   }
   for (const [col] of ivPricing) await get('/dev/gym?gym=ironview&col=' + encodeURIComponent(col) + '&value=');
+
+  // ---------------------------------------------------------------- 12/27/2026: sign-ups close by themselves
+  {
+  const closeSet = (await api({ action: 'adminSetup', key: ADMINKEY, settings: { registration_close: '2027-01-17' } })).ok;
+  await get('/dev/gym?gym=okc&col=' + encodeURIComponent('Contact Email') + '&value=' + encodeURIComponent('hello.okc@example.com'));
+  const cShut = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const pShut = watch(await cShut.newPage());
+  const front = async (at, q) => {
+    await get('/dev/time?set=' + encodeURIComponent(at));
+    await Promise.all([pShut.waitForResponse((r) => /\/api/.test(r.url())), pShut.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?' + q + '#/'))]);
+    await wait(500);
+    return pShut.evaluate(() => ({ choices: document.querySelectorAll('[data-act="choose-type"]').length, box: (document.querySelector('.l-choices') || {}).textContent || '', mail: (document.querySelector('.l-choices a[href^="mailto:"]') || {}).href || '' }));
+  };
+  const lastDay = await front('2027-01-17T23:58:00-07:00', 'gym=okc');
+  const after = await front('2027-01-18T00:01:00-07:00', 'gym=okc');
+  await pShut.screenshot({ path: path.join(OUT, 'signups-closed.png') });
+  const afterIv = await front('2027-01-18T00:01:00-07:00', 'gym=ironview');
+  check('registration_close: the front page takes sign-ups through the last day, then says they’re closed with that gym’s contact email',
+    closeSet && lastDay.choices === 2 && after.choices === 0 && /^Sign-ups are closed for now\./.test(after.box) && after.mail === 'mailto:hello.okc@example.com' && afterIv.choices === 0 && /closed/.test(afterIv.box) && !!afterIv.mail && afterIv.mail !== after.mail, JSON.stringify({ closeSet, lastDay, after, afterIv }));
+  const shutIn = await api({ action: 'login', email: 'mo.difier@example.com', password: 'koda2027' });
+  await pShut.click('.l-choices a[href="#/signin"]');
+  await pShut.waitForSelector('[data-field="signinEmail"], input[type="email"]');
+  check('…and people already signed up sign in as before', shutIn.ok === true, shutIn.error);
+  await cShut.close();
+  await api({ action: 'adminSetup', key: ADMINKEY, settings: { registration_close: '' } });
+  await get('/dev/gym?gym=okc&col=' + encodeURIComponent('Contact Email') + '&value=');
+  }
   await browser.close();
 
   check('no page errors', errors.length === 0, errors.slice(0, 5).join(' | '));

@@ -415,6 +415,7 @@ var RES27_SETTINGS_DEFAULTS = [
   ['start_date', '2027-01-11', 'Day 1 of the challenge, typed like 2027-01-11'],
   ['length_days', 42, 'How many days the challenge runs'],
   ['registration_open', true, 'FALSE stops new sign-ups (signing in keeps working)'],
+  ['registration_close', '', 'The last day people can sign up, typed like 2027-01-17: sign-ups at every gym close by themselves at midnight at the end of it, Mountain time (signing in keeps working). Blank = they stay open until registration_open is FALSE'],
   ['remote_price', 99, 'What a remote participant pays, in dollars, at any gym whose Remote Price is blank on the Gyms tab'],
   // Since 11/23/2026 each gym's payment details and coaches are on the Gyms tab. These five filled in
   // Iron View's row there when the tab was made; the app no longer reads them.
@@ -1578,6 +1579,16 @@ function res27PublicGym_(g) {
   };
 }
 
+/**
+ * Whether anyone can sign up right now, at any gym: registration_open, and not past registration_close
+ * (12/27/2026: its whole day counts, on the app's own clock). A date that can't be read closes
+ * nothing; the summary's signUps says so.
+ */
+function res27SignUpsOpen_(cfg) {
+  var last = res27ParseDateKey_(cfg.registration_close);
+  return res27Truthy_(cfg.registration_open) && !(last && res27TodayKey_() > last);
+}
+
 function res27PublicConfig_(cfg) {
   var program = res27Program_(cfg, null, null);
   var beta = res27BetaOpen_(cfg);
@@ -1593,7 +1604,7 @@ function res27PublicConfig_(cfg) {
     startDate: program.start,
     endDate: program.end,
     lengthDays: program.length,
-    registrationOpen: res27Truthy_(cfg.registration_open),
+    registrationOpen: res27SignUpsOpen_(cfg),
     // Each gym's own details. The six keys after it are Iron View's, as before there were gyms, so
     // a page cached from before 11/23/2026 still works.
     gyms: publicGyms,
@@ -3270,10 +3281,22 @@ function res27SignedUpAnswer_(id, d, gym, picks, tour) {
   };
 }
 
+/**
+ * Whether this is a sign-up that went through already, sent again because its answer got lost
+ * (res27SameSignUp_): one made just before sign-ups closed still gets its answer.
+ */
+function res27SignedUpAlready_(d) {
+  var email = res27CleanEmail_(d.email);
+  var acct = email ? res27FindRow_('accounts', 'Email', email) : null;
+  var row = acct ? res27FindRow_('participants', 'ID', acct['ID']) : null;
+  return !!row && !/removed/i.test(String(row['Status'])) && res27SameSignUp_(acct, String(d.password || ''));
+}
+
 function res27Register_(d) {
   var cfg = res27Settings_();
-  if (!res27Truthy_(cfg.registration_open)) {
-    res27Fail_('Sign-ups are closed right now. Questions? Email ' + cfg.contact_email + '.', 'closed');
+  if (!res27SignUpsOpen_(cfg) && !res27SignedUpAlready_(d)) {
+    var at = res27GymId_(d.gym);
+    res27Fail_('Sign-ups are closed right now. Questions? Email ' + (at ? res27Gym_(at).contactEmail : cfg.contact_email) + '.', 'closed');
   }
   // The person's gym (11/23/2026) picks their payment details, coaches, colors and leaderboards.
   // A request with no gym at all comes from a page cached from before the gyms, which has no gym
@@ -8662,6 +8685,13 @@ function res27AdminSummary_(d) {
     }).map(function (p) {
       return p.first + ' ' + p.last + ' <' + p.email + '> (' + res27GymDef_(p.gym).short + (p.type === 'Test' ? ', Test' : '') + ')';
     }),
+    // (12/27/2026) Whether sign-ups are open right now, and the last day they are (registration_close,
+    // '' when there's none). problem: what's typed there isn't a date, so nothing closes by itself.
+    signUps: {
+      openNow: res27SignUpsOpen_(cfg),
+      closeDate: res27ParseDateKey_(cfg.registration_close) || '',
+      problem: String(cfg.registration_close || '').trim() && !res27ParseDateKey_(cfg.registration_close) ? 'registration_close isn’t a date like 2027-01-17, so sign-ups won’t close by themselves' : '',
+    },
     // The stored values the beta commands check (dev/live.js beta / end-beta), and the server's date.
     settings: {
       beta_start: res27ParseDateKey_(cfg.beta_start) || '',

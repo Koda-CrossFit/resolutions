@@ -419,6 +419,14 @@ const join = (email, gym, extra) => api(Object.assign({ action: 'register', gym,
   r = cli(['questions-resend', '--yes=' + askCode]);
   check('…once: the same code again sends nothing (exit 1)', r.code === 1 && /The list changed since you looked/.test(r.out) && (await get('/dev/emails')).length === 0, r.out);
 
+  // Sign-ups closing by themselves (12/27/2026).
+  r = cli(['setting', 'registration_close', '1/17']);
+  check('setting registration_close takes only a real day (exit 1)', r.code === 1 && /registration_close is a day like 2027-01-17/.test(r.out), r.out);
+  cli(['setting', 'registration_close', '2020-01-17']);
+  r = cli(['summary']);
+  check('…and summary says the close date and that sign-ups are closed now', /"signUps": \{\s*"openNow": false,\s*"closeDate": "2020-01-17",\s*"problem": ""\s*\}/.test(r.out), r.out.slice(-1500));
+  cli(['setting', 'registration_close', '--clear']);
+
   if (fs.existsSync(PREVIEWS)) for (const f of fs.readdirSync(PREVIEWS)) if (!made.has(f)) fs.unlinkSync(path.join(PREVIEWS, f));
   await get('/dev/time?clear=1');
   console.log('\n' + passed + ' passed, ' + failed + ' failed.');
