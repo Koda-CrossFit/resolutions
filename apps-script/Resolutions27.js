@@ -3255,6 +3255,25 @@ function res27SameSignUp_(acct, password) {
 }
 
 /**
+ * Whether a sign-up sent again is by someone else than the row it would sign in to: a couple with one email
+ * and password between them (row: that account's on Participants).
+ */
+function res27OtherName_(row, first, last) {
+  var plain = function (v) { return String(v === undefined || v === null ? '' : v).trim().toLowerCase(); };
+  return plain(row['First Name']) !== plain(first) || plain(row['Last Name']) !== plain(last);
+}
+
+/**
+ * Whether a sign-up sent again has other answers than the ones saved the first time (answers: its columns
+ * on Participants). A column the tab doesn't have yet isn't looked at.
+ */
+function res27AnswersDiffer_(row, answers) {
+  return Object.keys(answers).some(function (h) {
+    return row[h] !== undefined && String(row[h]).trim() !== String(answers[h]).trim();
+  });
+}
+
+/**
  * The answer to a sign-up sent again: signed in, in the shape the first answer had, from what's on
  * the sheet. Nothing is written and nobody is emailed. picks: the add-ons this request asked for (any
  * with no row on Add-on Requests is said to be not saved, so they can ask from the Profile).
@@ -3400,6 +3419,21 @@ function res27Register_(d) {
   var picks = res27AddOnPicks_(d.addOns, gym, type);
   var rowType = beta || tour ? 'Test' : type;
   if (tour) setup.tour = { as: type, day: 0, payment: type === 'Remote' ? payLabel : '', spouse: price ? spouseName : '' };
+  // What they answered, as their row on Participants has it.
+  var answers = {
+    'Phone': phone,
+    'Type': rowType,
+    'Gym': gym.short,
+    'Payment': tour ? '' : payment,
+    'Spouse': price && !tour ? spouseName : '',
+    'Shirt': RES27_SHIRTS[shirt],
+    'Size': size,
+  };
+  [res27SetupColumns_(setup, gym), delivery].forEach(function (cols) {
+    Object.keys(cols).forEach(function (k) {
+      answers[k] = cols[k];
+    });
+  });
 
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -3417,7 +3451,11 @@ function res27Register_(d) {
       var already = res27FindRow_('participants', 'ID', existing['ID']);
       if (already) {
         if (/removed/i.test(String(already['Status'])) || !res27SameSignUp_(existing, password)) res27Fail_('That email already has an account. Sign in instead.', 'exists');
-        return res27SignedUpAnswer_(String(existing['ID']), d, gym, picks, tour);
+        if (res27OtherName_(already, first, last)) res27Fail_('That email already has an account. Sign in instead.', 'exists');
+        var answer = res27SignedUpAnswer_(String(existing['ID']), d, gym, picks, tour);
+        // Changed between the tries: what was saved first stands, and the page says so.
+        if (res27AnswersDiffer_(already, answers)) answer.answersDiffer = true;
+        return answer;
       }
       // A sign-up that died between its writes left an account with no participant: finish it.
       id = String(existing['ID']);
@@ -3455,15 +3493,8 @@ function res27Register_(d) {
       'First Name': first,
       'Last Name': last,
       'Email': email,
-      'Phone': phone,
-      'Type': rowType,
-      'Gym': gym.short,
-      'Payment': tour ? '' : payment,
       'Paid': price && !tour ? '' : 'n/a',
       'Price': tour ? '' : price || '',
-      'Spouse': price && !tour ? spouseName : '',
-      'Shirt': RES27_SHIRTS[shirt],
-      'Size': size,
       'Status': 'Active',
       'Points': 0,
       'Days Logged': 0,
@@ -3472,12 +3503,8 @@ function res27Register_(d) {
     };
     if (beta) row['Notes'] = 'Beta test sign-up (chose ' + chose + ')';
     if (tour) row['Notes'] = 'Walkthrough account (chose ' + chose + '): not counted or charged';
-    var cols = res27SetupColumns_(setup, gym);
-    Object.keys(cols).forEach(function (k) {
-      row[k] = cols[k];
-    });
-    Object.keys(delivery).forEach(function (k) {
-      row[k] = delivery[k];
+    Object.keys(answers).forEach(function (k) {
+      row[k] = answers[k];
     });
     var personRow = res27AppendRow_('participants', row);
     // Their add-on requests, right after their row and under the same lock (1.10.0): the rows in one

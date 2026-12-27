@@ -3,7 +3,8 @@
 /**
  * A sign-up sent again (Kevin, 12/27/2026): a phone that lost its signal on the last step never heard
  * that it worked. The same email and password within 30 minutes gets the first answer again, with no
- * second row, no change on the sheet and no second email. Anything else is "already has an account".
+ * second row, no change on the sheet and no second email. Anything else is "already has an account",
+ * and answers changed between the tries are said to be not saved.
  *   node --test tests/repeat-signup.test.js
  */
 
@@ -104,6 +105,36 @@ test('a repeat says what happened to the add-ons asked for, from the sheet, and 
   assert.deepEqual(post(Object.assign({}, BODY, { addOns: ['recovery-pass'] })).addOnRequests, first.addOnRequests);
   // One picked between the tries wasn't saved, and it says so.
   assert.deepEqual(post(Object.assign({}, BODY, { addOns: ['recovery-pass', 'coaching'] })).addOnsNotSaved, ['coaching']);
+  assert.equal(everything(gas), before);
+});
+
+test('someone else with the same email and password isn’t signed in as the first one', () => {
+  const { gas, post } = world();
+  assert.equal(post(BODY).ok, true);
+  const before = everything(gas);
+  for (const other of [{ first: 'Bob' }, { last: 'Other' }, { first: 'Bob', size: 'XL' }]) {
+    const r = post(Object.assign({}, BODY, other));
+    assert.deepEqual([r.ok, r.code, r.error, r.token], [false, 'exists', TAKEN, undefined], JSON.stringify(other));
+  }
+  assert.equal(everything(gas), before);
+  assert.equal(post(Object.assign({}, BODY, { first: ' rae ', last: 'PEAT' })).ok, true, 'the same name typed another way');
+});
+
+test('answers changed between the tries aren’t saved, and the answer says so', () => {
+  const { gas, post } = world();
+  const HOME = { street: '12 Elm St', apt: '', city: 'Tulsa', state: 'OK', zip: '74104' };
+  const REMOTE = Object.assign({}, BODY, { memberType: 'remote', payment: 'card', delivery: 'ship', shipTo: HOME });
+  const first = post(REMOTE);
+  assert.equal(first.ok, true, first.error);
+  assert.equal('answersDiffer' in first, false);
+  const before = everything(gas);
+  assert.equal('answersDiffer' in post(REMOTE), false, 'the very same one');
+  for (const change of [{ size: 'XL' }, { shirt: 'tank' }, { gym: 'native' }, { memberType: 'member', payment: '' }, { delivery: 'pickup' }, { shipTo: Object.assign({}, HOME, { street: '14 Elm St' }) },
+    { phone: '303-555-0124' }, { setup: { goal: 'fatloss', track: { nutrition: true, workout: true }, plan: 'recommended' } }, { setup: { goal: 'health', track: { nutrition: true, workout: true }, plan: 'plant' } }]) {
+    const r = post(Object.assign({}, REMOTE, change));
+    assert.deepEqual([r.ok, r.answersDiffer], [true, true], JSON.stringify(change) + ' ' + r.error);
+    assert.deepEqual(r.me.person, first.me.person);
+  }
   assert.equal(everything(gas), before);
 });
 

@@ -239,8 +239,8 @@ then, on the next try, that the email was taken. Since 12/27/2026 (Kevin) both e
 - **The server takes the same sign-up twice.** The same email and password, for an account made in the
   last 30 minutes (`RES27_REPEAT_MINUTES`), gets the answer the first one got: signed in, with the
   welcome. No row is added, nothing on the sheet changes, no email goes out again, and what was saved
-  the first time stands (someone who changed their shirt between tries changes it on the Profile). Any
-  other case is still "That email already has an account. Sign in instead." It can't be used to guess
+  the first time stands. If they changed something between tries, the welcome says those changes weren't
+  kept and to check their Profile. Any other case, another name with the same email and password included, is still "That email already has an account. Sign in instead." It can't be used to guess
   a password: five wrong ones, or an account that's locked, end it for that account.
 - Nothing to do on the sheet. The page from before this change is helped too: tapping Create my account
   again now signs them in.
