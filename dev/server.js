@@ -3,7 +3,7 @@
 /**
  * server.js — runs the whole app on localhost with no Google involved: `node dev/server.js`
  *
- * /              the repo root, served as files (index.html, assets)
+ * /              the repo root, served as files (index.html, assets; a folder serves its index.html: /okc/)
  * /api           POST → the real res27Post, running against dev/gas-mock.js (GET → res27Get)
  * /dev/reset     a fresh world: sheet set up, the Days tab seeded from content/days-2027.json.
  *                ?at=ISO sets the fake clock (default: 2026-11-09 10:00 MT, before the challenge)
@@ -377,7 +377,14 @@ const server = http.createServer(async (req, res) => {
     }
     let file = path.normalize(path.join(ROOT, decodeURIComponent(url.pathname)));
     if (!file.startsWith(ROOT)) return send(res, 403, 'no', 'text/plain');
-    if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
+    if (fs.existsSync(file) && fs.statSync(file).isDirectory()) {
+      // A folder without its slash goes to the one with it, as on GitHub Pages (a gym's page, /okc/, links up with ../).
+      if (!url.pathname.endsWith('/')) {
+        res.writeHead(301, { Location: url.pathname.replace(/^\/+/, '/') + '/' + url.search });
+        return res.end();
+      }
+      file = path.join(file, 'index.html');
+    }
     if (!fs.existsSync(file)) return send(res, 404, 'Not found', 'text/plain');
     return send(res, 200, fs.readFileSync(file), MIME[path.extname(file).toLowerCase()] || 'application/octet-stream');
   } catch (err) {

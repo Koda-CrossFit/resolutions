@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- This gym's own link: opens the app with the gym picked (README "Six gyms"). Its tags are index.html's, with its own og:url. -->
+  <title>Koda Resolutions 2027</title>
+  <meta name="description" content="Koda CrossFit's six-week nutrition and lifestyle challenge: your goal, your plan, your daily checklist, and the Koda community behind you.">
+  <meta name="theme-color" content="#0c1a2b">
+  <meta name="robots" content="noindex">
+  <meta property="og:title" content="Koda Resolutions 2027">
+  <meta property="og:description" content="Six weeks. Your goal, your nutrition plan and your own daily checklist, with the Koda community in your corner.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://koda-crossfit.github.io/resolutions/native/">
+  <meta property="og:image" content="https://koda-crossfit.github.io/resolutions/assets/og.png?v=6">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Koda Resolutions 2027: a six-week challenge, January 11 to February 21, 2027">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <script>
+    // Everything else in the link (?beta=1, fbclid, a #/page) goes along; a gym= in it doesn't, since the folder says which gym.
+    (function () {
+      var gym = 'native';
+      var rest = location.search.replace(/^\?/, '').split('&').filter(function (p) { return p && !/^gym(=|%3D|$)/i.test(p); });
+      location.replace('../?' + ['gym=' + gym].concat(rest).join('&') + location.hash);
+    })();
+  </script>
+  <noscript><meta http-equiv="refresh" content="0; url=../?gym=native"></noscript>
+</head>
+<body>
+  <p style="padding:24px;font-family:sans-serif"><a href="../?gym=native">Open Koda Resolutions 2027</a></p>
+</body>
+</html>

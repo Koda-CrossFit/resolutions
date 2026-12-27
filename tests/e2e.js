@@ -6786,6 +6786,27 @@ const stayLocal = (route) => {
     [natCards.today, natCards.profile].every((t) => /secure link/.test(t) && !/Already paid/.test(t)), JSON.stringify({ veraSheet, vera, zedCards, natCards }).slice(0, 1200));
   await cPaid.close();
 
+  // (6) Each gym's own page (/okc/) opens the app with that gym picked, whatever a link wrapper adds; so do ?gym= links
+  // that came back rewritten. From the landing, Current Koda Member opens the sign-up on Your gym.
+  const links = [];
+  for (const id of GYM_IDS) links.push(['/' + id + '/', id], ['/' + id + '/?fbclid=abc', id]);
+  links.push(['/okc?igshid=x1', 'okc'], ['/okc/?gym=tulsa&utm_source=ig#/', 'okc'], ['/?fbclid=abc&gym=NORMAN/', 'norman'], ['/?gym%3Dnative&fbclid=abc', 'native'], ['/#gym=Tulsa', 'tulsa'], ['/?fbclid=abc#/?gym=downtown', 'downtown']);
+  const wrongLinks = [];
+  for (const [to, id] of links) {
+    const cLink = await phone();
+    const pLink = watch(await cLink.newPage());
+    await pLink.goto(BASE + to);
+    await pLink.waitForSelector('[data-type="member"]', { timeout: 10000 }).catch(() => {});
+    const opened = await pLink.evaluate(() => ({ path: location.pathname, search: location.search, gym: document.documentElement.dataset.gym }));
+    await pLink.click('[data-type="member"]', { timeout: 5000 }).catch(() => {});
+    await pLink.waitForSelector('.gym-tile[aria-checked="true"]', { timeout: 5000 }).catch(() => {});
+    const picked = await pLink.evaluate(() => ({ hash: location.hash, id: (document.querySelector('.gym-tile[aria-checked="true"]') || { dataset: {} }).dataset.id || '' }));
+    const extra = (/(?:fbclid|igshid|utm_source)=\w+/.exec(to) || [''])[0];
+    if (opened.path !== '/' || opened.gym !== id || picked.id !== id || picked.hash !== '#/join/gym' || opened.search.indexOf('gym=' + id) < 0 || opened.search.indexOf(extra) < 0) wrongLinks.push(to + ' ' + JSON.stringify({ opened, picked }));
+    await cLink.close();
+  }
+  check('all six gym pages (/okc/) open the sign-up with that gym picked, with and without ?fbclid=abc, keeping it; so do ?gym= links with capitals, a slash, an encoded = or the gym after the #', wrongLinks.length === 0, wrongLinks.slice(0, 4).join(' | '));
+
   // (2) The signal goes just as the sign-up is sent. The first try is saved but its answer is lost, the second gets a page
   // that isn't an answer, and the third goes through: no failure shown meanwhile, the welcome, one row, one email.
   const cLost = await phone();

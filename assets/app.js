@@ -274,12 +274,49 @@
     })[0];
     return hit ? hit.id : '';
   }
-  /** The gym in this page's link (…/resolutions/?gym=okc: Kevin shares one link per gym); '' when there's none or it isn't a gym. */
+  /**
+   * Reads a gym out of a link however it arrives (12/27/2026): links shared on Facebook or Instagram, or
+   * retyped, come back with parameters added (fbclid, igshid, utm_…), "=" or "&" encoded, capitals, a
+   * slash on the end, a second "?", or the gym after the #. Returns { id, search, hash }: the gym ('' for
+   * none, or one that isn't a gym) and the address tidied to ?gym=<id> with everything else kept.
+   */
+  function readGymLink(search, hash, idOf) {
+    var id = '';
+    // (A part that isn't a gym's stays as it was, in its place.)
+    var gymOf = function (part) {
+      var text = part.replace(/\+/g, ' ');
+      try { text = decodeURIComponent(text); } catch (e) {}
+      var m = /^\/?(?:amp;)?gym=([^&#?]*)/i.exec(text);
+      return m ? idOf(m[1]) : '';
+    };
+    var tidy = function (text) {
+      return text.split(/[?&]/).filter(function (part) {
+        var gym = part && gymOf(part);
+        if (gym && !id) id = gym;
+        return part && !gym;
+      });
+    };
+    var rest = tidy(search || ''), after = hash || '';
+    if (!id && /gym/i.test(after)) {
+      var parts = tidy(after.replace(/^#/, ''));
+      if (id) {
+        var page = parts.length && parts[0].charAt(0) === '/' ? parts.shift() : '';
+        after = page || parts.length ? '#' + (page || '/') + (parts.length ? '?' + parts.join('&') : '') : '';
+      }
+    }
+    if (!id) return { id: '', search: search || '', hash: hash || '' };
+    if ((search || '').split(/[?&]/).indexOf('gym=' + id) >= 0 && (search || '').indexOf('?', 1) < 0) return { id: id, search: search, hash: after }; // (fine as it is)
+    return { id: id, search: '?' + ['gym=' + id].concat(rest).join('&'), hash: after };
+  }
+  // The address is tidied once, as the page opens, so everything after this reads a plain ?gym=<id>.
+  (function () {
+    var was = readGymLink(location.search, location.hash, gymIdOf);
+    if (!was.id || (was.search === location.search && was.hash === location.hash) || !window.history || !history.replaceState) return;
+    try { history.replaceState(history.state, '', location.pathname + was.search + was.hash); } catch (e) {}
+  })();
+  /** The gym in this page's link (…/resolutions/okc/, which opens ?gym=okc: Kevin shares one link per gym); '' when there's none or it isn't a gym. */
   function linkGym() {
-    try {
-      var m = /[?&]gym=([^&#]*)/.exec(location.search);
-      return m ? gymIdOf(decodeURIComponent(m[1].replace(/\+/g, ' '))) : '';
-    } catch (e) { return ''; }
+    return readGymLink(location.search, location.hash, gymIdOf).id;
   }
   // The link's gym is remembered on this phone (a later visit without it opens in the same colors).
   (function () { var id = linkGym(); if (id) store.set('res27.gym', id); })();

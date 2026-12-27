@@ -14,7 +14,7 @@
   <meta property="og:title" content="Koda Resolutions 2027">
   <meta property="og:description" content="Six weeks. Your goal, your nutrition plan and your own daily checklist, with the Koda community in your corner.">
   <meta property="og:type" content="website">
-  <meta property="og:url" content="https://koda-crossfit.github.io/resolutions/">
+  <!-- No og:url here: Facebook takes og:url as a shared link's real address, so a gym's ?gym= link could lose its gym (12/27/2026). Each gym's own page (okc/index.html and the rest) has its own. -->
   <!-- One picture for all six gyms' links (no gym's name or colors: link previews don't run the app). -->
   <meta property="og:image" content="https://koda-crossfit.github.io/resolutions/assets/og.png?v=6">
   <meta property="og:image:width" content="1200">
@@ -28,7 +28,7 @@
     (function () {
       try {
         var ids = /^(ironview|okc|native|norman|downtown|tulsa)$/, g = '';
-        var m = /[?&]gym=([a-z]+)(?:&|#|$)/i.exec(location.search);
+        var m = /[?&#;]gym(?:=|%3D)([a-z]+)/i.exec(location.search + location.hash);
         if (m && !localStorage.getItem('res27.token')) g = m[1].toLowerCase();
         if (!ids.test(g)) g = String(JSON.parse(localStorage.getItem('res27.gym') || '""'));
         if (ids.test(g)) document.documentElement.setAttribute('data-gym', g);

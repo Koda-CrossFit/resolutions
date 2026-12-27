@@ -7,7 +7,7 @@ checklist. Every day they open the app, watch a short video and tap Yes or No on
 Answers save as they tap, and a 3 AM email each day gives them the day and a link to log yesterday.
 
 - **Site:** https://koda-crossfit.github.io/resolutions/ (GitHub Pages from `main`; a push goes live in about a minute).
-  One link per gym (see [Six gyms](#six-gyms)).
+  One link per gym, like `/resolutions/okc/` (see [Six gyms](#six-gyms)).
 - **Backend:** `apps-script/Resolutions27.js`, deployed inside the hyrox Apps Script project
   (`Desktop\Claude\hyrox-simulation-signup\apps-script`), routed from its `Code.js` by `type: "res27"`.
   The daily email (1.8.0) needs two Google permissions the project didn't have before (calling the
@@ -239,14 +239,31 @@ gym's colors and picks the gym for the sign-up (the phone remembers it):
 
 | Gym | Link | Colors | Time zone |
 |---|---|---|---|
-| Koda Iron View | https://koda-crossfit.github.io/resolutions/ (or `?gym=ironview`) | navy + silver (the default) | Mountain |
-| Koda OKC | https://koda-crossfit.github.io/resolutions/?gym=okc | black + purple | Central |
-| Koda Native (Bethany) | https://koda-crossfit.github.io/resolutions/?gym=native | black + pink | Central |
-| Koda Norman | https://koda-crossfit.github.io/resolutions/?gym=norman | black + crimson | Central |
-| Koda Downtown (Austin) | https://koda-crossfit.github.io/resolutions/?gym=downtown | black + green | Central |
-| Koda Tulsa | https://koda-crossfit.github.io/resolutions/?gym=tulsa | teal + grey | Central |
+| Koda Iron View | https://koda-crossfit.github.io/resolutions/ironview/ (or the plain https://koda-crossfit.github.io/resolutions/) | navy + silver (the default) | Mountain |
+| Koda OKC | https://koda-crossfit.github.io/resolutions/okc/ | black + purple | Central |
+| Koda Native (Bethany) | https://koda-crossfit.github.io/resolutions/native/ | black + pink | Central |
+| Koda Norman | https://koda-crossfit.github.io/resolutions/norman/ | black + crimson | Central |
+| Koda Downtown (Austin) | https://koda-crossfit.github.io/resolutions/downtown/ | black + green | Central |
+| Koda Tulsa | https://koda-crossfit.github.io/resolutions/tulsa/ | teal + grey | Central |
 
 The plain link shows Iron View's colors and makes the person pick a gym (nothing is pre-picked).
+
+**Links that survive Facebook** (12/27/2026). The gym used to travel only in the link's `?gym=okc`, which
+a link wrapper or an in-app browser can drop or rewrite. (The page's own `og:url` tag also told Facebook that
+every gym's link was really the plain one, so it's gone.) Now:
+
+- **Share the path links in the table.** Each is a small page in a folder named for the gym
+  (`okc/index.html`) that opens the app with that gym picked and passes on anything else in the link
+  (`?beta=1`, `fbclid`, a `#/page`). The gym is in the path, so nothing added or dropped after it matters.
+  Type the gym in small letters: GitHub's folder names are exact, so `/OKC/` isn't found.
+- **The old `?gym=okc` links still work,** and more loosely: any letter case, a slash on the end, parameters
+  before or after, `&` or `=` encoded, or the gym after the `#` (`#gym=okc`). The app tidies the address to
+  `?gym=okc` as it opens (`readGymLink` in `assets/app.js`). Emails still use this form.
+- A gym page's title, description and picture are `index.html`'s, so link previews look the same. Change
+  them there and in all six (`tests/gym-links.test.js` fails until they match). A new gym needs its folder too.
+- Facebook keeps a preview it made before. To refresh one, put the link in its Sharing Debugger
+  (developers.facebook.com/tools/debug) and choose Scrape Again.
+
 Signed in, the app always uses the person's own gym. Colors are in two places that must match:
 `C.gyms` in `assets/content.js` and the `:root[data-gym]` rules in `assets/app.css` (the e2e checks
 they match and that every text color is readable). The gym list itself is also `RES27_GYMS` in the
