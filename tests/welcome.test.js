@@ -791,3 +791,52 @@ test('the welcome email ends with the home-screen steps, in both parts, with the
     assert.ok(!/Tip:/.test(m.htmlBody + m.body), 'the old tip is gone');
   }
 });
+
+/* ------------------------------------------------------------------ which address to add to their contacts (Kevin, 12/31/2026) ---- */
+
+const KEEP_A = 'To make sure you get the daily emails, add ';
+const KEEP_B = ' to your contacts. If this email landed in spam or Promotions, move it to your inbox.';
+
+/** A world whose emails go through `provider` from `from` (email_from, as Kevin types it). */
+function sending(provider, from) {
+  const w = world();
+  w.gas.state.properties.set('RES27_EMAIL_API_KEY', 'made-up-key');
+  assert.equal(w.post({ action: 'adminSetup', key: ADMIN, settings: { email_provider: provider, email_from: from } }).ok, true);
+  return w;
+}
+const mailFroms = (post, r) => [r.me.config.mailFrom, post({ action: 'config', token: '' }).config.mailFrom];
+
+test('with Resend or Brevo sending, the welcome email says which address to add to their contacts, between the button and the home-screen steps, and the app is told the address', () => {
+  const { gas, post } = sending('resend', 'Koda Resolutions <r@example.com>');
+  const r = joined(post, 'Ann');
+  const m = gas.state.delivered.filter((d) => [].concat(d.to).join() === 'ann@example.com')[0];
+  assert.ok(m.html.includes('Open the app</a></p><p style="margin:0">' + KEEP_A + '<b>r@example.com</b>' + KEEP_B + '</p>' +
+    '<div style="background:#F0F2F5;border-radius:12px;padding:14px 16px;margin:18px 0 0"><b>Put Resolutions on your home screen</b>'), m.html);
+  assert.ok(m.text.includes('\n\n' + KEEP_A + 'r@example.com' + KEEP_B + '\n\nPut Resolutions on your home screen\n'), m.text);
+  assert.equal(m.text.split(KEEP_A).length, 2, 'once');
+  assert.deepEqual(mailFroms(post, r), ['r@example.com', 'r@example.com']);
+  // A bare address in email_from, and Brevo.
+  const b = sending('brevo', 'r2@example.com');
+  const rb = joined(b.post, 'Bea', { gym: 'tulsa' });
+  const sent = JSON.parse(b.gas.state.fetches[0].payload);
+  assert.ok(sent.htmlContent.includes(KEEP_A + '<b>r2@example.com</b>' + KEEP_B) && sent.textContent.includes(KEEP_A + 'r2@example.com' + KEEP_B), sent.textContent);
+  assert.deepEqual(mailFroms(b.post, rb), ['r2@example.com', 'r2@example.com']);
+  // One held by the hourly limit and sent later by Kevin (welcome-resend) says it too.
+  used(gas, 150);
+  assert.equal(joined(post, 'Cal').emailed, false);
+  const later = send(post, list(post).people.map((p) => p.id));
+  assert.equal(later.sent, 1, JSON.stringify(later));
+  assert.ok(gas.state.delivered.filter((d) => [].concat(d.to).join() === 'cal@example.com').pop().text.includes(KEEP_A + 'r@example.com' + KEEP_B));
+});
+
+test('…and nothing about it when no provider sends the emails: Gmail (tests), off, or resend with no address to send from', () => {
+  for (const [provider, from] of [['mailapp', 'Koda Resolutions <r@example.com>'], ['off', 'Koda Resolutions <r@example.com>'], ['resend', ''], ['resend', 'Koda Resolutions'], ['', '']]) {
+    const { gas, post } = sending(provider, from);
+    const r = joined(post, 'Ann');
+    const m = mailTo(gas, 'ann@example.com')[0];
+    assert.ok(m, provider + ': by Gmail');
+    assert.ok(!/contacts|Promotions|daily emails/.test(m.htmlBody + m.body), provider + ' / ' + from + ': ' + m.body);
+    assert.ok(m.htmlBody.includes('Open the app</a></p><div style="background:#F0F2F5;border-radius:12px;padding:14px 16px;margin:18px 0 0"><b>Put Resolutions on your home screen</b>'), m.htmlBody);
+    assert.deepEqual(mailFroms(post, r), ['', ''], provider + ' / ' + from);
+  }
+});

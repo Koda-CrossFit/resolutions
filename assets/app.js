@@ -6,7 +6,7 @@
   var C = window.RES27_CONTENT;
   var PROD_API_URL = 'https://script.google.com/macros/s/AKfycbwWjHrhE6k3vVPDXD4qi3VLxZVAXMykAFIKocoUiq0BtXdv2XLy7Oo0GRfrP48fHytnyw/exec';
   var API_URL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '/api' : PROD_API_URL;
-  var APP_VERSION = '1.14.0';
+  var APP_VERSION = '1.14.1';
 
   /* ============================================================ small helpers */
 
@@ -707,7 +707,7 @@
   var DEFAULT_CONFIG = {
     programName: 'Koda Resolutions 2027', startDate: '2027-01-11', endDate: '2027-02-21', lengthDays: 42, registrationOpen: true,
     remotePrice: 99, venmo: '@kevin-schuetz-5', venmoUrl: 'https://venmo.com/u/kevin-schuetz-5', zelle: 'kodaironview@gmail.com', cardUrl: '',
-    coaches: ['Kevin', 'Riley', 'Jamie', 'Maggie'], contactEmail: 'kodaironview@gmail.com', siteUrl: '', cookbookUrl: '',
+    coaches: ['Kevin', 'Riley', 'Jamie', 'Maggie'], contactEmail: 'kodaironview@gmail.com', siteUrl: '', cookbookUrl: '', mailFrom: '',
     sizes: { tee: ['S', 'M', 'L', 'XL', '2XL'], tank: ['XS', 'S', 'M', 'L', 'XL', '2XL'], crop: ['S', 'M', 'L', 'XL', '2XL'], teeOnly: ['XS', 'S', 'M', 'L', 'XL', '2XL'] }, sleepChoices: [7, 7.5, 8, 8.5, 9], finisherChoices: [1, 2, 3], mobilityChoices: [2, 3], skillChoices: [1, 2],
     beta: null,
   };
@@ -2746,6 +2746,19 @@
     return reply && reply.answersDiffer === true ? '<div class="note not-kept" style="margin-bottom:14px">' + icon('info', 'ico-sm') + ' Your first try was already saved, so the changes you made after it weren’t kept. Check your shirt and other answers on your Profile. If something there is wrong and you can’t change it, email <a href="mailto:' + esc(g.contactEmail) + '">' + esc(g.contactEmail) + '</a>.</div>' : '';
   }
 
+  /**
+   * Which address to add to their contacts so the daily emails arrive (Kevin, 12/31/2026: "can we add
+   * those suggested lines when anyone signs up?"). The address is the server's (config.mailFrom, with
+   * this sign-up's answer): none from a server before 1.19.1, or when no provider sends the emails, and
+   * then there's no note. The spam line only when a welcome email went out. On a 320-wide phone the
+   * address is too long for a line, so it may break after the @ (not in the middle of ".com").
+   */
+  function mailTip(me, emailed) {
+    var from = String(((me && me.config) || S.config || {}).mailFrom || '');
+    return from ? '<div class="note mail-tip" style="margin-bottom:12px"><b>Daily emails:</b> to make sure you get them, add <b style="overflow-wrap:anywhere">' + esc(from).replace('@', '@<wbr>') + '</b> to your contacts.' +
+      (emailed ? ' If the welcome email went to spam or Promotions, move it to your inbox.' : '') + '</div>' : '';
+  }
+
   function welcomeSheet(me, emailed, reply) {
     var p = me.person, prog = me.program;
     S.me = S.me || me;
@@ -2785,6 +2798,7 @@
     }
     return '<div class="grab"></div><div class="center" style="margin-bottom:8px"><span class="avatar avatar-lg" style="margin:0 auto 12px">' + icon('check', 'ico-lg') + '</span></div>' +
       '<h2 class="center">You\u2019re in, ' + esc(p.first) + '!</h2><p class="muted center" style="margin:0 0 18px">' + esc(when) + ' ' + (emailed ? 'We sent a welcome email to ' + esc(p.email) + '. Don’t see it? Check your spam folder.' : 'Bookmark this page so you can find it again.') + '</p>' + notKept(reply, g) + pay + addOnsSent(reply, g) +
+      mailTip(me, emailed) +
       '<div class="note" style="margin-bottom:16px"><b>Tip:</b> add this app to your home screen so it\u2019s one tap away. Sign in once there and it remembers you.</div>' +
       '<button class="btn btn-primary btn-block" data-act="close-sheet">Let\u2019s go</button>';
   }

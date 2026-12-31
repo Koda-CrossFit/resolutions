@@ -109,7 +109,7 @@
  * everywhere") bumps Token Version, which ends every older token.
  */
 
-var RES27_VERSION = '1.19.0 (2026-12-27)';
+var RES27_VERSION = '1.19.1 (2026-12-31)';
 var RES27_TZ = 'America/Denver';
 var RES27_SHEET_PROP = 'RES27_SHEET_ID';
 var RES27_SECRET_PROP = 'RES27_SECRET';
@@ -1632,6 +1632,9 @@ function res27PublicConfig_(cfg) {
     contactEmail: iv.contactEmail,
     siteUrl: String(cfg.site_url || ''),
     cookbookUrl: String(cfg.cookbook_url || ''),
+    // (12/31/2026) The address the daily emails come from ('' when no provider sends them), for the
+    // after-sign-up screen's "add it to your contacts".
+    mailFrom: res27MailFrom_(cfg),
     shirtChangesUntil: res27ParseDateKey_(cfg.shirt_changes_until) || '',
     sizes: RES27_SIZES,
     sleepChoices: RES27_SLEEP_CHOICES,
@@ -6030,11 +6033,13 @@ function res27SendWelcome_(cfg, p, opts) {
       'Hi ' + p.first + ', you are in the beta test of the Resolutions app, ' + res27DayText_(beta.start) + ' to ' + res27DayText_(betaEnd) + '. Open the app: ' + betaLink + addOnText, RES27_MAIL_RESERVE, gym.contactEmail, res27FromName_(gym));
   } else if (wanted) {
     var steps = res27HomeScreen_(site);
+    // (12/31/2026) Which address to add to their contacts, between the button and the home-screen steps.
+    var keep = res27KeepLine_(cfg);
     var body = '<p style="margin:0 0 14px">Hi ' + res27Html_(p.first) + ', you’re signed up! Day 1 is <b>' + startText + '</b>.</p>' + payHtml + shipHtml + addOnHtml +
       '<p style="margin:0 0 14px">Every day you’ll open the app, watch a short video, and check off your own daily list. Your checklist is already built from your answers, and you can change it any time on the Profile tab.</p>' +
-      (site ? '<p style="margin:0 0 18px">' + res27MailButton_(gym, site, 'Open the app') + '</p>' : '') + steps.html;
+      (site ? '<p style="margin:0 0 18px">' + res27MailButton_(gym, site, 'Open the app') + '</p>' : '') + keep.html + steps.html;
     sent = res27Mail_(cfg, p.email, 'You’re in: ' + String(cfg.program_name || 'Koda Resolutions 2027'), res27EmailFrame_(cfg, 'Welcome to the challenge', body, gym),
-      'Hi ' + p.first + ', you are signed up! Day 1 is ' + startText + '.' + shipText + ' Open the app: ' + site + addOnText + '\n\n' + steps.text, RES27_MAIL_RESERVE, gym.contactEmail, res27FromName_(gym));
+      'Hi ' + p.first + ', you are signed up! Day 1 is ' + startText + '.' + shipText + ' Open the app: ' + site + addOnText + (keep.text ? '\n\n' + keep.text : '') + '\n\n' + steps.text, RES27_MAIL_RESERVE, gym.contactEmail, res27FromName_(gym));
   }
   res27MarkWelcome_(p.id, sent ? 'Sent' : wanted ? RES27_WELCOME_NOT_SENT : 'Off');
   if (notify) {
@@ -6254,6 +6259,30 @@ function res27Sender_(cfg) {
   if (!email) return null;
   var name = m ? res27CleanText_(m[1], 60) : '';
   return { name: name || 'Koda Resolutions', email: email };
+}
+
+/**
+ * The address the daily emails come from, for "add it to your contacts" (Kevin, 12/31/2026: "can we
+ * add those suggested lines when anyone signs up?") in the welcome email and on the app's
+ * after-sign-up screen: email_from's, when resend or brevo sends them. '' otherwise: with mailapp
+ * (tests only) they'd come from the script owner's own Gmail, which is nobody's to add or to see.
+ */
+function res27MailFrom_(cfg) {
+  var provider = res27Provider_(cfg);
+  var sender = provider === 'resend' || provider === 'brevo' ? res27Sender_(cfg) : null;
+  return sender ? sender.email : '';
+}
+
+/**
+ * The welcome email's line about it, { html, text }, or blanks when there's no such address. "This
+ * email" is the welcome email itself: found in spam or Promotions, it's the one to move.
+ */
+function res27KeepLine_(cfg) {
+  var from = res27MailFrom_(cfg);
+  if (!from) return { html: '', text: '' };
+  var a = 'To make sure you get the daily emails, add ';
+  var b = ' to your contacts. If this email landed in spam or Promotions, move it to your inbox.';
+  return { html: '<p style="margin:0">' + a + '<b>' + res27Html_(from) + '</b>' + b + '</p>', text: a + from + b };
 }
 
 /** Why emails can't go out through email_provider right now, in words for the Log ('' when they can). */

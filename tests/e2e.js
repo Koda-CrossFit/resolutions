@@ -7334,6 +7334,56 @@ const stayLocal = (route) => {
   await api({ action: 'adminSetup', key: ADMINKEY, settings: { registration_close: '' } });
   await get('/dev/gym?gym=okc&col=' + encodeURIComponent('Contact Email') + '&value=');
   }
+
+  // ---------------------------------------------------------------- 12/31/2026: which address to add to their contacts
+  {
+  await get('/dev/time?set=' + encodeURIComponent('2027-01-05T10:00:00-07:00'));
+  // A sign-up on a phone, from a draft with every answer in it: what the welcome sheet says.
+  const joinOnPhone = async (first, email, file) => {
+    const c = await phone();
+    const p = watch(await c.newPage());
+    await p.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=okc#/'));
+    await p.waitForSelector('[data-type="member"]');
+    await p.evaluate(([f, e]) => localStorage.setItem('res27.draft', JSON.stringify({
+      gym: 'okc', memberType: 'member', first: f, last: 'Inbox', phone: '(303) 555-0123', email: e, shirt: 'tee', size: 'M', goal: 'health', plan: 'recommended', sleepHours: 7,
+      track: { nutrition: true, workout: true, sleep: true, protein: false, hydration: false, finishers: false, skill: false, mobility: false, recovery: false, other: false }, other: [''], coaches: [],
+    })), [first, email]);
+    await p.goto(BASE + '/?gym=okc&restored=' + first + '#/join/review');
+    await p.waitForSelector('[data-field="password"]');
+    await p.fill('[data-field="password"]', 'koda2027');
+    await p.click('[data-act="next"]');
+    await p.waitForSelector('#sheet', { timeout: 20000 });
+    await wait(300);
+    const out = await p.evaluate(() => {
+      const tip = document.querySelector('#sheet .mail-tip'), sheet = document.getElementById('sheet');
+      const box = tip ? tip.getBoundingClientRect() : null;
+      return { text: sheet.textContent, tip: tip ? tip.textContent : '', inside: !box || (box.left >= 0 && box.right <= window.innerWidth + 0.5 && tip.scrollWidth <= tip.clientWidth + 1), sideways: document.documentElement.scrollWidth > window.innerWidth + 1,
+        before: !!tip && !!tip.nextElementSibling && /Tip:/.test(tip.nextElementSibling.textContent) };
+    });
+    if (file) await p.screenshot({ path: path.join(OUT, file) });
+    await c.close();
+    return out;
+  };
+  const plain = await joinOnPhone('Gia', 'gia.inbox@example.com');
+  check('the fake Gmail sends the emails (the dev world as it starts): the welcome sheet names no address to add',
+    /We sent a welcome email to gia\.inbox@example\.com\./.test(plain.text) && plain.tip === '' && !/contacts/.test(plain.text), JSON.stringify(plain).slice(0, 400));
+  const resendOn = await get('/dev/resend?on=1');
+  const tipped = await joinOnPhone('Hal', 'hal.inbox@example.com', 'welcome-mail-tip.png');
+  const halMail = (await get('/dev/emails')).filter((m) => m.to === 'hal.inbox@example.com' || [].concat(m.to).join() === 'hal.inbox@example.com').pop() || {};
+  check('with a provider sending them, the welcome sheet says which address to add to their contacts and what to do about spam, above the home-screen tip, inside a phone’s width; the welcome email says the same',
+    resendOn.ok === true && tipped.tip === 'Daily emails: to make sure you get them, add resolutions@example.com to your contacts. If the welcome email went to spam or Promotions, move it to your inbox.' &&
+    tipped.before && tipped.inside && !tipped.sideways && /We sent a welcome email to hal\.inbox@example\.com\. Don’t see it\? Check your spam folder\./.test(tipped.text) &&
+    /To make sure you get the daily emails, add <b>resolutions@example\.com<\/b> to your contacts\. If this email landed in spam or Promotions, move it to your inbox\./.test(halMail.htmlBody || ''),
+    JSON.stringify({ resendOn, tipped, mail: String(halMail.htmlBody || '').slice(-700) }).slice(0, 1400));
+  // No welcome email went (here: welcome_email is off): the address still, without the line about finding that email in spam.
+  const welcomeOff = (await api({ action: 'adminSetup', key: ADMINKEY, settings: { welcome_email: false } })).ok;
+  const bare = await joinOnPhone('Ida', 'ida.inbox@example.com');
+  check('…and when no welcome email went, the sheet still names the address, with no line about that email',
+    welcomeOff && bare.tip === 'Daily emails: to make sure you get them, add resolutions@example.com to your contacts.' && /Bookmark this page/.test(bare.text) && !/We sent a welcome email/.test(bare.text) && bare.inside && !bare.sideways,
+    JSON.stringify(bare).slice(0, 500));
+  await api({ action: 'adminSetup', key: ADMINKEY, settings: { welcome_email: true } });
+  await get('/dev/resend?off=1');
+  }
   await browser.close();
 
   check('no page errors', errors.length === 0, errors.slice(0, 5).join(' | '));

@@ -883,6 +883,26 @@ email to everyone again (a deliberate second copy, so it has new Idempotency-Key
 always refused (that morning's run sends it); an earlier day's goes only to the people waiting on
 its list, or with `--force` to everyone.
 
+### Which address to add to their contacts
+
+Kevin, 12/31/2026: "should we tell people to add certain addresses to their email to make sure to get the
+daily emails?", then "can we add those suggested lines when anyone signs up?" (1.19.1, app 1.14.1).
+
+- **The welcome email** says, between the "Open the app" button and the home-screen steps: "To make sure
+  you get the daily emails, add **resolutions@…** to your contacts. If this email landed in spam or
+  Promotions, move it to your inbox." In both parts, and in one sent again with `welcome-resend`.
+- **The after-sign-up screen** has a note above the home-screen tip: "**Daily emails:** to make sure you
+  get them, add **resolutions@…** to your contacts. If the welcome email went to spam or Promotions, move
+  it to your inbox." The second sentence only when a welcome email went out.
+- **The address** is `email_from`'s, whatever is typed there, and only while `email_provider` is `resend`
+  or `brevo` (`res27MailFrom_`): every gym's emails come from that one address. With `mailapp` or `off`
+  the emails would come from the script owner's own Gmail, so neither place says anything. The app gets
+  it as `mailFrom` in the public config; a server before 1.19.1 sends none, and the page then shows no
+  note. Change `email_from` and both places follow within a minute.
+- **Nothing tells the people who signed up before 12/31/2026:** their welcome email didn't have the line,
+  and the note is only on the screen right after a sign-up. Not in the daily emails, the FAQs or the Profile.
+- **The beta's welcome email** doesn't have it (no beta is open).
+
 ### Koda Cookbook
 
 **Koda Cookbook** is its own page (`#/cookbook`; its own sidebar item since 11/12/2026; on phones a
@@ -1216,8 +1236,8 @@ a Yes on another day stays, a locked day shows the plain row.
 
 ```
 node dev/server.js            # http://localhost:8790, real backend on an in-memory fake sheet
-node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up + phone numbers + T-Shirts only + shirt styles + walkthrough + finisher, skill work and mobility days + six weeks of workouts and skill sessions + gym links + email typos + repeat sign-ups + remote shirts + plan changes + sign-ups closing + the 1.13.0 page tests (378)
-node tests/e2e.js             # browser walkthrough (484 checks) + screenshots (needs the dev server;
+node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up + phone numbers + T-Shirts only + shirt styles + walkthrough + finisher, skill work and mobility days + six weeks of workouts and skill sessions + gym links + email typos + repeat sign-ups + remote shirts + plan changes + sign-ups closing + the 1.13.0 page tests + which address to add to their contacts (381)
+node tests/e2e.js             # browser walkthrough (487 checks) + screenshots (needs the dev server;
                               #   E2E_BASE=http://localhost:<port> for another port)
 node tests/endbeta-cli.js     # live.js end-beta / purge-tests / beta against the dev server (resets it; 45 checks)
 node tests/email-cli.js       # live.js gyms / gym-set / email-* / addons-* / welcome-resend / questions-resend commands against the dev server (105 checks)
@@ -1269,6 +1289,13 @@ the sheet up to the new code (new columns, setting descriptions, one-time fixes 
 11/10 change of bonus tasks from 4 points to 1). Check the backend version with
 `…/exec?action=res27Health`; `setup` checks it too, and stops if the live backend isn't 1.19 yet
 (an `update-deployment` that pointed at the wrong version), before anything changes.
+
+**1.19.1 (which address to add to their contacts, 12/31/2026; app 1.14.1) deploy order:** suites green;
+`dev/install-backend.js`, diff, push, version, deploy; check that the version says **1.19.1**; push the front
+end. No `setup`: there are no new settings, columns or tabs. Either order works and either half can go back
+alone: the 1.14.0 page ignores `mailFrom`, and the 1.14.1 page shows no note until the backend sends one.
+**Rolling it back:** the page, `git checkout 6826fc7 -- index.html assets`, commit, push; the backend, point
+the deployment back at the 1.19.0 version (@94) and push its file (`git show 6826fc7:apps-script/Resolutions27.js`).
 
 **1.19.0 (remote people's shirts, sign-ups closing by themselves and the rest of 12/27/2026; app 1.14.0) deploy
 order:** suites green on `release-1.19` (its own folder, `koda-resolutions-2027-build`); in the main folder,
