@@ -3,7 +3,7 @@
 /**
  * dev/live.js's six-gym and daily-email commands (gyms, set-gym, email-preview, email-send,
  * email-triggers), its add-on commands (addons-load, addons, addons-resend, addons-test: 1.10.0),
- * welcome-resend (1.12.0), questions-resend (12/27/2026)
+ * welcome-resend (1.12.0), questions-resend (12/27/2026), a gym's spouse and late pay links (1.20.0)
  * and the dev server's /dev/run-daily and /dev/email-off, run for real against the
  * LOCAL dev server (never the live backend; every live.js run is preloaded with local-only-guard.js).
  *   node dev/server.js   (port 8790), then:   node tests/email-cli.js   (it resets that server)
@@ -351,6 +351,69 @@ const join = (email, gym, extra) => api(Object.assign({ action: 'register', gym,
   r = cli(['gym-set', 'downtown', 'Pay Link', '--clear']);
   check('gym-set: clearing the Pay Link a Member Price relies on warns', r.code === 0 && /Warning: Downtown still has a Member Price, but now no Pay Link or Member Billing/.test(r.out), r.out);
   fs.rmSync(dir, { recursive: true, force: true });
+
+  // Spouse and late pay links (1.20.0, Kevin 1/2/2027), at Norman: Central time.
+  const PP = 'https://dev-norman.pushpress.com/landing/';
+  const clock = (await get('/dev/time')).now;
+  // What gyms prints for Norman after its two usual lines, and everything it prints for the rest.
+  const norman = () => {
+    const out = cli(['gyms']).out;
+    const own = (/ {2}Norman \(norman\)[^\n]*\n[^\n]*\n((?: {6}[^\n]*\n)*)/.exec(out) || ['', '(no Norman)'])[1];
+    return { own, rest: out.replace(/ {2}Norman \(norman\)[^\n]*\n(?: {6}[^\n]*\n)*/, '') };
+  };
+  cli(['gym-set', 'norman', 'Pay Link', PP + 'resolutions-2027']);
+  const plain = norman();
+  r = cli(['gym-set', 'norman', 'Spouse Pay Link', PP + 'spouse']);
+  check('gym-set Spouse Pay Link at a gym with no Spouse Discount: stored, and the warning says it’s never used',
+    r.code === 0 && r.out.includes('norman · Spouse Pay Link: (blank) → ' + PP + 'spouse\n') && /\nWarning: Spouse Pay Link is set, but Norman has no Spouse Discount, so nobody owes the spouse price and it’s never used\.\n/.test(r.out), r.out);
+  const unused = norman().own;
+  check('…gyms prints no extra line for a gym with only a Pay Link, and with the spouse link its full-price link and that same sentence',
+    plain.own === '' && unused === '      PushPress: full price → ' + PP + 'resolutions-2027\n      ! Spouse Pay Link is set, but Norman has no Spouse Discount, so nobody owes the spouse price and it’s never used.\n', plain.own + unused);
+  r = cli(['gym-set', 'norman', 'Spouse Discount', '50%']);
+  const pair = norman();
+  check('…with a Spouse Discount there’s no warning, and gyms prints the one pair of links; every other gym prints as it did',
+    r.code === 0 && !/Warning/.test(r.out) && pair.own === '      PushPress: full price → ' + PP + 'resolutions-2027 · spouse price → ' + PP + 'spouse\n' && pair.rest === plain.rest, r.out + pair.own);
+  for (const column of ['Spouse Pay Link', 'Late Pay Link', 'Late Spouse Pay Link']) {
+    r = cli(['gym-set', 'norman', column, 'https://example.com/pay']);
+    check('gym-set ' + column + ' refuses a link that isn’t a PushPress one (exit 1)', r.code === 1 && r.out.includes('"error": "' + column + ' needs the gym’s PushPress checkout link: https:// and a pushpress.com address') && /Nothing was changed\./.test(r.out) && /"code": "value"/.test(r.out), r.out);
+  }
+  r = cli(['gym-set', 'norman', 'Late Pay From', 'January-ish']);
+  check('gym-set Late Pay From refuses what isn’t a date (exit 1)', r.code === 1 && /Late Pay From needs a date, like 2027-01-11\. Nothing was changed\./.test(r.out) && /"code": "value"/.test(r.out), r.out);
+  check('…and none of those four changed anything', norman().own === pair.own, norman().own);
+  r = cli(['gym-set', 'norman', 'Late Pay Link', 'https://www.google.com/url?q=' + encodeURIComponent(PP + 'late') + '&sa=D']);
+  const half = norman().own;
+  check('gym-set Late Pay Link stores the link inside a Google redirect; with no Late Pay From yet it warns, and gyms says so under the one pair',
+    r.code === 0 && r.out.includes('norman · Late Pay Link: (blank) → ' + PP + 'late\n') && /That was a Google redirect link/.test(r.out) && /\nWarning: Late Pay Link is set, but Norman has no working Late Pay From, so it’s never used\.\n/.test(r.out) &&
+    half === pair.own + '      ! Late Pay Link is set, but Norman has no working Late Pay From, so it’s never used.\n', r.out + half);
+  r = cli(['gym-set', 'norman', 'Late Pay From', '1/11/2027']);
+  check('gym-set Late Pay From takes 1/11/2027, stores 2027-01-11, and the warning is gone', r.code === 0 && /norman · Late Pay From: \(blank\) → 2027-01-11\n/.test(r.out) && !/Warning/.test(r.out), r.out);
+  const before = 'PushPress before 2027-01-11 (the gym’s own date)';
+  const from = 'PushPress from 2027-01-11 (the gym’s own date)';
+  const early = 'full price → ' + PP + 'resolutions-2027 · spouse price → ' + PP + 'spouse\n';
+  const late = 'full price → ' + PP + 'late · spouse price → NO LINK (Norman sends them one)\n';
+  await at('2027-01-10T23:55:00-06:00');
+  const eve = norman().own;
+  check('gyms with a late setup, five minutes before the day at the gym: both pairs, the first in use, NO LINK for late spouses, and no issue',
+    eve === '      ' + before + ', IN USE TODAY: ' + early + '      ' + from + ': ' + late, eve);
+  await at('2027-01-11T00:05:00-06:00');
+  const day = norman().own;
+  const todays = (await api({ action: 'config' })).config.gyms.find((g) => g.id === 'norman');
+  check('…and five minutes into it there (still January 10 in Colorado): the second pair is in use, and the app has those links',
+    day === '      ' + before + ': ' + early + '      ' + from + ', IN USE TODAY: ' + late && todays.payLink === PP + 'late' && todays.paySpouseLink === '', day + JSON.stringify(todays));
+  r = cli(['gym-set', 'norman', 'Late Spouse Pay Link', PP + 'late']);
+  const same = norman().own;
+  check('gym-set Late Spouse Pay Link with the full-price page’s link warns, and gyms shows the link with that issue',
+    r.code === 0 && /\nWarning: Late Spouse Pay Link is the same link as Late Pay Link, so a spouse would be sent to the full-price page\.\n/.test(r.out) &&
+    same.endsWith('spouse price → ' + PP + 'late\n      ! Late Spouse Pay Link is the same link as Late Pay Link, so a spouse would be sent to the full-price page.\n'), r.out + same);
+  r = cli(['gym-set', 'norman', 'Late Spouse Pay Link', PP + 'spouse']);
+  check('…and the spouse page’s own link in both spouse cells is fine', r.code === 0 && !/Warning/.test(r.out) && norman().own.endsWith('full price → ' + PP + 'late · spouse price → ' + PP + 'spouse\n'), r.out);
+  await get('/dev/gym?gym=norman&col=' + encodeURIComponent('Pay Link') + '&value=' + encodeURIComponent('http://dev-norman.pushpress.com/x'));
+  const broken = norman().own;
+  check('gyms with a Pay Link typed wrong over them: its usual line first, then the issue, and no links',
+    /^ {6}! Its Pay Link isn’t a clean https:\/\/ pushpress\.com link[^\n]*\n {6}! Norman has no working Pay Link, so people there don’t pay in PushPress and these aren’t used: Spouse Pay Link, Late Pay Link, Late Spouse Pay Link, Late Pay From\.\n$/.test(broken), broken);
+  for (const column of ['Spouse Pay Link', 'Late Pay Link', 'Late Spouse Pay Link', 'Late Pay From', 'Spouse Discount', 'Pay Link']) r = cli(['gym-set', 'norman', column, '--clear']);
+  check('gym-set --clear blanks them all: no extra lines left', r.code === 0 && norman().own === '', norman().own);
+  await at(clock);
 
   // Welcome emails that didn't go (1.12.0): past the hourly limit, or failed.
   const cell = (email, col, value) => get('/dev/cell?email=' + encodeURIComponent(email) + '&col=' + encodeURIComponent(col) + '&value=' + encodeURIComponent(value));

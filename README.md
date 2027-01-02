@@ -23,7 +23,7 @@ Columns are found by their header, so they can be moved. Don't rename headers.
 | Tab | What it holds | Who edits it |
 |---|---|---|
 | Participants | One row per person: their **Phone** (1.18.0: see [Phone numbers](#phone-numbers)), their **Gym**, how a remote person gets their shirt (**Shirt Delivery**, **Shipping Address**: see [Remote people's shirts](#remote-peoples-shirts)), what they owe (**Payment**, **Paid**, **Price**, **Spouse**: see [Member price and spouse discount](#member-price-and-spouse-discount)), the **Add-ons** they asked for (1.10.0), intake answers in readable columns, points, days logged, whether the welcome email went out, **Daily Email** (On/Off: it's on only when blank, On, Yes, Y, TRUE or 1, so anything else typed there, like "Off (asked 1/20)", stops it) | Kevin edits **Paid**, **Coach**, **Team**, **Status**, **Type**, **Gym** (before Day 1; `live.js set-gym` after), **Daily Email**, **Notes**. Change Gym or Type with `set-gym` / `set-type`: they re-price what's owed, a hand edit doesn't (most show on the summary's `priceCheck`). **Add-ons** is the app's: it rewrites it from the Add-on Requests tab. Sort and filter it freely |
-| Gyms | One row per gym: name, city, address, time zone, **contact email** (its owner's: see [Gym owners](#gym-owners)), coaches, their **assistant coaches** (1.16.0: see [Head coaches and their assistants](#head-coaches-and-their-assistants)) and coach emails, Venmo / Zelle / card link, remote price, **member price**, **member billing** system and **spouse discount** (1.9.0), **Pay Link**, **Pay Note** and **One Team** (1.10.0: see [Pay links](#pay-links-pushpress) and [One-team gyms](#one-team-gyms)), **T-Shirt Only** (1.13.0: see [T-Shirts only](#t-shirts-only)), **Spouse Card URL** (1.11.0: see [Card checkout](#card-checkout-iron-views-zen-planner-event)) | Kevin and each gym's owner (or `live.js gym-set`) |
+| Gyms | One row per gym: name, city, address, time zone, **contact email** (its owner's: see [Gym owners](#gym-owners)), coaches, their **assistant coaches** (1.16.0: see [Head coaches and their assistants](#head-coaches-and-their-assistants)) and coach emails, Venmo / Zelle / card link, remote price, **member price**, **member billing** system and **spouse discount** (1.9.0), **Pay Link**, **Pay Note** and **One Team** (1.10.0: see [Pay links](#pay-links-pushpress) and [One-team gyms](#one-team-gyms)), **Spouse Pay Link**, **Late Pay Link**, **Late Spouse Pay Link** and **Late Pay From** (1.20.0: see [Pay links](#pay-links-pushpress)), **T-Shirt Only** (1.13.0: see [T-Shirts only](#t-shirts-only)), **Spouse Card URL** (1.11.0: see [Card checkout](#card-checkout-iron-views-zen-planner-event)) | Kevin and each gym's owner (or `live.js gym-set`) |
 | Add-ons | Each gym's optional extras (1.10.0): Gym (an id, or All), Key, the name, price, who it's for, a Link (a link add-on) or none (a request add-on, or with the Price "Included" one that's only shown: 1.11.0), button, summary, details, **Notify Email** (who gets the requests; the gym's owner gets a copy), Show. See [Add-ons](#add-ons) | Nobody by hand: `live.js addons-load` replaces the whole tab from `content/private/addons-2027.json`, so hand edits are lost at the next load |
 | Add-on Requests | One row per request (1.10.0): when, who, their gym and type, the add-on and its price, where it was emailed (**Sent To**) and whether it went (**Emailed**) | The app. Kevin or the gym fills **Billed** (`Cancelled` cancels it: they can then ask again) and **Notes** |
 | App Data (hidden tab) | Each person's checklist setup and check-in history, keyed by ID, stamped with that ID | Nobody. If it's ever sorted on one column only, the app refuses to read the mismatched rows (and logs it) rather than mixing people up: undo the sort |
@@ -468,14 +468,18 @@ Changing one while the other still has the old link comes back with a warning.
 ### Pay links (PushPress)
 
 Since 1.10.0 (Kevin, 12/8/2026: each gym's own PushPress link is how people there pay the $99).
-Two columns on a gym's row of the Gyms tab:
+Two columns on a gym's row of the Gyms tab, and since 1.20.0 four more, all blank unless a gym needs them:
 
 | Gyms column | What it does |
 |---|---|
 | `Pay Link` | The gym's PushPress checkout link for the challenge (a plan or an event). Only a clean `https://` link on a `pushpress.com` address counts. Anything else typed there is ignored (the gym pays the old ways) and flagged: `live.js gyms` says so, and the summary's `gyms` entry has `payLink: "invalid"` |
 | `Pay Note` | Up to 100 characters in small print under every PushPress button (Downtown: "PushPress adds 8.25% sales tax ($107.17 total)."). With a note the buttons say "Pay in PushPress" instead of "Pay $99 in PushPress" |
+| `Spouse Pay Link` (1.20.0) | The gym's PushPress page for the spouse or family price ($49.50). Used only at a gym with a `Spouse Discount`. Checked the way Pay Link is, as the next two are |
+| `Late Pay Link` (1.20.0) | The full-price page for late sign-ups, when the gym makes a new one. It takes over from Pay Link on the Late Pay From day |
+| `Late Spouse Pay Link` (1.20.0) | The spouse page from that day on. Blank: the gym sends spouses a link from then on. If the gym's one spouse page keeps working, put its link here as well |
+| `Late Pay From` (1.20.0) | The first day of the late links, like `2027-01-11` |
 
-Set them before the gym's Member Price:
+Set the first two before the gym's Member Price:
 
 ```
 node dev/live.js gym-set downtown "Pay Link" https://<the gym>.pushpress.com/landing/...
@@ -488,14 +492,70 @@ A link copied out of Gmail or a Google Doc is a Google redirect (`https://www.go
 gym-set stores the link inside it and says so (an old search result's `url=` too, and a link
 wrapped two or three times), and refuses anything that isn't a clean link: https only, no spaces
 or quote marks, apostrophes included, since the app drops those (`Card URL` and `Spouse Card URL` go
-through the same check).
+through the same check). The three link columns from 1.20.0 go through Pay Link's check.
+
+**Who gets which link** (1.20.0, Kevin 1/2/2027: Norman's owner made a PushPress page for the spouse
+price and a late sign-up page that opens January 11). A PushPress page charges one fixed amount, so the
+link goes by what they owe:
+
+| They owe | Before Late Pay From | From Late Pay From on |
+|---|---|---|
+| The gym's full price for their type (Member Price or Remote Price) | `Pay Link` | `Late Pay Link` |
+| The spouse price | `Spouse Pay Link` | `Late Spouse Pay Link` |
+| Any other amount (a Price typed by hand) | no link | no link |
+
+- **No link, or a blank cell:** there's no button, and they're told "Norman will send you a PushPress
+  link for $49.50." A spouse never gets a full-price link, or the early spouse link once the late links
+  are on.
+- **The switch** happens by itself at the start of the Late Pay From day, in the gym's own time zone
+  (midnight Central at Norman). `preview_today`, a beta and a walkthrough account don't move it. It needs
+  a Pay Link, a Late Pay Link and a Late Pay From; without all three, nothing changes that day.
+- **Pay Link stays filled** after the switch: it's what makes the gym a PushPress gym.
+- **The app** only ever gets today's links. Someone who opened the page before that day and signs up or
+  signs in after it gets the late link.
+- **The welcome email** keeps the link it was sent with. So before the switch, when that person's link
+  will be a different one (or none) after it, one line goes under the button: "This button works through
+  Sunday, January 10. After that, pay from your Profile in the app." With no late link for what they owe
+  (a spouse at Norman) it ends "After that, Norman will send you a PushPress link." It isn't there at a gym
+  with no late links, for someone whose link stays the same, or from the Late Pay From day on. From Day 1
+  the pay button is on the Profile only: Today's pay card is there before Day 1.
+- **One link per price, not per type.** A gym using these links needs the same Member Price and Remote
+  Price; otherwise its members and remote people are sent to the same page for different amounts.
+- **On the Late Pay From day,** run `node dev/live.js summary`. At a gym with no Late Spouse Pay Link,
+  everyone on `payLinkUnpaid` at the spouse price needs a link from the gym, and so does each spouse who
+  signs up after that. Unpaid people who signed up before 1.20.0 have a welcome email with the first link
+  and no end date: point them to Payment on their Profile.
+
+```
+node dev/live.js gym-set norman "Spouse Pay Link" "https://yourgym.pushpress.com/landing/events/<spouse page>"
+node dev/live.js gym-set norman "Late Pay Link" "https://yourgym.pushpress.com/landing/events/<late page>"
+node dev/live.js gym-set norman "Late Pay From" 2027-01-11
+node dev/live.js gyms        # who gets which link, and which ones are in use today
+```
+
+`gym-set` stores the cell and then warns about anything that doesn't work together yet, so the Late Pay
+Link command says it's never used until Late Pay From is in. The same sentences are in `gyms` (lines
+starting `!`) and in the summary (`payLinks.issues` on the gym's entry): a link that isn't a clean PushPress
+one, a date that isn't a date or is in the wrong year (one long before the challenge is never used, as
+with `registration_close`), half a late setup, a spouse link at a gym with no Spouse Discount, a
+spouse link that's the same as a full-price one, or any of the four at a gym with no Pay Link. `gyms`
+prints these under a gym with any of the four filled:
+
+```
+PushPress before 2027-01-11 (the gym’s own date), IN USE TODAY: full price → https://… · spouse price → https://…
+PushPress from 2027-01-11 (the gym’s own date): full price → https://… · spouse price → NO LINK (Norman sends them one)
+```
+
+With no late links it's one line, `PushPress: full price → … · spouse price → …`. The spouse price shows
+only at a gym with a Spouse Discount. Open each link it prints once to check the price on the page: the app
+can't see what a PushPress page charges.
 
 At a gym with a Pay Link, PushPress is the only way to pay, for members (the gym's Member Price)
 and remote people (its Remote Price) alike: no Venmo, Zelle or card there. Participants gets
 `Payment` = `PushPress`, `Price` = what they owe, `Paid` blank. The app takes no money: the welcome
 screen, the welcome email, Today (before Day 1) and Profile have a "Pay $99 in PushPress" button
 that opens the gym's PushPress, and "Already paid in PushPress? You're all set." The button only
-shows when what they owe is the gym's price for their type; otherwise (a spouse discount) they're
+shows when the gym has a link for what they owe (the table above); otherwise they're
 told "Downtown will send you a PushPress link for $49.50". A sign-up from a page loaded before
 1.10.0 (it offered Venmo, Zelle or a card there) is asked to reload; a page from 1.10.0 on reloads
 the gym itself when its Pay Link came or went while it was open, and shows the price step again.
@@ -1236,11 +1296,11 @@ a Yes on another day stays, a locked day shows the plain row.
 
 ```
 node dev/server.js            # http://localhost:8790, real backend on an in-memory fake sheet
-node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up + phone numbers + T-Shirts only + shirt styles + walkthrough + finisher, skill work and mobility days + six weeks of workouts and skill sessions + gym links + email typos + repeat sign-ups + remote shirts + plan changes + sign-ups closing + the 1.13.0 page tests + which address to add to their contacts (381)
-node tests/e2e.js             # browser walkthrough (487 checks) + screenshots (needs the dev server;
+node --test "tests/*.test.js" # backend, gyms, member price, pay links, add-ons, start date, daily email, lookups + cookbook + junk sign-up + phone numbers + T-Shirts only + shirt styles + walkthrough + finisher, skill work and mobility days + six weeks of workouts and skill sessions + gym links + email typos + repeat sign-ups + remote shirts + plan changes + sign-ups closing + the 1.13.0 page tests + which address to add to their contacts + the page's pay links (397)
+node tests/e2e.js             # browser walkthrough (499 checks) + screenshots (needs the dev server;
                               #   E2E_BASE=http://localhost:<port> for another port)
 node tests/endbeta-cli.js     # live.js end-beta / purge-tests / beta against the dev server (resets it; 45 checks)
-node tests/email-cli.js       # live.js gyms / gym-set / email-* / addons-* / welcome-resend / questions-resend commands against the dev server (105 checks)
+node tests/email-cli.js       # live.js gyms / gym-set / email-* / addons-* / welcome-resend / questions-resend commands against the dev server (121 checks)
 ```
 
 The two CLI scripts take `BASE=http://localhost:<port>` for a dev server on another port.
@@ -1287,8 +1347,40 @@ clasp update-deployment AKfycbwWjHrhE6k3vVPDXD4qi3VLxZVAXMykAFIKocoUiq0BtXdv2XLy
 Then, from this folder, run `node dev/live.js setup` **before** pushing the front end: it brings
 the sheet up to the new code (new columns, setting descriptions, one-time fixes such as the
 11/10 change of bonus tasks from 4 points to 1). Check the backend version with
-`…/exec?action=res27Health`; `setup` checks it too, and stops if the live backend isn't 1.19 yet
+`…/exec?action=res27Health`; `setup` checks it too, and stops if the live backend isn't 1.20 yet
 (an `update-deployment` that pointed at the wrong version), before anything changes.
+
+**1.20.0 (spouse and late pay links, 1/2/2027; app 1.15.0) deploy order:** the backend, then `setup`, then
+the page, then the gym's links.
+
+1. All the suites green (see [Running it locally](#running-it-locally)).
+2. `node dev/install-backend.js`; `clasp pull` into a scratch copy and diff it against the folder (every
+   other Koda page shares this project); `clasp push`, version, deployment. Check that the version says **1.20.0**.
+3. `node dev/live.js setup`, once, at a quiet time: it adds the four columns, and nobody can sign up or save
+   while it runs (it takes the script lock).
+4. Look at the Gyms tab: Spouse Pay Link, Late Pay Link, Late Spouse Pay Link and Late Pay From sit right
+   after Pay Note, blank, and each gym's prices are still under their own headers. Then run
+   `node dev/live.js summary`: a sign-up that read the Gyms tab in the very moment the columns went in can
+   be saved as owing nothing (the prices sit to the right of the new columns). For anyone on `priceCheck`
+   with "the row says nothing owed" who signed up while `setup` ran: if they're a spouse, type the spouse's
+   name in Spouse on their row first (it wasn't saved, so ask them), then `set-gym <email> <their gym>`
+   puts the price back. Tell them what they owe: their welcome email had no payment line.
+5. Commit and push the page. With the four cells still blank it shows exactly what 1.14.1 did.
+6. The gym's links and date with `gym-set` (see [Pay links](#pay-links-pushpress)), then
+   `node dev/live.js gyms`: the links under that gym, the right line marked IN USE TODAY, and no `!` line.
+
+A 1.14.1 page still open works with the new backend: once it reloads or refreshes it gets today's
+full-price link, the late one included, and it tells spouses the gym will send theirs (though a spouse's
+welcome email has the button; reloading the page shows it there too). One opened before the late day and
+used to sign up or sign in on or after it can show the first link until it refreshes.
+
+**Rolling it back:** the page first, `git checkout 39c34a8 -- index.html assets`, commit, push. Then the
+backend, if it has to go too: point the deployment back at the previous version (@95, 1.19.1) and push its
+file (`git show 39c34a8:apps-script/Resolutions27.js`). The four columns can stay on the sheet, filled or not:
+the older backend ignores them. Pay Link must stay filled, or people at that gym are offered the old ways to pay.
+On the older backend everyone at the gym who owes the full price gets the first link (Pay Link) again, whatever the
+date, and spouses are told the gym will send one. So once the gym's first page has stopped taking
+sign-ups, put the late link in Pay Link itself.
 
 **1.19.1 (which address to add to their contacts, 12/31/2026; app 1.14.1) deploy order:** suites green;
 `dev/install-backend.js`, diff, push, version, deploy; check that the version says **1.19.1**; push the front

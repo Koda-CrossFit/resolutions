@@ -501,6 +501,26 @@ test('the email it sends is the one they’d have had, from their row as it is n
   assert.match(direct.Cal.htmlBody, /Kev St\. John/);
 });
 
+test('a welcome held before a gym’s late date and sent after it carries the late link (1.20.0)', () => {
+  const { gas, post } = world();
+  const late = 'https://koda-downtown.pushpress.com/landing/plans/res27-late';
+  gymSet(post, 'downtown', 'Pay Link', DOWNTOWN_PAY);
+  gymSet(post, 'downtown', 'Member Price', 99);
+  gymSet(post, 'downtown', 'Late Pay Link', late);
+  gymSet(post, 'downtown', 'Late Pay From', '2027-01-11');
+  const person = { gym: 'downtown', payment: 'pushpress', price: 99 };
+  assert.equal(joined(post, 'Ann', person).emailed, true);
+  used(gas, 150);
+  assert.equal(joined(post, 'Bea', person).emailed, false);
+  const before = mailTo(gas, 'ann@example.com')[0].htmlBody;
+  assert.ok(before.includes('href="' + DOWNTOWN_PAY + '"') && /This button works through Sunday, January 10\./.test(before));
+  gas.setNow('2027-01-11T08:00:00-06:00');
+  assert.equal(send(post, list(post).people.map((p) => p.id)).sent, 1);
+  const after = mailTo(gas, 'bea@example.com')[0].htmlBody;
+  assert.ok(after.includes('href="' + late + '"') && !after.includes('href="' + DOWNTOWN_PAY + '"'));
+  assert.ok(!after.includes('This button works through'));
+});
+
 test('nobody is asked to pay for something that’s paid, settled or changed since: the payment box is left out', () => {
   const { gas, post } = world();
   gymSet(post, 'ironview', 'Member Billing', 'Zen Planner');

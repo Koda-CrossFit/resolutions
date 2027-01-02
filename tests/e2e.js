@@ -2975,6 +2975,169 @@ const stayLocal = (route) => {
   await p26.unroute('**/api', eleven);
   await c26.close();
 
+  // (9) Spouse and late pay links (1.15.0, Kevin 1/2/2027: Norman's owner made PushPress pages for the
+  // spouse price and for late sign-ups): Norman with a
+  // Spouse Discount, a PushPress page for the spouse price, and a late $99 page from January 11, its own
+  // date (Central: 11 PM on January 10 here). No late spouse page: from then on the gym sends spouses a link.
+  const NORMAN_LINK = 'https://dev-norman.pushpress.com/landing/resolutions-2027';
+  const NORMAN_SPOUSE = 'https://dev-norman.pushpress.com/landing/resolutions-2027-spouse';
+  const NORMAN_LATE = 'https://dev-norman.pushpress.com/landing/resolutions-2027-late';
+  const NORMAN_CELLS = [['Spouse Discount', '50%'], ['Spouse Pay Link', NORMAN_SPOUSE], ['Late Pay Link', NORMAN_LATE], ['Late Pay From', '2027-01-11']];
+  const JAN10 = '2027-01-10T22:50:00-07:00'; // (11:50 PM in Norman)
+  const JAN11 = '2027-01-10T23:05:00-07:00'; // (12:05 AM on the 11th in Norman, still the 10th on a phone in Denver)
+  const normanCells = [];
+  for (const [col, value] of NORMAN_CELLS) normanCells.push((await gymCell('norman', col, value)).ok);
+  check('dev world: Norman’s Spouse Discount, Spouse Pay Link, Late Pay Link and Late Pay From are in', normanCells.join() === 'true,true,true,true', normanCells.join());
+  /** A phone whose clock says `iso`, so its day is the server's. */
+  const phoneAt = async (iso) => {
+    const ctx = await phone();
+    const p = watch(await ctx.newPage());
+    await p.clock.setFixedTime(new Date(iso));
+    return { ctx, p };
+  };
+  /** A sign-up at Norman up to Review, as a spouse or not; what its price step said. */
+  const normanToReview = async (p, type, first, email, spouseOf) => {
+    await p.goto(BASE + '/dev/blank?to=' + encodeURIComponent('?gym=norman#/'));
+    await p.waitForSelector('[data-type="' + type + '"]');
+    await p.click('[data-type="' + type + '"]');
+    await gymStep(p, 'norman');
+    await p.waitForSelector('.pushpress-box');
+    if (spouseOf) {
+      await p.click('[data-act="spouse"][data-on="1"]');
+      await p.fill('[data-field="spouseName"]', spouseOf);
+    }
+    const said = await p.evaluate(() => ({ options: Array.from(document.querySelectorAll('.spouse-list .o-title')).map((t) => t.textContent), box: document.querySelector('.pushpress-box').textContent, links: document.querySelectorAll('.flow-body a[href]').length }));
+    await p.click('[data-act="next"]');
+    await joinDetails(p, first, email);
+    await p.waitForSelector('.review-sec');
+    return said;
+  };
+  /** Create my account, then the welcome sheet's PushPress step. */
+  const normanWelcome = async (p) => {
+    await p.click('[data-act="next"]');
+    await p.waitForSelector('#sheet', { timeout: 15000 });
+    return p.evaluate(() => {
+      const s = document.querySelector('#sheet .pushpress-step'), links = Array.from(s.querySelectorAll('a[data-pushpress]'));
+      return { text: s.textContent, hrefs: links.map((a) => a.getAttribute('href')).join(), label: links.map((a) => a.textContent).join() };
+    });
+  };
+  /** The PushPress card where `sel` is (Today's or the Profile's): its words and its button. */
+  const ppCard = async (p, sel) => {
+    await p.waitForSelector(sel);
+    return p.evaluate((q) => { const c = document.querySelector(q), links = Array.from(c.querySelectorAll('a[data-pushpress]')); return { text: c.textContent, hrefs: links.map((a) => a.getAttribute('href')).join(), label: links.map((a) => a.textContent).join() }; }, sel);
+  };
+  /** Someone signed in at that time (a phone of its own): Today's card and the Profile's. */
+  const cardsAt = async (iso, email) => {
+    await get('/dev/time?set=' + encodeURIComponent(iso));
+    const { ctx, p } = await phoneAt(iso);
+    await p.goto(asUrl(email, '#/today'));
+    const today = await ppCard(p, '.pushpress-card');
+    await p.evaluate(() => { location.hash = '#/profile'; });
+    const profile = await ppCard(p, '.pushpress-pay');
+    await ctx.close();
+    return { today, profile };
+  };
+  const OPENS = ' in PushPress (opens in a new tab)';
+  const SENDS = 'Norman will send you a PushPress link for $49.50.';
+  const noLink = (c) => c.hrefs === '' && c.text.indexOf(SENDS) >= 0 && !/pay your/.test(c.text);
+
+  const sp1 = await phoneAt('2026-12-20T10:00:00-07:00');
+  const spStep = await normanToReview(sp1.p, 'member', 'Skye', 'skye.spouse@example.com', 'Sam Paylink');
+  check('Norman with a spouse link: the price step offers the spouse price, and says the button comes with the account; no link out of the sign-up',
+    spStep.options.join('|') === 'Regular price · $99|Spouse or family discount · $49.50' && /Koda Norman takes the \$49\.50 in its PushPress\. You’ll get the button as soon as you create your account\./.test(spStep.box) && spStep.links === 0, JSON.stringify(spStep));
+  const spWelcome = await normanWelcome(sp1.p);
+  const skye = await row('skye.spouse@example.com');
+  check('a spouse’s welcome: "Pay $49.50 in PushPress" opens the spouse link, never the full-price one; Price 49.5 on the sheet',
+    /One more step: pay your \$49\.50 in Koda Norman’s PushPress\./.test(spWelcome.text) && spWelcome.hrefs === NORMAN_SPOUSE && spWelcome.label === 'Pay $49.50' + OPENS && Number(skye.Price) === 49.5 && skye.Payment === 'PushPress', JSON.stringify({ spWelcome, price: skye.Price, payment: skye.Payment }));
+  await wait(600); // (the sheet slides up)
+  await sp1.p.screenshot({ path: path.join(OUT, 'paylink-11-spouse-welcome.png') });
+  await sp1.p.click('[data-act="close-sheet"]');
+  const spToday = await ppCard(sp1.p, '.pushpress-card');
+  await sp1.p.click('.tabbar a[href="#/profile"]');
+  const spProfile = await ppCard(sp1.p, '.pushpress-pay');
+  check('…and so do Today (before Day 1) and the Profile',
+    [spToday, spProfile].every((c) => c.hrefs === NORMAN_SPOUSE && c.label === 'Pay $49.50' + OPENS && /pay your \$49\.50 in Koda Norman’s PushPress\./.test(c.text)), JSON.stringify({ spToday, spProfile }));
+  await sp1.ctx.close();
+
+  const sp2 = await phoneAt('2026-12-20T10:00:00-07:00');
+  await normanToReview(sp2.p, 'remote', 'Fulton', 'fulton.full@example.com', '');
+  const fullWelcome = await normanWelcome(sp2.p);
+  const fullEarly = await cardsAt('2026-12-20T10:00:00-07:00', 'fulton.full@example.com');
+  check('full price there: "Pay $99 in PushPress" opens the first link on the welcome, Today and the Profile',
+    /pay your \$99 in Koda Norman’s PushPress\./.test(fullWelcome.text) && [fullWelcome, fullEarly.today, fullEarly.profile].every((c) => c.hrefs === NORMAN_LINK && c.label === 'Pay $99' + OPENS), JSON.stringify({ fullWelcome, fullEarly }));
+  await sp2.ctx.close();
+
+  // No Spouse Pay Link (as every gym was before): the gym sends them one, said in all the places.
+  await gymCell('norman', 'Spouse Pay Link', '');
+  const sp3 = await phoneAt('2026-12-20T10:00:00-07:00');
+  const bareStep = await normanToReview(sp3.p, 'member', 'Nola', 'nola.spouse@example.com', 'Sam Paylink');
+  const bareWelcome = await normanWelcome(sp3.p);
+  await sp3.ctx.close();
+  const bareCards = await cardsAt('2026-12-20T10:00:00-07:00', 'skye.spouse@example.com');
+  check('with no Spouse Pay Link, a spouse reads "Norman will send you a PushPress link for $49.50." on the welcome, Today and the Profile, with no button; the price step says so too',
+    /Norman will send you a PushPress link for it once you create your account\./.test(bareStep.box) && [bareWelcome, bareCards.today, bareCards.profile].every(noLink), JSON.stringify({ box: bareStep.box, bareWelcome, bareCards }));
+  await gymCell('norman', 'Spouse Pay Link', NORMAN_SPOUSE);
+
+  // The night before, then just past Norman's midnight.
+  const lateBefore = { full: await cardsAt(JAN10, 'fulton.full@example.com'), spouse: await cardsAt(JAN10, 'skye.spouse@example.com') };
+  check('at 11:50 PM on January 10 in Norman both links are still the first ones',
+    [lateBefore.full.today, lateBefore.full.profile].every((c) => c.hrefs === NORMAN_LINK) && [lateBefore.spouse.today, lateBefore.spouse.profile].every((c) => c.hrefs === NORMAN_SPOUSE), JSON.stringify(lateBefore));
+  const lateAfter = { full: await cardsAt(JAN11, 'fulton.full@example.com'), spouse: await cardsAt(JAN11, 'skye.spouse@example.com') };
+  check('from Norman’s own midnight (the phone still says January 10): "Pay $99 in PushPress" opens the late link; a spouse has no button and Norman sends them a link',
+    [lateAfter.full.today, lateAfter.full.profile].every((c) => c.hrefs === NORMAN_LATE && c.label === 'Pay $99' + OPENS) && [lateAfter.spouse.today, lateAfter.spouse.profile].every(noLink), JSON.stringify(lateAfter));
+
+  // Pages opened before that midnight and finished after it: the reply's own config counts, not the page's.
+  /** Opens a page at 11:50 PM in Norman, does `before`, lets its midnight pass, then `after`. */
+  const acrossMidnight = async (before, after) => {
+    await get('/dev/time?set=' + encodeURIComponent(JAN10));
+    const { ctx, p } = await phoneAt(JAN10);
+    await before(p);
+    const had = await p.evaluate(() => JSON.parse(localStorage.getItem('res27.config')).gyms.filter((g) => g.id === 'norman')[0].payLink);
+    await get('/dev/time?set=' + encodeURIComponent(JAN11));
+    await p.clock.setFixedTime(new Date(JAN11));
+    const out = await after(p);
+    await ctx.close();
+    return { had, out };
+  };
+  const lateFull = await acrossMidnight((p) => normanToReview(p, 'member', 'Lana', 'lana.late@example.com', ''), async (p) => {
+    const sheet = await normanWelcome(p);
+    await wait(600); // (the sheet slides up)
+    await p.screenshot({ path: path.join(OUT, 'paylink-12-late-welcome.png') });
+    await p.click('[data-act="close-sheet"]');
+    return { sheet, today: await ppCard(p, '.pushpress-card') };
+  });
+  check('a sign-up page opened before the late date and finished after it: the welcome’s button opens the late link, and Today’s after it',
+    lateFull.had === NORMAN_LINK && lateFull.out.sheet.hrefs === NORMAN_LATE && lateFull.out.sheet.label === 'Pay $99' + OPENS && lateFull.out.today.hrefs === NORMAN_LATE, JSON.stringify(lateFull));
+  const lateSpouse = await acrossMidnight((p) => normanToReview(p, 'member', 'Lars', 'lars.late@example.com', 'Lana Paylink'), normanWelcome);
+  check('…and a spouse’s has no button: never the early spouse link', lateSpouse.had === NORMAN_LINK && noLink(lateSpouse.out), JSON.stringify(lateSpouse));
+  const openForm = (hash, form) => async (p) => {
+    await p.goto(BASE + '/dev/blank?to=' + encodeURIComponent(hash));
+    await p.waitForSelector('form[data-form="' + form + '"]');
+    await p.waitForFunction(() => !!localStorage.getItem('res27.config'));
+  };
+  const lateSignIn = await acrossMidnight(openForm('#/signin', 'signin'), async (p) => {
+    await p.fill('input[name="email"]', 'fulton.full@example.com');
+    await p.fill('input[name="password"]', 'koda2027');
+    await p.click('form[data-form="signin"] button[type="submit"]');
+    return ppCard(p, '.pushpress-card');
+  });
+  check('a sign-in page opened before the late date and used after it: Today has the late link', lateSignIn.had === NORMAN_LINK && lateSignIn.out.hrefs === NORMAN_LATE, JSON.stringify(lateSignIn));
+  const lateReset = await acrossMidnight(openForm('#/forgot', 'forgot'), async (p) => {
+    await p.fill('input[name="email"]', 'fulton.full@example.com');
+    await p.click('form[data-form="forgot"] button[type="submit"]');
+    await p.waitForSelector('input[name="code"]');
+    const mail = (await get('/dev/emails')).filter((m) => [].concat(m.to).join() === 'fulton.full@example.com' && /\b\d{6}\b/.test(m.body || '')).pop() || {};
+    await settled(p);
+    await p.fill('input[name="code"]', (/\b\d{6}\b/.exec(mail.body || '') || [''])[0]);
+    await p.fill('input[name="password"]', 'koda2027');
+    await p.click('form[data-form="forgot"] button[type="submit"]');
+    return ppCard(p, '.pushpress-card');
+  });
+  check('…and so does a password reset', lateReset.had === NORMAN_LINK && lateReset.out.hrefs === NORMAN_LATE, JSON.stringify(lateReset));
+  // (Norman and the clock back as they were, for what follows.)
+  for (const [col] of NORMAN_CELLS) await gymCell('norman', col, '');
+  await get('/dev/time?set=' + encodeURIComponent('2026-12-20T10:00:00-07:00'));
+
   // ---------------------------------------------------------------- no web links in names (1.7.1, 12/10/2026)
   // The welcome email goes to whatever address is typed, with the name typed: so a name with a web
   // link, an email address or a phone number in it is stopped where it's typed, as on the server.

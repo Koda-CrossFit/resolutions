@@ -93,6 +93,14 @@
  * no answer gets a card on Today. The address is on the sheet, in that person's own app and in their own
  * welcome email: never in the summary, the Log or an email to anyone else.
  *
+ * Spouse and late pay links (1.20.0, Kevin 1/2/2027: Norman's owner made PushPress pages for the spouse
+ * price and for late sign-ups): a PushPress page charges one fixed amount, and a gym may make a new one
+ * for late sign-ups. So a gym with a Pay Link can have three more on the Gyms tab: Spouse Pay Link (the
+ * spouse price), and Late Pay Link and Late Spouse Pay Link, used from Late Pay From on, the gym's own
+ * date. The app and the welcome email give each person the link for what they owe that day
+ * (res27PayLinkFor_). When there isn't one, they're told the gym will send it, as before. Cells that
+ * don't work together are in the summary and gym-set's warning (res27PayLinkIssues_).
+ *
  * Data lives in its own spreadsheet, "Koda Resolutions 2027" (id in the script property
  * RES27_SHEET_ID), made by the adminSetup request. Columns are found by header name.
  *
@@ -109,7 +117,7 @@
  * everywhere") bumps Token Version, which ends every older token.
  */
 
-var RES27_VERSION = '1.19.1 (2026-12-31)';
+var RES27_VERSION = '1.20.0 (2027-01-02)';
 var RES27_TZ = 'America/Denver';
 var RES27_SHEET_PROP = 'RES27_SHEET_ID';
 var RES27_SECRET_PROP = 'RES27_SECRET';
@@ -351,6 +359,10 @@ var RES27_TABS = {
   // clean PushPress link is ignored (the gym pays as before) and the summary says "invalid". Pay
   // Note: one short line shown under every PushPress button (Downtown's sales tax). One Team: TRUE
   // makes everyone at the gym one team, "Team <short name>" (a typed Team still wins).
+  // Spouse Pay Link (1.20.0, Kevin 1/2/2027): the gym's PushPress page for the spouse price; blank:
+  // those spouses are told the gym will send them a link. Late Pay Link and Late Spouse Pay Link take
+  // over from Late Pay From on (a day, like 2027-01-11, by the gym's own clock). That's plain text and
+  // not in dates below, which would make it a date with a time. All four need the Pay Link.
   // T-Shirt Only (1.13.0, Kevin 12/11/2026: "koda tulsa would not like to offer a tank top option-
   // just a shirt"): TRUE takes both tanks off that gym's sign-up and Profile.
   // Assistant Coaches (1.16.0, Kevin 12/15/2026: "list the head coach and the assistants underneath"):
@@ -359,11 +371,11 @@ var RES27_TABS = {
   gyms: {
     name: 'Gyms',
     headers: ['Gym', 'Name', 'City', 'Address', 'Time Zone', 'Contact Email', 'Coaches', 'Assistant Coaches', 'Coach Emails', 'One Team', 'T-Shirt Only', 'Venmo', 'Zelle', 'Card URL', 'Spouse Card URL',
-      'Pay Link', 'Pay Note', 'Remote Price', 'Member Price', 'Member Billing', 'Spouse Discount', 'Notes'],
-    after: { 'Assistant Coaches': 'Coaches', 'One Team': 'Coach Emails', 'Spouse Card URL': 'Card URL', 'Pay Link': 'Spouse Card URL', 'Pay Note': 'Pay Link', 'Member Price': 'Remote Price', 'Member Billing': 'Member Price', 'Spouse Discount': 'Member Billing' },
+      'Pay Link', 'Pay Note', 'Spouse Pay Link', 'Late Pay Link', 'Late Spouse Pay Link', 'Late Pay From', 'Remote Price', 'Member Price', 'Member Billing', 'Spouse Discount', 'Notes'],
+    after: { 'Assistant Coaches': 'Coaches', 'One Team': 'Coach Emails', 'Spouse Card URL': 'Card URL', 'Pay Link': 'Spouse Card URL', 'Pay Note': 'Pay Link', 'Spouse Pay Link': 'Pay Note', 'Late Pay Link': 'Spouse Pay Link', 'Late Spouse Pay Link': 'Late Pay Link', 'Late Pay From': 'Late Spouse Pay Link', 'Member Price': 'Remote Price', 'Member Billing': 'Member Price', 'Spouse Discount': 'Member Billing' },
     dates: [],
     numbers: ['Remote Price', 'Member Price'],
-    widths: { 'Gym': 90, 'Name': 150, 'City': 140, 'Address': 280, 'Time Zone': 140, 'Contact Email': 210, 'Coaches': 220, 'Assistant Coaches': 260, 'Coach Emails': 320, 'One Team': 90, 'T-Shirt Only': 110, 'Venmo': 150, 'Zelle': 190, 'Card URL': 240, 'Spouse Card URL': 240, 'Pay Link': 260, 'Pay Note': 260, 'Member Billing': 140, 'Spouse Discount': 120, 'Notes': 240 },
+    widths: { 'Gym': 90, 'Name': 150, 'City': 140, 'Address': 280, 'Time Zone': 140, 'Contact Email': 210, 'Coaches': 220, 'Assistant Coaches': 260, 'Coach Emails': 320, 'One Team': 90, 'T-Shirt Only': 110, 'Venmo': 150, 'Zelle': 190, 'Card URL': 240, 'Spouse Card URL': 240, 'Pay Link': 260, 'Pay Note': 260, 'Spouse Pay Link': 260, 'Late Pay Link': 260, 'Late Spouse Pay Link': 260, 'Late Pay From': 120, 'Member Billing': 140, 'Spouse Discount': 120, 'Notes': 240 },
     hidden: [],
   },
   // Add-ons (1.10.0, Kevin 12/8/2026): each gym's optional extras, one row each, in the order the
@@ -1333,15 +1345,114 @@ function res27CardPick_(gym, price) {
 }
 
 /**
- * The gym's Pay Link for someone of `type` who owes `price` (1.10.0 design review): only when that's
- * the gym's own price for the type (Member Price, Remote Price), since the PushPress plan charges
- * its own fixed amount, as res27CardUrlFor_ does for a card checkout. Anyone else (a spouse's
- * $49.50) hears the gym will send them a PushPress link for what they owe. '' when there's none.
+ * A gym's Late Pay From as it's used (1.20.0): { day: 'yyyy-mm-dd' or '', problem: what's wrong with it,
+ * '' when nothing is }. "1/11/2026" typed for January 2027 would put the late links on at once, before
+ * their page takes sign-ups: a day more than RES27_CLOSE_EARLIEST before Day 1 is taken for that and
+ * isn't used, as with registration_close (res27CloseDate_). One after the challenge is kept, and named.
  */
-function res27PayLinkFor_(gym, type, price) {
+function res27LateFrom_(typed, cfg) {
+  if (!String(typed || '').trim()) return { day: '', problem: '' };
+  var day = res27ParseDateKey_(typed);
+  if (!day) return { day: '', problem: 'Late Pay From isn’t a date, so the late links never start: write it like 2027-01-11.' };
+  var dates = res27ProgramDates_(cfg, null);
+  if (res27DiffDays_(day, dates.start) > RES27_CLOSE_EARLIEST) {
+    return { day: '', problem: 'Late Pay From says ' + day + ', long before the challenge starts, so the late links never start: check the year.' };
+  }
+  if (day > res27AddDays_(dates.start, dates.length - 1)) {
+    return { day: day, problem: 'Late Pay From says ' + day + ', after the challenge ends, so the late links never start in time: check the date.' };
+  }
+  return { day: day, problem: '' };
+}
+
+/**
+ * Whether a gym's late links are the ones in use today (1.20.0): it has a Pay Link, a Late Pay Link and
+ * a Late Pay From, and it's that day or later by the gym's own clock (never Mountain time, the phone's
+ * date or preview_today: PushPress opens and closes its pages on the real day).
+ */
+function res27PayLate_(gym) {
+  return !!(gym.payLink && gym.payLateLink && gym.payLateFrom) && res27GymNow_(gym).date >= gym.payLateFrom;
+}
+
+/**
+ * A gym's PushPress links before (late false) or from (late true) its Late Pay From (1.20.0):
+ * { full, spouse }, each '' when there's none. No spouse link at a gym with no Spouse Discount. Late,
+ * never the early spouse link: its page may have stopped taking sign-ups.
+ */
+function res27PayLinks_(gym, late) {
+  if (!gym.payLink) return { full: '', spouse: '' };
+  return {
+    full: late ? gym.payLateLink : gym.payLink,
+    spouse: gym.spouseDiscount > 0 ? (late ? gym.payLateSpouseLink : gym.paySpouseLink) : '',
+  };
+}
+
+/**
+ * The gym's PushPress link for someone of `type` who owes `price` (1.10.0 design review), by the
+ * amount, since a PushPress page charges its own fixed one, as res27CardUrlFor_ does for a card
+ * checkout: the full link for the gym's own price for the type (Member Price, Remote Price), the
+ * spouse link (1.20.0) for its spouse price. Anyone else (a Price Kevin typed, a spouse with no spouse
+ * link) hears the gym will send them a PushPress link for what they owe: ''. late: true or false for
+ * the links from or before the gym's Late Pay From; today's when not given.
+ */
+function res27PayLinkFor_(gym, type, price, late) {
   var due = res27Price_(price);
-  var full = type === 'Remote' ? gym.remotePrice : type === 'Member' ? gym.memberPrice : 0;
-  return gym.payLink && due && due === full ? gym.payLink : '';
+  if (!due || !gym.payLink) return '';
+  var links = res27PayLinks_(gym, late === undefined ? res27PayLate_(gym) : late);
+  // The full price first: with no Spouse Discount the two prices are the same.
+  if (due === res27PriceFor_(gym, type, false)) return links.full;
+  return gym.spouseDiscount > 0 && due === res27PriceFor_(gym, type, true) ? links.spouse : '';
+}
+
+/**
+ * What's wrong with a gym's spouse and late pay cells (1.20.0), a sentence each, for the summary and
+ * gym-set's warning. [] when there's nothing wrong, or all four are blank. A late period with no Late
+ * Spouse Pay Link isn't a problem: Norman's late page tells spouses to ask the gym.
+ */
+function res27PayLinkIssues_(gym) {
+  var typed = gym.payCells;
+  var filled = Object.keys(typed).filter(function (h) {
+    return typed[h];
+  });
+  var links = { 'Spouse Pay Link': gym.paySpouseLink, 'Late Pay Link': gym.payLateLink, 'Late Spouse Pay Link': gym.payLateSpouseLink };
+  var spouseLinks = ['Spouse Pay Link', 'Late Spouse Pay Link'].filter(function (h) {
+    return links[h];
+  });
+  var out = [];
+  if (!filled.length) return out;
+  if (!gym.payLink) out.push(gym.short + ' has no working Pay Link, so people there don’t pay in PushPress and these aren’t used: ' + filled.join(', ') + '.');
+  Object.keys(links).forEach(function (h) {
+    if (typed[h] && !links[h]) out.push(h + ' isn’t a clean PushPress link, so it isn’t used.');
+  });
+  var lateFrom = res27LateFrom_(typed['Late Pay From'], res27Settings_());
+  if (lateFrom.problem) out.push(lateFrom.problem);
+  if (gym.payLateFrom && !gym.payLateLink) out.push('Late Pay From is set, but ' + gym.short + ' has no working Late Pay Link, so nothing changes that day.');
+  if (gym.payLateLink && !gym.payLateFrom) out.push('Late Pay Link is set, but ' + gym.short + ' has no working Late Pay From, so it’s never used.');
+  if (gym.payLateSpouseLink && !(gym.payLateLink && gym.payLateFrom)) out.push('Late Spouse Pay Link is never used until ' + gym.short + ' has both a Late Pay Link and a Late Pay From.');
+  if (!gym.spouseDiscount) {
+    spouseLinks.forEach(function (h) {
+      out.push(h + ' is set, but ' + gym.short + ' has no Spouse Discount, so nobody owes the spouse price and it’s never used.');
+    });
+  }
+  spouseLinks.forEach(function (h) {
+    var same = [['Pay Link', gym.payLink], ['Late Pay Link', gym.payLateLink]].filter(function (full) {
+      return full[1] === links[h];
+    }).map(function (full) {
+      return full[0];
+    });
+    if (same.length) out.push(h + ' is the same link as ' + same.join(' and ') + ', so a spouse would be sent to the full-price page.');
+  });
+  return out;
+}
+
+/** A gym's PushPress links for the summary (1.20.0), or null when its spouse and late cells are all blank. */
+function res27PayLinksSummary_(gym) {
+  var any = Object.keys(gym.payCells).some(function (h) {
+    return gym.payCells[h];
+  });
+  return any ? {
+    full: gym.payLink, spouse: gym.paySpouseLink, lateFull: gym.payLateLink, lateSpouse: gym.payLateSpouseLink, lateFrom: gym.payLateFrom,
+    late: res27PayLate_(gym), issues: res27PayLinkIssues_(gym),
+  } : null;
 }
 
 /** Whether a Payment cell says PushPress (any case). */
@@ -1394,6 +1505,10 @@ function res27GymSeed_(g, cfg) {
     'Spouse Card URL': '',
     'Pay Link': '',
     'Pay Note': '',
+    'Spouse Pay Link': '',
+    'Late Pay Link': '',
+    'Late Spouse Pay Link': '',
+    'Late Pay From': '',
     'Remote Price': from('remote_price'),
     // Typed in by each gym (Iron View's with node dev/live.js gym-set, 12/5/2026).
     'Member Price': '',
@@ -1418,6 +1533,8 @@ function res27GymRows_() {
         var o = {};
         RES27_TABS.gyms.headers.forEach(function (h) {
           var v = r[h];
+          // (1.20.0) Late Pay From pasted in as a real date is that day; a date in any other cell is blank.
+          if (h === 'Late Pay From' && res27IsDate_(v)) v = res27ParseDateKey_(v);
           // The tab is plain text, and a plain-text cell may keep as a real character the
           // apostrophe res27SafeCell_ puts before '@kevin-schuetz-5 (or one typed by hand), which
           // would break the Venmo link. Taken off here, so it's right either way.
@@ -1442,7 +1559,9 @@ function res27GymRows_() {
  * Settings; a blank Name, City or Time Zone is the gym's own from RES27_GYMS. coachEmails stays on
  * the server. The card links and Pay Link only as clean https links (res27CleanLink_, 1.10.0): anything
  * else is no link. payLinkState says what the Pay Link cell holds for the summary: 'set', 'invalid'
- * (typed, but not a clean PushPress link, so ignored) or ''.
+ * (typed, but not a clean PushPress link, so ignored) or ''. payLink is the Pay Link cell's own, and
+ * means "this gym takes payment in PushPress"; which link somebody gets today is res27PayLinkFor_'s.
+ * payCells: the four 1.20.0 cells as typed, for res27PayLinkIssues_.
  */
 function res27Gyms_() {
   if (RES27_REQ_.gyms) return RES27_REQ_.gyms;
@@ -1476,6 +1595,16 @@ function res27Gyms_() {
       payLink: payLink,
       payLinkState: payLink ? 'set' : cell('Pay Link') ? 'invalid' : '',
       payNote: res27CleanText_(cell('Pay Note'), 100),
+      paySpouseLink: res27PayLink_(cell('Spouse Pay Link')),
+      payLateLink: res27PayLink_(cell('Late Pay Link')),
+      payLateSpouseLink: res27PayLink_(cell('Late Spouse Pay Link')),
+      payLateFrom: res27LateFrom_(cell('Late Pay From'), cfg).day,
+      payCells: {
+        'Spouse Pay Link': cell('Spouse Pay Link'),
+        'Late Pay Link': cell('Late Pay Link'),
+        'Late Spouse Pay Link': cell('Late Spouse Pay Link'),
+        'Late Pay From': cell('Late Pay From'),
+      },
       oneTeam: res27Truthy_(cell('One Team')),
       teeOnly: res27Truthy_(cell('T-Shirt Only')),
       remotePrice: res27Price_(cell('Remote Price')) || res27Price_(cfg.remote_price) || 99,
@@ -1551,10 +1680,13 @@ function res27VenmoPayUrl_(gym, note, amount) {
 /**
  * What the app may know about a gym (never its coaches' email addresses, nor who its add-ons'
  * requests are emailed to). At a gym with a Pay Link its PushPress is the only way to pay (1.10.0,
- * Kevin 12/8/2026), so its Venmo, Zelle and card links stay off the page there.
+ * Kevin 12/8/2026), so its Venmo, Zelle and card links stay off the page there. payLink and
+ * paySpouseLink (1.20.0) are today's: the late ones from the gym's Late Pay From on, so a page from
+ * before 1.20.0 changes over too.
  */
 function res27PublicGym_(g) {
   var link = !!g.payLink;
+  var payLinks = res27PayLinks_(g, res27PayLate_(g));
   return {
     id: g.id,
     name: g.name,
@@ -1572,7 +1704,8 @@ function res27PublicGym_(g) {
     memberPrice: g.memberPrice,
     memberBilling: g.memberBilling,
     spouseDiscount: g.spouseDiscount,
-    payLink: g.payLink,
+    payLink: payLinks.full,
+    paySpouseLink: payLinks.spouse,
     payNote: g.payNote,
     oneTeam: g.oneTeam,
     teeOnly: g.teeOnly,
@@ -5964,13 +6097,22 @@ function res27SendWelcome_(cfg, p, opts) {
   };
   if (gym.payLink && p.price && (p.type === 'Remote' || p.type === 'Member')) {
     // A gym with a Pay Link (1.10.0, Kevin 12/8/2026): members and remote people pay in its
-    // PushPress. The button only for the gym's own price (the plan's fixed amount); with a Pay Note
+    // PushPress. The button only when there's a link for what they owe (res27PayLinkFor_); with a Pay Note
     // (Downtown's sales tax) it reads "Pay in PushPress", with the note under it. We can't see
     // PushPress, so no "we'll mark you paid" here: "Already paid? You're all set."
     var link = res27PayLinkFor_(gym, p.type, p.price);
+    // (1.20.0) The email is kept, and its button opens today's page. So before the gym's Late Pay From,
+    // when that day changes this person's link (or leaves them none), it says how long the button works.
+    var lateLink = res27PayLinkFor_(gym, p.type, p.price, true);
+    var until = link && gym.payLateLink && gym.payLateFrom && !res27PayLate_(gym) && lateLink !== link
+      ? res27DayText_(res27AddDays_(gym.payLateFrom, -1)) : '';
+    // (From that day the button is on their Profile: Today's pay card is only there before Day 1. With
+    // no late link for what they owe, the gym sends one, as the app says then.)
+    var after = lateLink ? 'pay from your Profile in the app.' : res27Html_(gym.short) + ' will send you a PushPress link.';
     var label = gym.payNote ? 'Pay in PushPress' : 'Pay ' + price + ' in PushPress';
     payHtml = box('<b>Your ' + price + (p.type === 'Remote' ? ' remote spot' : ' spot') + ':</b> ' +
-      (link ? 'pay it in ' + res27Html_(gym.name) + '’s PushPress.<br>' + res27MailButton_(gym, link, res27Html_(label), true)
+      (link ? 'pay it in ' + res27Html_(gym.name) + '’s PushPress.<br>' + res27MailButton_(gym, link, res27Html_(label), true) +
+        (until ? '<br><span style="font-size:13px;color:#5F6B7A">This button works through ' + until + '. After that, ' + after + '</span>' : '')
         : res27Html_(gym.short) + ' will send you a PushPress link for ' + price + '.') +
       (gym.payNote ? '<br><span style="font-size:13px;color:#5F6B7A">' + res27Html_(gym.payNote) + '</span>' : '') +
       '<br>Already paid? You’re all set.' + spouseLine);
@@ -8138,6 +8280,9 @@ function res27AdminSetGym_(d) {
  * Price relies on comes back with a warning. So does changing one card link while the other still has
  * the old one (1.11.0: one checkout page in both cells). Assistant Coaches (1.16.0) needs every head
  * coach it names to be in Coaches, and is stored one head coach to a line.
+ * (1.20.0) Spouse Pay Link, Late Pay Link and Late Spouse Pay Link are checked like Pay Link; Late Pay
+ * From needs a date and is stored like 2027-01-11. Changing one of these, Pay Link or Spouse Discount
+ * comes back with a warning naming whatever doesn't work together (res27PayLinkIssues_).
  */
 function res27AdminGymSet_(d) {
   var gym = res27AdminGym_(d.gym);
@@ -8164,15 +8309,20 @@ function res27AdminGymSet_(d) {
   }
   // (1.10.0) The same check the app makes when it reads the link, so what Kevin sets is what people get.
   var unwrapped = false;
-  if (value && (column === 'Pay Link' || column === 'Card URL' || column === 'Spouse Card URL')) {
-    var clean = column === 'Pay Link' ? res27PayLink_(value) : res27CleanLink_(value);
+  var payLinkColumn = ['Pay Link', 'Spouse Pay Link', 'Late Pay Link', 'Late Spouse Pay Link'].indexOf(column) >= 0;
+  if (value && (payLinkColumn || column === 'Card URL' || column === 'Spouse Card URL')) {
+    var clean = payLinkColumn ? res27PayLink_(value) : res27CleanLink_(value);
     if (!clean) {
-      res27Fail_(column === 'Pay Link'
-        ? 'Pay Link needs the gym’s PushPress checkout link: https:// and a pushpress.com address, like https://yourgym.pushpress.com/landing/... Nothing was changed.'
+      res27Fail_(payLinkColumn
+        ? column + ' needs the gym’s PushPress checkout link: https:// and a pushpress.com address, like https://yourgym.pushpress.com/landing/... Nothing was changed.'
         : column + ' needs a secure checkout link starting https://. Nothing was changed.', 'value');
     }
     unwrapped = res27IsGoogleRedirect_(value);
     value = clean;
+  }
+  if (value && column === 'Late Pay From') {
+    value = res27ParseDateKey_(value);
+    if (!value) res27Fail_('Late Pay From needs a date, like 2027-01-11. Nothing was changed.', 'value');
   }
   if (column === 'One Team' || column === 'T-Shirt Only') {
     if (value && !/^(true|false|yes|no)$/i.test(value)) res27Fail_(column + ' needs TRUE or FALSE (blank is the same as FALSE).', 'value');
@@ -8194,6 +8344,7 @@ function res27AdminGymSet_(d) {
     })[0];
     if (!row) res27Fail_('The Gyms tab has no row for ' + gym.name + ': run node dev/live.js setup first.', 'not_ready');
     was = row[column] === null || row[column] === undefined ? '' : String(row[column]).trim();
+    if (column === 'Late Pay From' && res27IsDate_(row[column])) was = res27ParseDateKey_(row[column]);
     var rowText = function (h) {
       return row[h] === null || row[h] === undefined ? '' : String(row[h]).trim();
     };
@@ -8243,6 +8394,9 @@ function res27AdminGymSet_(d) {
   } catch (e) {}
   var out = { ok: true, gym: gym.id, column: column, was: secret ? '(hidden)' : was, value: secret ? '(hidden)' : value, now: res27PublicGym_(res27Gym_(gym.id)) };
   if (unwrapped) out.unwrapped = true;
+  if (payLinkColumn || column === 'Late Pay From' || column === 'Spouse Discount') {
+    warning = (warning ? [warning] : []).concat(res27PayLinkIssues_(res27Gym_(gym.id))).join(' ');
+  }
   if (warning) out.warning = warning;
   return out;
 }
@@ -8723,9 +8877,11 @@ function res27AdminSummary_(d) {
         return p.dailyEmail && !res27CleanEmail_(p.email);
       }).length;
       // (1.10.0) payLink: 'set', 'invalid' (typed but not a clean PushPress link, so not used) or
-      // ''; addOns: how many people there can see; requests: real ones made there.
+      // ''; addOns: how many people there can see; requests: real ones made there. (1.20.0) payLinks:
+      // null with no spouse or late pay cells; else the links that work, whether the late ones are in
+      // use today, and what's wrong.
       return { id: g.id, short: g.short, name: g.name, people: real.length, test: here.length - real.length, dailyOn: on, dailyOff: real.length - on - bad, badEmail: bad,
-        payLink: g.payLinkState, oneTeam: g.oneTeam, teeOnly: g.teeOnly, addOns: res27GymAddOns_(g.id).length, requests: requests.filter(function (r) {
+        payLink: g.payLinkState, payLinks: res27PayLinksSummary_(g), oneTeam: g.oneTeam, teeOnly: g.teeOnly, addOns: res27GymAddOns_(g.id).length, requests: requests.filter(function (r) {
           return r.gym === g.id;
         }).length };
     }),

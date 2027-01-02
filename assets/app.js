@@ -6,7 +6,7 @@
   var C = window.RES27_CONTENT;
   var PROD_API_URL = 'https://script.google.com/macros/s/AKfycbwWjHrhE6k3vVPDXD4qi3VLxZVAXMykAFIKocoUiq0BtXdv2XLy7Oo0GRfrP48fHytnyw/exec';
   var API_URL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '/api' : PROD_API_URL;
-  var APP_VERSION = '1.14.1';
+  var APP_VERSION = '1.15.0';
 
   /* ============================================================ small helpers */
 
@@ -414,7 +414,8 @@
       // (1.10.0, Kevin 12/8/2026) The gym's PushPress link for the $99, with a short note shown under
       // it; whether everyone there is one team; its optional add-ons. Safe defaults, and the links
       // checked again here: a phone may hold a config saved by an older page.
-      payLink: httpsOnly(live.payLink),
+      // (1.15.0, Kevin 1/2/2027) Both are today's: the server changes them over on the gym's late sign-up day.
+      payLink: httpsOnly(live.payLink), paySpouseLink: httpsOnly(live.paySpouseLink),
       payNote: String(live.payNote || '').trim().slice(0, 100),
       oneTeam: live.oneTeam === true,
       // (1.8.0) T-Shirts only: no tanks there (Koda Tulsa, Kevin 12/11/2026; Koda Native, 12/15/2026).
@@ -524,15 +525,19 @@
    */
   function cardPick(g, due) { return cardUrlFor(g, due) && g.cardUrl === g.cardSpouseUrl ? 'choose the ' + money(due || g.remotePrice) + ' price at checkout' : ''; }
   // The gym's PushPress link for someone of `type` who owes `due` (1.10.0 design review, 12/8/2026):
-  // only when that's the gym's own price for the type, since the PushPress plan charges its own
-  // amount, as with cardUrlFor (res27PayLinkFor_ on the server). '' otherwise: the gym sends a link.
+  // by the amount, since a PushPress page charges its own, as with cardUrlFor (res27PayLinkFor_ on the
+  // server): its Pay Link for the gym's own price for the type, its Spouse Pay Link (1.15.0) for the
+  // spouse price. '' otherwise: the gym sends a link. (The full price first: it's the same as the
+  // spouse price at a gym with no discount.)
   function payLinkFor(g, type, due) {
     var full = type === 'Remote' || type === 'remote' ? g.remotePrice : type === 'Member' || type === 'member' ? g.memberPrice : 0;
-    return g.payLink && Number(due) > 0 && Number(due) === Number(full) ? g.payLink : '';
+    if (!g.payLink || !(Number(due) > 0)) return '';
+    if (Number(due) === Number(full)) return g.payLink;
+    return g.spouseDiscount && Number(due) === priceFor(g, type, true) ? g.paySpouseLink || '' : '';
   }
-  /** The PushPress button: "Pay $99 in PushPress", or "Pay in PushPress" when the gym's Pay Note gives the real total (Downtown adds tax). */
-  function pushPressButton(g, due, cls) {
-    return '<a class="' + cls + '" href="' + esc(g.payLink) + '" target="_blank" rel="noopener" data-pushpress>' + icon('external', 'ico-sm') +
+  /** The PushPress button: "Pay $99 in PushPress", or "Pay in PushPress" when the gym's Pay Note gives the real total (Downtown adds tax). link: payLinkFor's, for this person. */
+  function pushPressButton(g, link, due, cls) {
+    return '<a class="' + cls + '" href="' + esc(link) + '" target="_blank" rel="noopener" data-pushpress>' + icon('external', 'ico-sm') +
       esc(g.payNote ? 'Pay in PushPress' : 'Pay ' + money(due) + ' in PushPress') + '<span class="sr-only"> (opens in a new tab)</span></a>';
   }
   /** The gym's Pay Note in small text, under every PushPress line and button (and a card link's: cardNoteHtml). */
@@ -982,6 +987,17 @@
   }
 
   /**
+   * The config that comes with a 'me', in place of the one from when the page was opened (1.15.0): a
+   * sign-up, sign-in or password reset finished after a gym's late sign-up day shows that day's link.
+   */
+  function takeConfig(me) {
+    if (!me || !me.config) return;
+    S.config = safeConfig(me.config);
+    store.set('res27.config', S.config);
+    S.configOk = true;
+  }
+
+  /**
    * Takes a fresh 'me' from the server. A day saved here after that reply was read keeps the newer copy
    * (unless it's a walkthrough that went to another day somewhere else: its days changed with it).
    * A copy older than the one shown is left out (force: a walkthrough's new day, which always goes in).
@@ -1011,9 +1027,7 @@
     // The day this copy is for: the day the phone asked for it. (One asked for before midnight and back
     // after it keeps the page waiting for today's, which catchUp asks for: see stale, review 12/11/2026.)
     S.loadedDay = me.sentDay || localToday();
-    S.config = safeConfig(me.config);
-    store.set('res27.config', S.config);
-    S.configOk = true;
+    takeConfig(me);
     if (!S.config.beta) store.del('res27.beta');
     S.lastLoad = Date.now();
     S.loadError = '';
@@ -2648,6 +2662,7 @@
       S.askPassword = false;
       S.draft = newDraft();
       store.del('res27.draft');
+      takeConfig(r.me); // (before the welcome, whose pay button comes from it)
       S.sheet = { html: welcomeSheet(r.me, r.emailed, r) };
       S.me = safeMe(r.me); S.loadedDay = r.me.sentDay || localToday();
       if (onTour()) { store.del('res27.ready'); store.del('res27.noinstall'); } // (another take starts clean)
@@ -2793,7 +2808,7 @@
       var link = payLinkFor(g, p.type, owed(p, g));
       pay = '<div class="callout callout-warn pushpress-step" style="margin-bottom:14px">' + icon('info') + '<span><b style="color:inherit">One more step:</b> ' +
         esc(link ? 'pay your ' + due + ' in ' + g.name + '\u2019s PushPress.' : g.short + ' will send you a PushPress link for ' + due + '.') +
-        (link ? '<span style="display:block;margin-top:10px">' + pushPressButton(g, owed(p, g), 'btn btn-primary btn-block') + '</span>' : '') + payNoteHtml(g) +
+        (link ? '<span style="display:block;margin-top:10px">' + pushPressButton(g, link, owed(p, g), 'btn btn-primary btn-block') + '</span>' : '') + payNoteHtml(g) +
         '<span class="pp-already">Already paid in PushPress? You\u2019re all set.</span></span></div>';
     }
     return '<div class="grab"></div><div class="center" style="margin-bottom:8px"><span class="avatar avatar-lg" style="margin:0 auto 12px">' + icon('check', 'ico-lg') + '</span></div>' +
@@ -2869,6 +2884,7 @@
       S.busy = false;
       S.token = r.token;
       store.set('res27.token', r.token);
+      takeConfig(r.me);
       S.me = safeMe(r.me); S.loadedDay = r.me.sentDay || localToday();
       cacheMe();
       dropOwnDraft(email);
@@ -2905,6 +2921,7 @@
     api('resetFinish', { token: '', email: S.resetEmail, code: code, password: password }).then(function (r) {
       S.busy = false; S.resetStage = 'email';
       S.token = r.token; store.set('res27.token', r.token);
+      takeConfig(r.me);
       S.me = safeMe(r.me); S.loadedDay = r.me.sentDay || localToday(); cacheMe();
       dropOwnDraft(S.resetEmail);
       toast('Password updated. You’re signed in.');
@@ -3400,7 +3417,10 @@
   function payButtons(person, small) {
     var g = gymInfo(person && person.gym), cls = 'btn ' + (small ? 'btn-secondary btn-sm' : 'btn-primary btn-block');
     // The gym's PushPress first (1.10.0): its button for the gym's own price, else none (the gym sends a link).
-    if (person && g.payLink) return payLinkFor(g, person.type, owed(person, g)) ? pushPressButton(g, owed(person, g), cls) : '';
+    if (person && g.payLink) {
+      var ppLink = payLinkFor(g, person.type, owed(person, g));
+      return ppLink ? pushPressButton(g, ppLink, owed(person, g), cls) : '';
+    }
     if (!person || !payHow(person, g)) return '';
     if (person.payment === 'Zelle') return '<button class="' + cls + '" data-act="copy" data-text="' + esc(g.zelle) + '">' + icon('copy', 'ico-sm') + 'Copy Zelle: ' + esc(g.zelle) + '</button>';
     // (No checkout link at their gym yet: no button, the secure link comes by email.)
@@ -3453,7 +3473,7 @@
     var gp = gymInfo(person.gym);
     if (gp.payLink && stillOwes(person)) {
       var paidHere = (store.get('res27.paidLink', {}) || {})[person.id];
-      var ppBtn = payLinkFor(gp, person.type, owed(person, gp)) ? pushPressButton(gp, owed(person, gp), 'btn btn-primary btn-sm') : '';
+      var ppLink = payLinkFor(gp, person.type, owed(person, gp)), ppBtn = ppLink ? pushPressButton(gp, ppLink, owed(person, gp), 'btn btn-primary btn-sm') : '';
       pay = paidHere ? '' : '<div class="callout callout-info pushpress-card" style="margin-top:16px">' + icon('info') + '<span><b style="color:inherit">Pay in PushPress.</b> ' + esc(payPendingText(person)) + payNoteHtml(gp) +
         '<span class="pp-actions">' + ppBtn + '<button class="btn btn-secondary btn-sm" data-act="paid-link">I’ve paid</button></span></span></div>';
     }
@@ -4182,7 +4202,7 @@
       var ppDue = owed(p, g), ppLink = !p.paid && g.payLink ? payLinkFor(g, p.type, ppDue) : '';
       payment = '<section class="card pushpress-pay" style="margin-top:16px"><div class="card-head"><h3>Payment</h3><span class="badge ' + (p.paid ? 'badge-good' : '') + '">' + (settled ? 'All set' : p.paid ? 'Paid' : 'PushPress') + '</span></div><div class="card-body"><p class="muted" style="margin:0;font-size:14px">' +
         esc((settled ? 'Your spot is all set: nothing to pay.' : p.paid ? 'Thanks! Your ' + money(ppDue) + ' is paid.' : payPendingText(p)) + (settled ? '' : spouseLine)) + '</p>' +
-        (!p.paid && g.payLink ? payNoteHtml(g) + (ppLink ? '<div style="margin-top:12px">' + pushPressButton(g, ppDue, 'btn btn-secondary btn-sm') + '</div>' : '') + '<p class="muted pp-already" style="font-size:13.5px">Already paid in PushPress? You’re all set.</p>' : '') + '</div></section>';
+        (!p.paid && g.payLink ? payNoteHtml(g) + (ppLink ? '<div style="margin-top:12px">' + pushPressButton(g, ppLink, ppDue, 'btn btn-secondary btn-sm') + '</div>' : '') + '<p class="muted pp-already" style="font-size:13.5px">Already paid in PushPress? You’re all set.</p>' : '') + '</div></section>';
     }
     // (1.8.0) A shirt their gym doesn't have: it says why, and to pick a size.
     var shirtLocked = shirtsOrdered(), shirtOff = shirtNote(p, g), shirtSwap = shirtOff ? '<span class="meta" style="display:block">' + esc(shirtOff) + ' Tap to choose your size.</span>' : '';

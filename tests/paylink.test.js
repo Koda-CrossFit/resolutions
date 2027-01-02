@@ -479,3 +479,314 @@ test('the 1.10 backend on a sheet from before it (no Add-ons tabs, no new column
   assert.deepEqual(headers(gas, 'Add-ons'), ['Gym', 'Key', 'Add-on', 'Price', 'Who', 'Link', 'Button', 'Summary', 'Details', 'Notify Email', 'Show', 'Notes']);
   assert.deepEqual(headers(gas, 'Add-on Requests'), ['When', 'Key', 'ID', 'Name', 'Email', 'Gym', 'Type', 'Add-on', 'Price', 'Sent To', 'Emailed', 'Billed', 'Notes']);
 });
+
+/* ------------------------------------------------------------------ spouse and late links (1.20.0) ---- */
+/* Kevin, 1/2/2027: Norman's owner made PushPress pages for the spouse price and for late sign-ups. */
+
+const SPOUSE = 'https://koda-norman.pushpress.com/landing/events/res27-spouse';
+const LATE = 'https://koda-norman.pushpress.com/landing/events/res27-late';
+const LATE_SPOUSE = 'https://koda-norman.pushpress.com/landing/events/res27-late-spouse';
+const NEW_COLUMNS = ['Spouse Pay Link', 'Late Pay Link', 'Late Spouse Pay Link', 'Late Pay From'];
+const BEFORE_LATE = '2027-01-10T23:59:30-06:00';
+// Norman's January 11, and still January 10 in Mountain time.
+const LATE_NOW = '2027-01-11T00:00:15-06:00';
+
+/** Norman with its $99 PushPress page and the 50% spouse discount, then `cells`. */
+function normanPricing(post, cells) {
+  const all = Object.assign({ 'Pay Link': NORMAN_PAY, 'Member Price': '99', 'Spouse Discount': '50%' }, cells || {});
+  for (const column of Object.keys(all)) {
+    const r = gymSet(post, 'norman', column, all[column]);
+    assert.equal(r.ok, true, r.error);
+  }
+}
+const normanNow = (post) => post({ action: 'config' }).config.gyms.find((g) => g.id === 'norman');
+const linksNow = (post) => [normanNow(post).payLink, normanNow(post).paySpouseLink];
+const payLinks = (post, id) => post({ action: 'adminSummary', key: ADMIN }).gyms.find((g) => g.id === (id || 'norman')).payLinks;
+
+/** The welcome email of a new full-price member, or of a spouse. */
+function welcomeOf(gas, post, first, spouse) {
+  joined(post, first, Object.assign({ gym: 'norman' }, spouse ? { price: 49.5, spouse: true, spouseName: 'Sam Payer' } : {}));
+  return gas.state.mail.find((x) => x.to === first.toLowerCase() + '@example.com').htmlBody;
+}
+const pushPressLinks = (html) => (html.match(/href="https:\/\/[^"]*pushpress\.com[^"]*"/g) || []).map((h) => h.slice(6, -1));
+
+test('setup on a sheet without the spouse and late columns puts the four right after Pay Note, in order, and changes nothing else; before it the backend works and gym-set waits for setup', () => {
+  const { gas, post } = world();
+  normanPricing(post, { 'Pay Note': NOTE });
+  assert.equal(gymSet(post, 'norman', 'Notes', 'Kevin’s own note').ok, true);
+  for (const h of NEW_COLUMNS) gas.sheet('Gyms').deleteColumn(headers(gas, 'Gyms').indexOf(h) + 1);
+  gas.state.cache.clear();
+  const grid = () => gas.sheet('Gyms').getDataRange().getValues();
+  const before = grid();
+  assert.deepEqual(linksNow(post), [NORMAN_PAY, '']);
+  assert.equal(payLinks(post), null);
+  for (const [column, value] of [['Spouse Pay Link', SPOUSE], ['Late Pay Link', LATE], ['Late Spouse Pay Link', LATE_SPOUSE], ['Late Pay From', '2027-01-11']]) {
+    const r = gymSet(post, 'norman', column, value);
+    assert.equal(r.code, 'not_ready', column);
+    assert.match(r.error, new RegExp('has no ' + column + ' column yet'));
+  }
+  assert.equal(post({ action: 'adminSetup', key: ADMIN }).ok, true);
+  const after = grid();
+  const at = after[0].indexOf('Pay Note') + 1;
+  assert.deepEqual(after[0].slice(at, at + 5), NEW_COLUMNS.concat('Remote Price'));
+  assert.deepEqual(after.slice(1).map((r) => r.slice(at, at + 4).join('')), Array(6).fill(''));
+  assert.deepEqual(after.map((r) => r.slice(0, at).concat(r.slice(at + 4))), before);
+  assert.equal(gymSet(post, 'norman', 'Spouse Pay Link', SPOUSE).ok, true);
+});
+
+test('gym-set: the three new links are checked like Pay Link, each under its own name; Late Pay From is stored yyyy-mm-dd; a blank clears', () => {
+  const { gas, post } = world();
+  normanPricing(post);
+  const refusal = ' needs the gym’s PushPress checkout link: https:// and a pushpress.com address, like https://yourgym.pushpress.com/landing/... Nothing was changed.';
+  assert.equal(gymSet(post, 'norman', 'Pay Link', 'https://pay.example.com/x').error, 'Pay Link' + refusal);
+  for (const column of NEW_COLUMNS.slice(0, 3)) {
+    for (const bad of ['https://pay.example.com/x', 'http://koda-norman.pushpress.com/x', 'soon']) {
+      const r = gymSet(post, 'norman', column, bad);
+      assert.deepEqual([r.code, r.error], ['value', column + refusal]);
+    }
+    assert.equal(gymRow(gas, 'norman')[column], '');
+    const wrapped = gymSet(post, 'norman', column, wrap(SPOUSE));
+    assert.deepEqual([wrapped.ok, wrapped.unwrapped, wrapped.value, gymRow(gas, 'norman')[column]], [true, true, SPOUSE, SPOUSE]);
+    const cleared = gymSet(post, 'norman', column, '');
+    assert.deepEqual([cleared.ok, cleared.was, gymRow(gas, 'norman')[column]], [true, SPOUSE, '']);
+  }
+  for (const bad of ['1/11', 'soon', '2027-02-30']) {
+    const r = gymSet(post, 'norman', 'Late Pay From', bad);
+    assert.deepEqual([r.code, r.error], ['value', 'Late Pay From needs a date, like 2027-01-11. Nothing was changed.'], bad);
+  }
+  const set = gymSet(post, 'norman', 'Late Pay From', '1/11/2027');
+  assert.deepEqual([set.ok, set.value, gymRow(gas, 'norman')['Late Pay From']], [true, '2027-01-11', '2027-01-11']);
+  const cleared = gymSet(post, 'norman', 'Late Pay From', '');
+  assert.deepEqual([cleared.ok, cleared.was, cleared.warning, gymRow(gas, 'norman')['Late Pay From']], [true, '2027-01-11', undefined, '']);
+});
+
+test('a spouse gets the spouse link in the app and the welcome email, and everyone else the first one; a hand-typed price gets neither', () => {
+  const { gas, post } = world({ welcome_email: true });
+  normanPricing(post, { 'Spouse Pay Link': SPOUSE });
+  assert.deepEqual(linksNow(post), [NORMAN_PAY, SPOUSE]);
+  const sue = welcomeOf(gas, post, 'Sue', true);
+  assert.match(sue, /Your \$49\.50 spot:<\/b> pay it in Koda Norman’s PushPress\./);
+  assert.match(sue, />Pay \$49\.50 in PushPress<\/a>/);
+  assert.deepEqual(pushPressLinks(sue), [SPOUSE]);
+  const nia = welcomeOf(gas, post, 'Nia');
+  assert.match(nia, />Pay \$99 in PushPress<\/a>/);
+  assert.deepEqual(pushPressLinks(nia), [NORMAN_PAY]);
+  const rem = joined(post, 'Rem', { gym: 'norman', memberType: 'remote', price: 49.5, spouse: true, spouseName: 'Sam Payer' });
+  assert.equal(rem.ok, true);
+  const remote = gas.state.mail.find((x) => x.to === 'rem@example.com').htmlBody;
+  assert.match(remote, /Your \$49\.50 remote spot:/);
+  assert.deepEqual(pushPressLinks(remote), [SPOUSE]);
+  assert.ok(![sue, nia, remote].some((h) => h.includes('This button works through')), 'no late setup, no line');
+  assert.equal(gymSet(post, 'norman', 'Pay Note', NOTE).ok, true);
+  const ann = welcomeOf(gas, post, 'Ann', true);
+  assert.match(ann, />Pay in PushPress<\/a><br><span/);
+  assert.deepEqual([pushPressLinks(ann), ann.includes(NOTE)], [[SPOUSE], true]);
+  // By the amount: 75 is no page's price, 49.50 is the spouse page's, 99 the first one's.
+  const pick = gas.run((ctx) => ['Member', 'Remote', 'Test'].map((type) => [75, 49.5, 99, 0, ''].map((price) => ctx.res27PayLinkFor_(ctx.res27Gym_('norman'), type, price))));
+  assert.deepEqual(JSON.parse(JSON.stringify(pick)), [['', SPOUSE, NORMAN_PAY, '', ''], ['', SPOUSE, NORMAN_PAY, '', ''], ['', '', '', '', '']]);
+});
+
+test('the late links take over at the gym’s own midnight, in the app and the emails (still January 10 in Mountain time), whatever preview_today says', () => {
+  const { gas, post } = world({ welcome_email: true }, BEFORE_LATE);
+  normanPricing(post, { 'Spouse Pay Link': SPOUSE, 'Late Pay Link': LATE, 'Late Pay From': '2027-01-11' });
+  assert.deepEqual(linksNow(post), [NORMAN_PAY, SPOUSE]);
+  assert.equal(payLinks(post).late, false);
+  assert.deepEqual(pushPressLinks(welcomeOf(gas, post, 'Ann')), [NORMAN_PAY]);
+  assert.equal(post({ action: 'adminSetup', key: ADMIN, settings: { preview_today: '2027-01-20' } }).ok, true);
+  assert.deepEqual(linksNow(post), [NORMAN_PAY, SPOUSE], 'preview_today after the date');
+
+  // 45 seconds on, with the Gyms tab still cached.
+  gas.setNow(LATE_NOW);
+  assert.equal(gas.run((ctx) => ctx.res27TodayKey_()), '2027-01-10');
+  assert.deepEqual(linksNow(post), [LATE, '']);
+  assert.equal(payLinks(post).late, true);
+  assert.equal(post({ action: 'adminSetup', key: ADMIN, settings: { preview_today: '2027-01-05' } }).ok, true);
+  assert.deepEqual(linksNow(post), [LATE, ''], 'preview_today before the date');
+  const bea = welcomeOf(gas, post, 'Bea');
+  assert.match(bea, />Pay \$99 in PushPress<\/a>/);
+  assert.deepEqual(pushPressLinks(bea), [LATE]);
+  assert.ok(!bea.includes('This button works through'));
+  assert.deepEqual([normanNow(post).venmo, normanNow(post).cardUrl], ['', ''], 'still only PushPress');
+});
+
+test('in the late period a spouse never gets the early spouse link: the gym sends them one, unless there’s a Late Spouse Pay Link', () => {
+  const { gas, post } = world({ welcome_email: true }, LATE_NOW);
+  normanPricing(post, { 'Spouse Pay Link': SPOUSE, 'Late Pay Link': LATE, 'Late Pay From': '2027-01-11' });
+  const sue = welcomeOf(gas, post, 'Sue', true);
+  assert.match(sue, /Your \$49\.50 spot:<\/b> Norman will send you a PushPress link for \$49\.50\./);
+  assert.deepEqual(pushPressLinks(sue), []);
+  assert.equal(gymSet(post, 'norman', 'Late Spouse Pay Link', LATE_SPOUSE).warning, undefined);
+  assert.deepEqual(linksNow(post), [LATE, LATE_SPOUSE]);
+  const ann = welcomeOf(gas, post, 'Ann', true);
+  assert.match(ann, />Pay \$49\.50 in PushPress<\/a>/);
+  assert.deepEqual(pushPressLinks(ann), [LATE_SPOUSE]);
+});
+
+test('a late setup that isn’t complete changes nothing and is named in the summary; a real date in Late Pay From is its day', () => {
+  const { gas, post } = world({}, '2027-01-12T10:00:00-06:00');
+  normanPricing(post, { 'Spouse Pay Link': SPOUSE });
+  const type = (column, value) => setCell(gas, 'Gyms', 'norman', column, value);
+  const noLate = 'Late Pay From is set, but Norman has no working Late Pay Link, so nothing changes that day.';
+  const noFrom = 'Late Pay Link is set, but Norman has no working Late Pay From, so it’s never used.';
+  const notDate = 'Late Pay From isn’t a date, so the late links never start: write it like 2027-01-11.';
+  const lateSpouse = 'Late Spouse Pay Link is never used until Norman has both a Late Pay Link and a Late Pay From.';
+  const check = (issues, why) => {
+    assert.deepEqual(linksNow(post), [NORMAN_PAY, SPOUSE], why);
+    const p = payLinks(post);
+    assert.deepEqual([p.late, p.issues], [false, issues], why);
+  };
+  check([], 'only a Spouse Pay Link');
+  type('Late Pay From', '2027-01-11');
+  check([noLate], 'a date and no link');
+  type('Late Pay Link', 'https://pay.example.com/late');
+  check(['Late Pay Link isn’t a clean PushPress link, so it isn’t used.', noLate], 'a link that isn’t PushPress’s');
+  type('Late Pay From', '');
+  type('Late Pay Link', LATE);
+  check([noFrom], 'a link and no date');
+  type('Late Pay From', '1/11');
+  check([notDate, noFrom], 'a date that can’t be read');
+  assert.equal(payLinks(post).lateFrom, '');
+  type('Late Spouse Pay Link', LATE_SPOUSE);
+  check([notDate, noFrom, lateSpouse], 'and a late spouse link');
+  type('Late Pay From', '');
+  type('Late Pay Link', '');
+  check([lateSpouse], 'only a late spouse link');
+
+  type('Late Spouse Pay Link', '');
+  type('Late Pay Link', LATE);
+  type('Late Pay From', new Date('2027-01-11T00:00:00-07:00'));
+  assert.deepEqual(linksNow(post), [LATE, '']);
+  assert.deepEqual(payLinks(post), { full: NORMAN_PAY, spouse: SPOUSE, lateFull: LATE, lateSpouse: '', lateFrom: '2027-01-11', late: true, issues: [] }, 'Norman’s own setup has nothing wrong');
+  assert.equal(gymSet(post, 'norman', 'Late Pay From', '2027-01-15').was, '2027-01-11');
+});
+
+test('pay links that don’t work together are named: no Spouse Discount, a spouse link that is a full-price link, no Pay Link', () => {
+  const { gas, post } = world();
+  const type = (column, value) => setCell(gas, 'Gyms', 'norman', column, value);
+  normanPricing(post, { 'Spouse Pay Link': SPOUSE, 'Late Pay Link': LATE, 'Late Pay From': '2027-01-11', 'Late Spouse Pay Link': SPOUSE });
+  assert.deepEqual(payLinks(post).issues, [], 'one spouse page in both spouse cells is fine');
+  type('Late Pay Link', NORMAN_PAY);
+  assert.deepEqual(payLinks(post).issues, [], 'and so is one full-price page in both');
+  type('Spouse Pay Link', NORMAN_PAY);
+  assert.deepEqual(payLinks(post).issues, ['Spouse Pay Link is the same link as Pay Link and Late Pay Link, so a spouse would be sent to the full-price page.']);
+  type('Spouse Pay Link', SPOUSE);
+  type('Late Pay Link', LATE);
+  type('Late Spouse Pay Link', LATE);
+  assert.deepEqual(payLinks(post).issues, ['Late Spouse Pay Link is the same link as Late Pay Link, so a spouse would be sent to the full-price page.']);
+
+  type('Late Spouse Pay Link', LATE_SPOUSE);
+  type('Spouse Discount', '');
+  assert.deepEqual(linksNow(post), [NORMAN_PAY, '']);
+  assert.equal(gas.run((ctx) => ctx.res27PayLinkFor_(ctx.res27Gym_('norman'), 'Member', 99)), NORMAN_PAY);
+  assert.deepEqual(payLinks(post).issues, NEW_COLUMNS.filter((h) => /Spouse/.test(h)).map((h) => h + ' is set, but Norman has no Spouse Discount, so nobody owes the spouse price and it’s never used.'));
+
+  // OKC has no Pay Link: the new ones don't make it a PushPress gym.
+  for (const [column, value] of [['Spouse Discount', '50%'], ['Spouse Pay Link', SPOUSE], ['Late Pay Link', LATE]]) assert.equal(gymSet(post, 'okc', column, value).ok, true);
+  const last = gymSet(post, 'okc', 'Late Pay From', '2026-12-01');
+  const notUsed = 'OKC has no working Pay Link, so people there don’t pay in PushPress and these aren’t used: Spouse Pay Link, Late Pay Link, Late Pay From.';
+  assert.deepEqual([last.ok, last.warning, last.now.payLink, last.now.paySpouseLink], [true, notUsed, '', '']);
+  assert.deepEqual(payLinks(post, 'okc'), { full: '', spouse: SPOUSE, lateFull: LATE, lateSpouse: '', lateFrom: '2026-12-01', late: false, issues: [notUsed] });
+  assert.equal(signUp(post, 'Opal', { gym: 'okc', memberType: 'remote', payment: 'card' }).ok, true, 'a card, as before');
+  assert.equal(payLinks(post, 'downtown'), null);
+});
+
+test('gym-set’s warning names what doesn’t work together, after any warning it already gave', () => {
+  const { post } = world();
+  normanPricing(post);
+  assert.equal(gymSet(post, 'norman', 'Spouse Pay Link', SPOUSE).warning, undefined);
+  assert.match(gymSet(post, 'norman', 'Late Pay Link', LATE).warning, /^Late Pay Link is set, but Norman has no working Late Pay From/);
+  assert.equal(gymSet(post, 'norman', 'Late Pay From', '2027-01-11').warning, undefined);
+  assert.match(gymSet(post, 'norman', 'Spouse Discount', '').warning, /^Spouse Pay Link is set, but Norman has no Spouse Discount/);
+  assert.equal(gymSet(post, 'norman', 'Spouse Discount', '50%').warning, undefined);
+  assert.equal(gymSet(post, 'norman', 'Pay Link', '').warning,
+    'Norman still has a Member Price, but now no Pay Link or Member Billing, so members there are told it’s charged to their gym account. Set one of them again, or clear Member Price too. ' +
+    'Norman has no working Pay Link, so people there don’t pay in PushPress and these aren’t used: Spouse Pay Link, Late Pay Link, Late Pay From.');
+  assert.equal(gymSet(post, 'norman', 'Notes', 'x').warning, undefined, 'only for the cells it’s about');
+});
+
+test('the welcome email says how long its button works when the late date changes that person’s link, and only then', () => {
+  const { gas, post } = world({ welcome_email: true }, '2027-01-05T10:00:00-06:00');
+  // After that day the button is on their Profile; with no late link for what they owe, the gym sends one.
+  const lineFor = (after) => '<br><span style="font-size:13px;color:#5F6B7A">This button works through Sunday, January 10. After that, ' + after + '</span>';
+  const line = lineFor('pay from your Profile in the app.');
+  const noLateLink = lineFor('Norman will send you a PushPress link.');
+  normanPricing(post, { 'Spouse Pay Link': SPOUSE, 'Late Pay Link': LATE });
+  assert.ok(!welcomeOf(gas, post, 'Ada').includes('This button works through'), 'no date yet');
+  assert.equal(gymSet(post, 'norman', 'Late Pay From', '2027-01-11').ok, true);
+  assert.ok(welcomeOf(gas, post, 'Ann').includes('>Pay $99 in PushPress</a>' + line + '<br>Already paid?'));
+  assert.ok(welcomeOf(gas, post, 'Sue', true).includes('>Pay $49.50 in PushPress</a>' + noLateLink + '<br>Already paid?'), 'a spouse with no late link');
+  assert.equal(gymSet(post, 'norman', 'Pay Note', NOTE).ok, true);
+  const noted = welcomeOf(gas, post, 'Bea');
+  assert.ok(noted.includes('>Pay in PushPress</a>' + line + '<br><span') && noted.indexOf(line) < noted.indexOf('PushPress adds'), 'above the Pay Note');
+  // A late spouse page of its own: a spouse pays from the Profile too.
+  assert.equal(gymSet(post, 'norman', 'Late Spouse Pay Link', LATE_SPOUSE).warning, undefined);
+  assert.ok(welcomeOf(gas, post, 'Gia', true).includes('>Pay in PushPress</a>' + line + '<br><span'), 'a spouse with a late link');
+  // One spouse page for both periods: nothing changes for a spouse, so no line.
+  assert.equal(gymSet(post, 'norman', 'Late Spouse Pay Link', SPOUSE).warning, undefined);
+  const same = welcomeOf(gas, post, 'Cat', true);
+  assert.deepEqual([pushPressLinks(same), same.includes('This button works through')], [[SPOUSE], false]);
+  // No link for what they owe, so no button: no line.
+  for (const column of ['Spouse Pay Link', 'Late Spouse Pay Link']) assert.equal(gymSet(post, 'norman', column, '').ok, true);
+  assert.ok(!welcomeOf(gas, post, 'Dot', true).includes('This button works through'));
+  for (const [at, first] of [['2027-01-11T09:00:00-06:00', 'Eve'], ['2027-01-14T09:00:00-06:00', 'Fay']]) {
+    gas.setNow(at);
+    const html = welcomeOf(gas, post, first);
+    assert.deepEqual([pushPressLinks(html), html.includes('This button works through')], [[LATE], false], at);
+  }
+});
+
+test('no "works through" line in the welcome email while the late setup has a date but no working Late Pay Link', () => {
+  const { gas, post } = world({ welcome_email: true }, '2027-01-05T10:00:00-06:00');
+  normanPricing(post, { 'Spouse Pay Link': SPOUSE });
+  setCell(gas, 'Gyms', 'norman', 'Late Pay From', '2027-01-11');
+  const ann = welcomeOf(gas, post, 'Ann');
+  assert.deepEqual([pushPressLinks(ann), ann.includes('This button works through')], [[NORMAN_PAY], false], 'a date and no link');
+  setCell(gas, 'Gyms', 'norman', 'Late Pay Link', 'https://pay.example.com/late');
+  const bob = welcomeOf(gas, post, 'Bob');
+  assert.deepEqual([pushPressLinks(bob), bob.includes('This button works through')], [[NORMAN_PAY], false], 'a link that isn’t PushPress’s');
+  const sue = welcomeOf(gas, post, 'Sue', true);
+  assert.deepEqual([pushPressLinks(sue), sue.includes('This button works through')], [[SPOUSE], false], 'nor for a spouse');
+});
+
+test('a spouse link typed on the sheet that isn’t a clean PushPress link is named, and isn’t used', () => {
+  const { gas, post } = world();
+  normanPricing(post, { 'Spouse Pay Link': SPOUSE, 'Late Pay Link': LATE, 'Late Pay From': '2027-01-11', 'Late Spouse Pay Link': LATE_SPOUSE });
+  assert.deepEqual(payLinks(post).issues, []);
+  for (const [column, key, good] of [['Spouse Pay Link', 'spouse', SPOUSE], ['Late Spouse Pay Link', 'lateSpouse', LATE_SPOUSE]]) {
+    setCell(gas, 'Gyms', 'norman', column, 'https://pay.example.com/x');
+    const p = payLinks(post);
+    assert.deepEqual([p.issues, p[key]], [[column + ' isn’t a clean PushPress link, so it isn’t used.'], ''], column);
+    setCell(gas, 'Gyms', 'norman', column, good);
+  }
+  assert.deepEqual(payLinks(post).issues, []);
+});
+
+test('a Late Pay From in the wrong year is named, and one long before the challenge never puts the late links on', () => {
+  const { gas, post } = world({ welcome_email: true }, '2027-01-02T09:00:00-06:00');
+  normanPricing(post, { 'Spouse Pay Link': SPOUSE, 'Late Pay Link': LATE });
+  const longBefore = 'Late Pay From says 2026-01-11, long before the challenge starts, so the late links never start: check the year.';
+  const noFrom = 'Late Pay Link is set, but Norman has no working Late Pay From, so it’s never used.';
+  const early = gymSet(post, 'norman', 'Late Pay From', '1/11/2026');
+  assert.deepEqual([early.ok, early.value, early.warning], [true, '2026-01-11', longBefore + ' ' + noFrom]);
+  assert.deepEqual(linksNow(post), [NORMAN_PAY, SPOUSE], 'the first links stay');
+  let p = payLinks(post);
+  assert.deepEqual([p.late, p.lateFrom, p.issues], [false, '', [longBefore, noFrom]]);
+  const ann = welcomeOf(gas, post, 'Ann');
+  assert.deepEqual([pushPressLinks(ann), ann.includes('This button works through')], [[NORMAN_PAY], false]);
+  // 60 days before Day 1 is still taken as meant (a gym may open its late page early); 61 isn't.
+  assert.equal(gymSet(post, 'norman', 'Late Pay From', '2026-11-11').warning, longBefore.replace('2026-01-11', '2026-11-11') + ' ' + noFrom);
+  assert.equal(gymSet(post, 'norman', 'Late Pay From', '2026-11-12').warning, undefined);
+  assert.deepEqual(linksNow(post), [LATE, ''], 'a day already here: the late links are on');
+
+  const after = 'Late Pay From says 2028-01-11, after the challenge ends, so the late links never start in time: check the date.';
+  const late = gymSet(post, 'norman', 'Late Pay From', '2028-01-11');
+  assert.deepEqual([late.ok, late.warning], [true, after]);
+  assert.equal(gymSet(post, 'norman', 'Late Pay From', '11/1/2027').warning, after.replace('2028-01-11', '2027-11-01'), 'the day and month the wrong way round');
+  gas.setNow('2027-01-12T09:00:00-06:00');
+  assert.deepEqual(linksNow(post), [NORMAN_PAY, SPOUSE]);
+  p = payLinks(post);
+  assert.deepEqual([p.late, p.lateFrom, p.issues], [false, '2027-11-01', [after.replace('2028-01-11', '2027-11-01')]]);
+  assert.equal(gymSet(post, 'norman', 'Late Pay From', '2027-02-21').warning, undefined, 'the last day of the challenge is in it');
+  assert.equal(gymSet(post, 'norman', 'Late Pay From', '2027-01-11').warning, undefined);
+  assert.deepEqual(linksNow(post), [LATE, '']);
+});

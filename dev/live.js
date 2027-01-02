@@ -26,6 +26,10 @@
  *   node dev/live.js gym-set <gym> "<column>" <value|--clear>
  *                                                     (one cell of a gym's Gyms-tab row, as if typed there, e.g.
  *                                                      gym-set ironview "Member Price" 99, 1.9.0)
+ *   node dev/live.js gym-set <gym> "Spouse Pay Link" https://yourgym.pushpress.com/landing/events/<spouse page>
+ *                                                     (1.20.0: also "Late Pay Link", "Late Spouse Pay Link" and
+ *                                                      "Late Pay From" 2027-01-11, the day those two take over.
+ *                                                      See README "Pay links (PushPress)")
  *   node dev/live.js email-preview <gym> [email] [--date=yyyy-mm-dd]
  *                                                     (that day's email, not sent: saved as a page under
  *                                                      dev/screenshots/email-previews/, which git ignores)
@@ -275,6 +279,25 @@ function previewFile(gym, date, email) {
 }
 
 /**
+ * A gym's PushPress links in `gyms` (1.20.0), from the summary's payLinks: who gets which link, before
+ * and from its Late Pay From, and then whatever in those cells doesn't work together. The whole links,
+ * since a gym's links all share one host. Nothing for a gym with none of those cells filled, or on an
+ * older backend.
+ */
+function printPayLinks(g, p) {
+  if (!p) return;
+  const links = (full, spouse) => 'full price → ' + full + (g.spouseDiscount ? ' · spouse price → ' + (spouse || 'NO LINK (' + g.short + ' sends them one)') : '');
+  if (p.full && p.lateFull && p.lateFrom) {
+    const day = p.lateFrom + ' (the gym’s own date)';
+    console.log('      PushPress before ' + day + (p.late ? '' : ', IN USE TODAY') + ': ' + links(p.full, p.spouse));
+    console.log('      PushPress from ' + day + (p.late ? ', IN USE TODAY' : '') + ': ' + links(p.lateFull, p.lateSpouse));
+  } else if (p.full) {
+    console.log('      PushPress: ' + links(p.full, p.spouse));
+  }
+  (p.issues || []).forEach((issue) => console.log('      ! ' + issue));
+}
+
+/**
  * One gym's line in `gyms`: what people at that gym see, and how many there are. A card is offered
  * at every gym (Kevin, 11/23/2026: "put a placeholder for the card link, we'll add one later"):
  * until the gym's Card URL is in, its card payers are told we'll email them a secure link. At a gym
@@ -308,6 +331,7 @@ function printGym(g, counts) {
   // A Pay Link typed on the sheet that isn't a clean https:// pushpress.com link isn't used: the gym
   // still pays the old ways until it's fixed.
   if (c.payLink === 'invalid') console.log('      ! Its Pay Link isn’t a clean https:// pushpress.com link, so it isn’t used (people there pay the old ways): node dev/live.js gym-set ' + g.id + ' "Pay Link" <the gym’s PushPress link>');
+  printPayLinks(g, c.payLinks);
 }
 
 (async () => {
@@ -346,9 +370,10 @@ function printGym(g, counts) {
     // Pay Link, Pay Note and One Team, Participants' Add-ons, and the Add-ons and Add-on Requests
     // tabs; 1.11.0: the Gyms tab's Spouse Card URL; 1.13.0: its T-Shirt Only, and Settings'
     // tour_email; 1.16.0: the Gyms tab's Assistant Coaches; 1.18.0: Participants' Phone; 1.19.0:
-    // Participants' Shirt Delivery and Shipping Address, and Settings' registration_close), and the
-    // page would then go out against it.
-    await needVersion(1, 19, 'setup for this front end (how remote people get their shirt)');
+    // Participants' Shirt Delivery and Shipping Address, and Settings' registration_close; 1.20.0: the
+    // Gyms tab's Spouse Pay Link, Late Pay Link, Late Spouse Pay Link and Late Pay From), and the page
+    // would then go out against it.
+    await needVersion(1, 20, 'setup for this front end (spouse and late pay links)');
     const settings = flags['--welcome'] !== undefined ? { welcome_email: /^true$/i.test(flags['--welcome']) } : undefined;
     out = await post({ action: 'adminSetup', key, settings });
   } else if (cmd === 'setting') {
